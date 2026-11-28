@@ -1065,7 +1065,21 @@ St01Debris *St01Debris_init(St01Debris *this, Fight *stage) {
  * stack): that is why the game reloads them from the stack after each Fight_random call, and a draft written so is
  * 5 differences off. The game adds the random to x - 0xFF, with the addiu on x; the draft puts it on the random
  * (no order of the sum, nor the random kept in a local, changed it). */
-INCLUDE_ASM("st01/nonmatchings/st01", St01Debris_initAt);
+St01Debris *St01Debris_initAt(St01Debris *this, Fight *stage, Vec3 pos) {
+    entityInit(&this->entity, 0);
+    this->entity.vtable = &ST01_DEBRIS_VTABLE;
+    this->stage = stage;
+    this->start.vx = this->position.vx = pos.vx + (((s32)Fight_random(stage) & 0x1FF) - 0xFF);
+    this->start.vy = this->position.vy = pos.vy;
+    this->start.vz = this->position.vz = pos.vz + (((s32)Fight_random(stage) & 0xFF) - 0x80);
+    this->unk48 = (Fight_random(stage) & 7) + 6;
+    this->unk1E = ((s32)Fight_random(stage) >> 3) & 1;
+    this->hit = this->unk26 = 0;
+    this->angle = Fight_random(stage) & 0xFFF;
+    this->color = 0x808080;
+    this->unk1C = 4;
+    return this;
+}
 
 /* St01Debris's destructor. */
 void St01Debris_destroy(Entity *this, s32 flags) {

@@ -11,6 +11,8 @@
 #include "engine/gfx/mesh_scene.h"
 #include "engine/gfx/prim/alloc_dr_move.h"
 #include "engine/gfx/prim/alloc_sprt.h"
+#include "engine/gfx/prim/build_line_g2.h"
+#include "engine/gfx/prim_buffer.h"
 #include "engine/math/matrix.h"
 #include "engine/math/random.h"
 #include "engine/math/sin_cos.h"
@@ -701,7 +703,43 @@ void func_800D55D4(Unk800D557C *this, StageBoss *stage) {
     this->frames++;
 }
 
-INCLUDE_ASM("st06/nonmatchings/st06", func_800D5690);
+void func_800D5690(Unk800D557C *this, Camera *camera) {
+    MatrixWords m;
+    MATRIX *model = &m.m;
+    Vec3 *pos = &this->position;
+    PolyFT4Shape shape;
+    s32 scale;
+    u_long *ot;
+    s32 zShift;
+
+    m.words[0] = 0x1000;
+    m.words[1] = 0;
+    m.words[2] = 0x1000;
+    m.words[3] = 0;
+    m.words[4] = 0x1000;
+    m.m.t[0] = pos->vx;
+    m.m.t[1] = pos->vy;
+    m.m.t[2] = pos->vz;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    matrixSetRotationZ(model, this->angle);
+    scale = this->scale;
+    matrixScale(model, scale, scale, scale);
+    setModelMatrix(model);
+    shape.corners[0] = &SQUARE_CORNERS[0];
+    shape.corners[1] = &SQUARE_CORNERS[1];
+    shape.corners[2] = &SQUARE_CORNERS[2];
+    shape.corners[3] = &SQUARE_CORNERS[3];
+    shape.color = 0x404040;
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0x3F;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0x20;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0x5F;
+    shape.clut = 0x3DB4;
+    shape.tpage = 0x2D;
+    shape.flags = 9;
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, ot, zShift);
+}
 
 extern EntityVtable D_800D39FC;
 
