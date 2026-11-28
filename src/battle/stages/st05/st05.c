@@ -320,11 +320,29 @@ void StageVolcano_updateCamera(StageVolcano *this) {
     }
 }
 
-/* Not matched yet. Shakes the camera: with riseBoost not 0, adds Fight_random % riseBoost to the target's x and
- * another to its y (the pair also stored to a Vec3 on the stack, with z 0, which nothing reads). A draft (the two
- * remainders in locals, then the Vec3, then the sums) is 16 differences off: the game keeps riseBoost in $s0 and
- * the first remainder in $s1, and loads the target after the second remainder, before the Vec3's stores. */
-INCLUDE_ASM("st05/nonmatchings/st05", func_800D4A74);
+/* Shakes the camera: with riseBoost not 0, adds a Vec3 of Fight_random % riseBoost in x and in y (z 0) to the target.
+ * The match depends on the whole Vec3 added, z included, through locals (the target's three loads, then the sums). */
+void func_800D4A74(StageVolcano *this) {
+    if (this->riseBoost != 0) {
+        Vec3 offset;
+        s32 boost = this->riseBoost;
+        s32 dx = (s32)Fight_random(&this->base) % boost;
+        s32 dy = (s32)Fight_random(&this->base) % boost;
+        s32 x = this->base.target.vx;
+        s32 y = this->base.target.vy;
+        s32 z = this->base.target.vz;
+
+        offset.vx = dx;
+        offset.vy = dy;
+        offset.vz = 0;
+        x += offset.vx;
+        y += offset.vy;
+        z += offset.vz;
+        this->base.target.vx = x;
+        this->base.target.vy = y;
+        this->base.target.vz = z;
+    }
+}
 
 /* Not matched yet. Puts each of unkE80's three sprites at its unk28 plus its unk38 scaled by the sine of
  * (i << 10) + (frames << 5) + 0x10 (COS_SIN_TABLE), z 0, and also writes that point to a local Vec3 that nothing
