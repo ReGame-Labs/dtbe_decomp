@@ -600,7 +600,62 @@ void BeelzebumonThrowEffect_tick(BeelzebumonThrowEffect *this, s32 arg) {
     }
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/beelzebumon", BeelzebumonThrowEffect_draw);
+extern const MATRIX D_800108B4;
+
+void BeelzebumonThrowEffect_draw(BeelzebumonThrowEffect *this, Camera *camera) {
+    MATRIX mat;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    u_long *ot;
+    s32 zShift;
+    s32 color;
+    u16 vramY;
+    s32 neg;
+    s32 pos;
+
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+
+    mat = D_800108B4;
+    matrixTranslate(&mat, this->position.vx, this->position.vy, this->position.vz);
+    matrixRotateZ(&mat, this->unk30);
+    setModelMatrix(&mat);
+
+    neg = -0x199;
+    pos = 0x199;
+
+    corners[0].vy = corners[1].vy = neg;
+    corners[2].vy = corners[3].vy = pos;
+    corners[2].vz = 0;
+    corners[0].vz = 0;
+    corners[3].vz = 0;
+    corners[1].vz = 0;
+
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+
+    ((u8 *)&shape.uv0)[0] = ((u8 *)&shape.uv2)[0] = 0xA0;
+    ((u8 *)&shape.uv1)[0] = ((u8 *)&shape.uv3)[0] = 0xDF;
+    ((u8 *)&shape.uv0)[1] = ((u8 *)&shape.uv1)[1] = 0x20;
+    ((u8 *)&shape.uv2)[1] = ((u8 *)&shape.uv3)[1] = 0x5F;
+
+    corners[0].vx = (corners[2].vx = this->facing * neg);
+
+    shape.flags = 0xB;
+
+    color = this->unk34;
+    shape.color = color | (color << 8) | (color << 16);
+
+    vramY = this->vramY;
+    shape.clut = ((vramY + 0x79) << 6) | 0x1C;
+    shape.tpage = (((vramY & 0x100) >> 4) | 0x27) | ((vramY & 0x200) << 2);
+
+    corners[1].vx = (corners[3].vx = this->facing * pos);
+
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, ot, zShift);
+}
 
 /* One of the four slots at 0xCC of BeelzebumonSpecial1Projectile (BeelzebumonSpecial1Projectile_tick moves them,
  * BeelzebumonSpecial1Projectile_draw draws them). */
@@ -643,7 +698,59 @@ BeelzebumonSpecial1Projectile *BeelzebumonSpecial1Projectile_init(BeelzebumonSpe
     return this;
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/beelzebumon", BeelzebumonSpecial1Projectile_tick);
+/* Moves the special move 1's projectile: its slots advance by velocity; on odd frames while alive,
+ * spawns a slot with random velocity offset by direction; advances unkC8 and calls Projectile_tick. */
+void BeelzebumonSpecial1Projectile_tick(BeelzebumonSpecial1Projectile *this, s32 arg) {
+    BeelzebumonSpecial1Projectile *p;
+    s32 i;
+    s32 dir;
+    s32 x, y, z;
+
+    p = this;
+    for (i = 3; i >= 0; i--, p = (BeelzebumonSpecial1Projectile *)((u8 *)p + 0x24)) {
+        if (p->slots[0].unk0 != 0) {
+            p->slots[0].unk2++;
+            if ((s16)p->slots[0].unk2 >= 4) {
+                p->slots[0].unk0 = 0;
+            } else {
+                x = p->slots[0].unk4.vx;
+                y = p->slots[0].unk4.vy;
+                x += p->slots[0].unk14.vx;
+                z = p->slots[0].unk4.vz;
+                y += p->slots[0].unk14.vy;
+                p->slots[0].unk4.vx = x;
+                p->slots[0].unk4.vy = y;
+                z += p->slots[0].unk14.vz;
+                p->slots[0].unk4.vz = z;
+            }
+        }
+    }
+    if (this->base.age > 0 && (this->base.age & 1)) {
+        if (this->base.velocity.vx > 0) {
+            dir = 1;
+        } else {
+            dir = -1;
+        }
+        for (i = 0; i < 4; i++) {
+            if (this->slots[i].unk0 == 0) {
+                this->slots[i].unk0 = 1;
+                this->slots[i].unk2 = 0;
+                this->slots[i].unk4.vx = ((mersenneTwisterGenerate(&this->fight->random) & 0x1F) - 0x60) + dir;
+                this->slots[i].unk4.vy = (mersenneTwisterGenerate(&this->fight->random) & 0x1F) - 0x10;
+                this->slots[i].unk4.vz = 0;
+                this->slots[i].unk14.vx = ((mersenneTwisterGenerate(&this->fight->random) & 0x1F) - 0x60) * dir;
+                this->slots[i].unk14.vy = (mersenneTwisterGenerate(&this->fight->random) & 0x1F) - 0x10;
+                this->slots[i].unk14.vz = 0;
+                break;
+            }
+        }
+    }
+    this->unkC8++;
+    if (this->unkC8 >= 3) {
+        this->unkC8 = 0;
+    }
+    Projectile_tick(&this->base, arg);
+}
 void func_80096984(BeelzebumonSpecial1Projectile *this);
 
 /* On a hit: Hit_apply; when it struck a fighter, func_80096984's flash unless the fighter guards, and the projectile's
@@ -730,7 +837,7 @@ void func_80096AA8(Unk800969E0 *this) {
     }
 }
 
-extern MATRIX D_800108B4;
+extern const MATRIX D_800108B4;
 
 void func_80096B54(Unk800969E0 *this, Camera *camera) {
     SVECTOR corners[4];
@@ -1163,7 +1270,7 @@ void BeelzebumonSpecial2Particle_tick(BeelzebumonSpecial2Particle *this) {
     }
 }
 
-extern MATRIX D_800108B4;
+extern const MATRIX D_800108B4;
 
 /* Draws the particle: a square of side 2 * size around the origin, placed at the sprite's position by a copy of the
  * matrix D_800108B4 translated there, with buildPolyFT4. */
@@ -1297,7 +1404,63 @@ void func_800981BC(Unk80097FA0 *this, void *arg) {
     this->unkAC++;
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/beelzebumon", func_800983FC);
+void func_800983FC(Unk80097FA0 *this, Camera *camera) {
+    SVECTOR corners[4];
+    MATRIX m0;
+    MATRIX m1;
+    PolyFT4Shape shape;
+    u_long *ot;
+    s32 zShift;
+    u8 *packet;
+    s32 size;
+    s32 color;
+
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+
+    size = this->unk9C;
+    m0 = D_800108B4;
+    matrixTranslate(&m0, this->position.vx, this->position.vy, this->position.vz);
+    matrixRotateY(&m0, 0x71);
+    matrixRotateX(&m0, this->unkA0);
+
+    m1 = D_800108B4;
+    matrixTranslate(&m1, this->position.vx, this->position.vy, this->position.vz);
+    matrixRotateY(&m1, 0x71);
+    matrixRotateX(&m1, -this->unkA0);
+
+    corners[0].vx = corners[2].vx = 0;
+    corners[1].vx = corners[3].vx = 0;
+    corners[0].vy = corners[1].vy = -size;
+    corners[2].vy = corners[3].vy = size;
+    corners[0].vz = corners[2].vz = size;
+    corners[1].vz = corners[3].vz = -size;
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0x3F;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0xA0;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0xDF;
+    shape.flags = 9;
+    color = this->unkA4;
+    shape.color = color | (color << 8) | (color << 16);
+    shape.clut = getClut(0x1C0, (u16)this->vramY + 0xFB);
+    shape.tpage = getTPage(0, 1, 0x1C0, (u16)this->vramY);
+
+    setModelMatrix(&m0);
+    packet = buildPolyFT4(&shape, packet, ot, zShift);
+
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0x40;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0x7F;
+    shape.clut = getClut(0x1C0, (u16)this->vramY + 0xFA);
+    setModelMatrix(&m1);
+    packet = buildPolyFT4(&shape, packet, ot, zShift);
+
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* Creates an entity of func_80098720's class (0x44 bytes) with g++'s new, and hands it to entityAddSibling. */
 void func_800986C0(Unk80097FA0 *this) {
@@ -1369,7 +1532,61 @@ void func_8009880C(Unk80098720 *this) {
     }
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/beelzebumon", func_800988A4);
+void func_800988A4(Unk80098720 *this, Camera *camera) {
+    SVECTOR corners[4];
+    MATRIX m;
+    PolyFT4Shape shape;
+    u8 *packet;
+    u_long *ot;
+    s32 zShift;
+    s32 pos;
+    s32 neg;
+    s32 color;
+    u16 vramY;
+    SVECTOR *c;
+
+    m = D_800108B4;
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    pos = this->unk2C;
+
+    matrixTranslate(&m, this->position.vx, this->position.vy, this->position.vz);
+    matrixRotateY(&m, 0x71);
+    matrixRotateX(&m, this->unk30);
+
+    neg = -pos;
+    c = corners;
+    corners[1].vy = neg;
+    corners[0].vy = neg;
+    corners[0].vx = corners[2].vx = 0;
+    corners[3].vz = neg;
+    corners[1].vz = neg;
+
+    shape.corners[0] = c;
+    shape.corners[1] = c + 1;
+    shape.corners[2] = c + 2;
+    shape.corners[3] = c + 3;
+
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0xA0;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0xBF;
+    corners[1].vx = corners[3].vx = 0;
+    corners[2].vy = corners[3].vy = pos;
+    corners[0].vz = corners[2].vz = pos;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0xE0;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0xFF;
+
+    color = this->unk38;
+    shape.flags = 8;
+    vramY = this->vramY;
+
+    shape.color = color | (color << 8) | (color << 16);
+    shape.clut = ((vramY + 0xEA) << 6) | 0x1C;
+    shape.tpage = (((vramY & 0x100) >> 4) | 0x27) | ((vramY & 0x200) << 2);
+
+    setModelMatrix(&m);
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
+}
 
 /* The UnkPartsEntity3C class func_80098A78 constructs (0xC8 bytes, virtual table D_80069A2C). */
 typedef struct Unk80098A78 {

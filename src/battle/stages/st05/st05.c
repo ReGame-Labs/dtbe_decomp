@@ -320,11 +320,29 @@ void StageVolcano_updateCamera(StageVolcano *this) {
     }
 }
 
-/* Not matched yet. Shakes the camera: with riseBoost not 0, adds Fight_random % riseBoost to the target's x and
- * another to its y (the pair also stored to a Vec3 on the stack, with z 0, which nothing reads). A draft (the two
- * remainders in locals, then the Vec3, then the sums) is 16 differences off: the game keeps riseBoost in $s0 and
- * the first remainder in $s1, and loads the target after the second remainder, before the Vec3's stores. */
-INCLUDE_ASM("st05/nonmatchings/st05", func_800D4A74);
+/* Shakes the camera: with riseBoost not 0, adds a Vec3 of Fight_random % riseBoost in x and in y (z 0) to the target.
+ * The match depends on the whole Vec3 added, z included, through locals (the target's three loads, then the sums). */
+void func_800D4A74(StageVolcano *this) {
+    if (this->riseBoost != 0) {
+        Vec3 offset;
+        s32 boost = this->riseBoost;
+        s32 dx = (s32)Fight_random(&this->base) % boost;
+        s32 dy = (s32)Fight_random(&this->base) % boost;
+        s32 x = this->base.target.vx;
+        s32 y = this->base.target.vy;
+        s32 z = this->base.target.vz;
+
+        offset.vx = dx;
+        offset.vy = dy;
+        offset.vz = 0;
+        x += offset.vx;
+        y += offset.vy;
+        z += offset.vz;
+        this->base.target.vx = x;
+        this->base.target.vy = y;
+        this->base.target.vz = z;
+    }
+}
 
 /* Not matched yet. Puts each of unkE80's three sprites at its unk28 plus its unk38 scaled by the sine of
  * (i << 10) + (frames << 5) + 0x10 (COS_SIN_TABLE), z 0, and also writes that point to a local Vec3 that nothing
@@ -890,11 +908,27 @@ Unk800D6740 *func_800D6740(Unk800D6740 *this, Vec3 *position, Vec3 *unk28) {
     return this;
 }
 
-/* Not matched yet. The tick of the entity of func_800D6740: unk28.vy + 2 (gravity), the position plus unk28,
- * unk40 + 4 * unk28.vx, and a delete once y is past 0x100. A draft is 24 differences off: the game reads the
- * position's three words and then unk28's, and keeps this in $t0, not in $a3. Reading everything into locals
- * first, a vecAddInPlace inline and the parameter copy did not change it. */
-INCLUDE_ASM("st05/nonmatchings/st05", func_800D6814);
+/* Tick of Unk800D6740: adds gravity (2) to unk28.vy, moves position, spins unk40, and deletes above y 0x100. */
+void func_800D6814(Unk800D6740 *this) {
+    s32 x = this->position.vx;
+    s32 y = this->position.vy;
+    s32 z = this->position.vz;
+    s32 dx = this->unk28.vx;
+    s32 dy = this->unk28.vy + 2;
+    s32 dz = this->unk28.vz;
+
+    this->unk28.vy = dy;
+    x += dx;
+    y += dy;
+    z += dz;
+    this->position.vx = x;
+    this->position.vy = y;
+    this->position.vz = z;
+    this->unk40 += dx << 2;
+    if (y > 0x100) {
+        entityDelete(&this->entity);
+    }
+}
 
 INCLUDE_ASM("st05/nonmatchings/st05", func_800D68A4);
 

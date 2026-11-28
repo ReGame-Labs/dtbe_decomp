@@ -1070,7 +1070,45 @@ void func_800D6C94(Unk800D69C4 *this, StageShrine *stage) {
     }
 }
 
-INCLUDE_ASM("st03/nonmatchings/st03", func_800D6D0C);
+extern SVECTOR D_800D3A4C[4];
+
+void func_800D6D0C(Unk800D69C4 *this, Camera *camera) {
+    Vec3 *pos = &this->position;
+
+    if (cameraIsSphereVisible(camera, (VECTOR *)pos, 0x400)) {
+        MatrixWords m;
+        PolyFT4Shape shape;
+        u_long *ot;
+        s32 depth;
+        u8 b;
+
+        m.words[0] = ONE;
+        m.words[1] = 0;
+        m.words[2] = ONE;
+        m.words[3] = 0;
+        m.words[4] = ONE;
+        m.m.t[0] = this->position.vx;
+        m.m.t[1] = pos->vy;
+        m.m.t[2] = pos->vz;
+        ot = camera->ot.slots;
+        depth = camera->zShift;
+        setModelMatrix(&m.m);
+        shape.corners[0] = &D_800D3A4C[0];
+        shape.corners[1] = &D_800D3A4C[1];
+        shape.corners[2] = &D_800D3A4C[2];
+        shape.corners[3] = &D_800D3A4C[3];
+        shape.flags = 0;
+        UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv2)[1] = 0;
+        UV_BYTES(shape.uv1)[1] = UV_BYTES(shape.uv3)[1] = 0x7F;
+        UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv1)[0] = 0x9F;
+        UV_BYTES(shape.uv2)[0] = UV_BYTES(shape.uv3)[0] = 0x80;
+        shape.clut = 0x3FA0;
+        shape.tpage = 0xB;
+        b = this->brightness;
+        shape.color = b | (b << 8) | (b << 16);
+        PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, ot, depth);
+    }
+}
 
 /* A jittering line through up to 8 points (three of them sit at 0x18 of func_800D7AC4's object, 0x14C apart):
  * St03JitterLine_layOut lays the targets out, St03JitterLine_move moves each point toward its target plus a random

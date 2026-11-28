@@ -1065,7 +1065,21 @@ St01Debris *St01Debris_init(St01Debris *this, Fight *stage) {
  * stack): that is why the game reloads them from the stack after each Fight_random call, and a draft written so is
  * 5 differences off. The game adds the random to x - 0xFF, with the addiu on x; the draft puts it on the random
  * (no order of the sum, nor the random kept in a local, changed it). */
-INCLUDE_ASM("st01/nonmatchings/st01", St01Debris_initAt);
+St01Debris *St01Debris_initAt(St01Debris *this, Fight *stage, Vec3 pos) {
+    entityInit(&this->entity, 0);
+    this->entity.vtable = &ST01_DEBRIS_VTABLE;
+    this->stage = stage;
+    this->start.vx = this->position.vx = pos.vx + (((s32)Fight_random(stage) & 0x1FF) - 0xFF);
+    this->start.vy = this->position.vy = pos.vy;
+    this->start.vz = this->position.vz = pos.vz + (((s32)Fight_random(stage) & 0xFF) - 0x80);
+    this->unk48 = (Fight_random(stage) & 7) + 6;
+    this->unk1E = ((s32)Fight_random(stage) >> 3) & 1;
+    this->hit = this->unk26 = 0;
+    this->angle = Fight_random(stage) & 0xFFF;
+    this->color = 0x808080;
+    this->unk1C = 4;
+    return this;
+}
 
 /* St01Debris's destructor. */
 void St01Debris_destroy(Entity *this, s32 flags) {
@@ -1283,13 +1297,55 @@ void func_800D8F08(Unk800D8E1C *this) {
 
 INCLUDE_ASM("st01/nonmatchings/st01", func_800D8FD4);
 
-/* Not matched yet. Constructs an entity of the class of virtual table D_800D3B6C: a quad of four corners (0x30,
- * 0x38, 0x40, 0x48: x -0x80, 0x80, -0x80, 0x80; y and z 0) at a position (x at 0x18) shifted by size, which scales
- * it (0x1000 - (size << 8), size at 0x20), a delay of 0x3F to 0x42 at 0x2A and 0x80 at 0x28. The position is a
- * VECTOR passed by value (this, stage, then x and y in $a2 and $a3, z and the pad on the stack, size after them
- * as a u16), as in St01Debris_initAt. A draft is 25 differences off: the game masks the shift count with
- * andi 0xFFFF and truncates the shifted value to a halfword once, and stores x after size. */
-INCLUDE_ASM("st01/nonmatchings/st01", func_800D9158);
+/* An entity of the class of virtual table D_800D3B6C: a quad of four corners at a position shifted and scaled by
+ * size, with a delay of 0x3F to 0x42 and 0x80 at r. */
+typedef struct Unk800D9158 {
+    Entity entity;
+    s16 unk18;
+    s16 unk1A;
+    s16 unk1C;
+    s16 unk1E;
+    u16 size;
+    s16 unk22;
+    s16 unk24;
+    s16 unk26;
+    u8 r;
+    u8 pad29;
+    s16 delay;
+    s16 pad2C;
+    s16 pad2E;
+    SVECTOR corners[4];
+} Unk800D9158;
+
+/* Constructs it. The position is a VECTOR passed by value (x and y in $a2 and $a3, z and the pad on the stack, size
+ * after them as a u16), as in St01Debris_initAt. */
+Unk800D9158 *func_800D9158(Unk800D9158 *this, Fight *stage, VECTOR pos, u16 size) {
+    s16 shift;
+    s32 zOff;
+    s32 yOff;
+
+    entityInit(&this->entity, 0);
+    this->entity.vtable = &D_800D3B6C;
+    this->unk24 = 0;
+    this->unk26 = 0;
+    this->size = size;
+    this->unk18 = pos.vx;
+    this->unk22 = 0x1000 - (size << 8);
+    shift = ((0x800 - pos.vz) >> 4) >> this->size;
+    zOff = shift - 0x40;
+    this->unk1C = pos.vz + zOff - (size << 7);
+    yOff = shift + 0x140;
+    this->unk1A = pos.vy + yOff - (size << 6);
+    this->delay = (Fight_random(stage) & 3) + 0x3F;
+    this->r = 0x80;
+    this->pad2C = 0;
+    this->corners[0].vx = this->corners[2].vx = -0x80;
+    this->corners[1].vx = this->corners[3].vx = 0x80;
+    this->corners[0].vy = this->corners[1].vy = this->corners[2].vy = this->corners[3].vy = 0;
+    this->corners[0].vz = this->corners[1].vz = this->corners[2].vz = this->corners[3].vz = 0;
+    return this;
+}
+
 
 /* The destructor of the entity class of vtable D_800D3B6C, which func_800D9158 installs. */
 void func_800D927C(Entity *this, s32 flags) {

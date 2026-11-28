@@ -13,8 +13,9 @@
 #include "engine/sound/sound_control.h"
 
 void Sakuyamon_spawnTrail(Fighter *this, s32 arg);
-void func_800A7290(Entity *this, s32 arg);
-void func_800A7458(Entity *this, s32 arg);
+struct Unk800A6EB8;
+void func_800A7290(struct Unk800A6EB8 *this, Camera *camera);
+void func_800A7458(struct Unk800A6EB8 *this, Camera *camera);
 void func_800A8C24(Entity *this, s32 arg);
 void func_800A8F80(Entity *this, s32 arg);
 extern VtableEntry D_8006AF2C[];
@@ -73,6 +74,9 @@ typedef struct Unk800A7F88 {
     /* 0xB0 */ s32 unkB0;
     /* 0xB4 */ s32 vramY; /* Fighter_getVramY of the fighter */
 } Unk800A7F88;
+
+void func_800A7FEC(Unk800A7F88 *this);
+void func_800A8150(Unk800A7F88 *this, s32 arg);
 
 extern VtableEntry D_8006AE8C[];
 extern EntityVtable D_8006AEAC;
@@ -358,7 +362,7 @@ typedef struct Unk800A6EB8 {
     /* 0x00 */ Entity entity;
     /* 0x18 */ s32 handle; /* the Unk800A65F8's */
     /* 0x1C */ s32 unk1C;  /* 0x80 at first; the Unk800A7694s copy it every tick */
-    /* 0x20 */ u8 unk20[4];
+    /* 0x20 */ s32 unk20;
     /* 0x24 */ s32 vramY;  /* the Unk800A65F8's, 0 without one */
     /* 0x28 */ VECTOR unk28;
     /* 0x38 */ Unk800A6EB8Point points[6];
@@ -1016,17 +1020,220 @@ Unk800A6EB8 *func_800A6EB8(Unk800A6EB8 *this, s32 handle) {
     return this;
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/sakuyamon", func_800A6F8C);
+/* Ticks an Unk800A6EB8: follows the Unk800A65F8 of handle (deleting itself once gone), updates its six trailing
+ * points and their radii, and spawns a particle burst at the tail every 8 frames. */
+void func_800A6F8C(Entity *arg) {
+    Unk800A6EB8 *this = (Unk800A6EB8 *)arg;
+    Unk800A65F8 *parts;
+    VECTOR prev;
+    VECTOR diff;
+    Vec3 *prevPos;
+    Unk800A6EB8Point *point;
+    s32 baseRadius;
+    s32 prevRadius;
+    s32 i;
+    Entity *child;
+
+    parts = (Unk800A65F8 *)getEntityByHandle(this->handle);
+    if (parts == NULL) {
+        entityDelete(&this->entity);
+        return;
+    }
+    prev = parts->position;
+    baseRadius = parts->unkC8;
+    *(Vec3 *)&this->unk28 = *(Vec3 *)&prev;
+    this->unk1C = parts->unkCC;
+    prevRadius = baseRadius;
+    prevPos = (Vec3 *)&prev;
+    for (i = 0; i < 6; i++) {
+        s32 step;
+        s32 len;
+
+        point = &this->points[i];
+        point->unk14 = ((12 - i) * baseRadius) / 12;
+        if (i == 0) {
+            point->unk14 = (point->unk14 * 3) >> 1;
+        }
+        {
+            s32 x = point->position.vx;
+            s32 y = point->position.vy;
+            s32 z = point->position.vz;
+            x -= prevPos->vx;
+            y -= prevPos->vy;
+            z -= prevPos->vz;
+            diff.vx = x;
+            diff.vy = y;
+            diff.vz = z;
+        }
+        step = point->unk14;
+        if (step < prevRadius) {
+            step = prevRadius;
+        }
+        len = vecGetLength(&diff) + 1;
+        diff.vx = (diff.vx * step) / len;
+        diff.vy = (diff.vy * step) / len;
+        diff.vz = (diff.vz * step) / len;
+        {
+            s32 x = prevPos->vx;
+            s32 y = prevPos->vy;
+            s32 z = prevPos->vz;
+            x += diff.vx;
+            y += diff.vy;
+            z += diff.vz;
+            point->position.vx = x;
+            point->position.vy = y;
+            point->position.vz = z;
+        }
+        prevPos = &point->position;
+        prevRadius = point->unk14;
+        point->unk10 = (point->unk10 + 1) & 7;
+    }
+    if ((this->unk20 & 7) == 0) {
+        child = NEW_ENTITY(0x3C, ParticleBurst_init, 9, &this->points[5].position, 0x20, 4, 1, 0xFF4C79);
+        entityAddSibling(&this->entity, child);
+    }
+    this->unk20++;
+}
 
 /* The draw of the entities of D_8006AF9C: func_800A7290, then func_800A7458. */
 void func_800A7254(Entity *this, s32 arg) {
-    func_800A7290(this, arg);
-    func_800A7458(this, arg);
+    func_800A7290((Unk800A6EB8 *)this, (Camera *)arg);
+    func_800A7458((Unk800A6EB8 *)this, (Camera *)arg);
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/sakuyamon", func_800A7290);
+void func_800A7290(Unk800A6EB8 *this, Camera *camera) {
+    MatrixWords m;
+    PolyFT4Shape shape;
+    Vec3 *pos = &this->points[0].position;
+    s32 scale = this->points[0].unk14;
+    u_long *ot;
+    s32 zShift;
+    void *packet;
+    s32 color;
+    u8 u;
+    u8 v;
+    s32 vramY;
 
-INCLUDE_ASM("game/nonmatchings/fighters/sakuyamon", func_800A7458);
+    m.words[1] = 0;
+    m.words[3] = 0;
+    m.words[4] = 0x1000;
+    m.m.t[0] = pos->vx;
+    m.m.t[1] = pos->vy;
+    m.m.t[2] = pos->vz;
+    m.words[0] = (u16)scale;
+    m.words[2] = (u16)scale;
+
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+
+    setModelMatrix(&m.m);
+
+    shape.corners[0] = &SQUARE_CORNERS[0];
+    shape.corners[1] = &SQUARE_CORNERS[1];
+    shape.corners[2] = &SQUARE_CORNERS[2];
+    shape.corners[3] = &SQUARE_CORNERS[3];
+
+    color = this->unk1C;
+    shape.flags = 9;
+    shape.color = color | (color << 8) | (color << 16);
+
+    u = ((this->points[0].unk10 & 3) * 3) << 4;
+    UV_BYTES(shape.uv2)[0] = u;
+    UV_BYTES(shape.uv0)[0] = u;
+    UV_BYTES(shape.uv3)[0] = u + 0x2F;
+    UV_BYTES(shape.uv1)[0] = u + 0x2F;
+
+    v = (((this->points[0].unk10 & 4) * 3) << 2) + 0x40;
+    UV_BYTES(shape.uv1)[1] = v;
+    vramY = this->vramY;
+    UV_BYTES(shape.uv0)[1] = v;
+    UV_BYTES(shape.uv3)[1] = v + 0x2F;
+    UV_BYTES(shape.uv2)[1] = v + 0x2F;
+
+    shape.clut = getClut(0x1C0, vramY + 0xF8);
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
+
+    packet = buildPolyFT4(&shape, packet, ot, zShift + 1);
+
+    shape.clut = getClut(0x1C0, vramY + 0xF9);
+    shape.tpage = getTPage(0, 2, 0x1C0, vramY);
+    shape.flags = (shape.flags & ~3) | 0xA;
+
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
+}
+
+void func_800A7458(Unk800A6EB8 *this, Camera *camera) {
+    PolyFT4Shape shape0;
+    PolyFT4Shape shape1;
+    MatrixWords matrix;
+    Unk800A6EB8Point *point;
+    void *packet;
+    s32 zShift;
+    u_long *ot;
+    s32 i;
+    s32 color;
+    s32 vramY;
+    s32 s;
+    u8 u, v;
+    s32 unk10;
+    s32 one;
+
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    packet = PRIM_BUFFER_FREE;
+    shape0.corners[0] = shape1.corners[0] = &SQUARE_CORNERS[0];
+    shape0.corners[1] = shape1.corners[1] = &SQUARE_CORNERS[1];
+    shape0.corners[2] = shape1.corners[2] = &SQUARE_CORNERS[2];
+    shape0.corners[3] = shape1.corners[3] = &SQUARE_CORNERS[3];
+    shape0.flags = 9;
+    shape1.flags = 10;
+    matrix.words[0] = 0x1000;
+    matrix.words[1] = 0;
+    matrix.words[2] = 0x1000;
+    matrix.words[3] = 0;
+    matrix.words[4] = 0x1000;
+    matrix.m.t[0] = 0;
+    matrix.m.t[1] = 0;
+    matrix.m.t[2] = 0;
+    color = this->unk1C;
+    shape0.color = shape1.color = color | (color << 8) | (color << 16);
+    vramY = this->vramY;
+    shape0.clut = getClut(0x1C0, vramY + 0xF8);
+    shape0.tpage = getTPage(0, 1, 0x1C0, vramY);
+    shape1.clut = getClut(0x1C0, vramY + 0xF9);
+    shape1.tpage = getTPage(0, 2, 0x1C0, vramY);
+
+    for (i = 1; i < 6; i++) {
+        s32 x, y, z;
+
+        point = &this->points[i];
+        one = 0x1000;
+        s = point->unk14;
+        x = point->position.vx;
+        y = point->position.vy;
+        z = point->position.vz;
+        matrix.words[1] = 0;
+        matrix.words[3] = 0;
+        matrix.words[4] = one;
+        matrix.m.t[0] = x;
+        matrix.m.t[1] = y;
+        matrix.m.t[2] = z;
+        matrix.words[0] = s & 0xFFFF;
+        matrix.words[2] = s & 0xFFFF;
+        setModelMatrix(&matrix.m);
+        unk10 = point->unk10;
+        u = (unk10 & 3) * 48;
+        UV_BYTES(shape0.uv0)[0] = UV_BYTES(shape0.uv2)[0] = UV_BYTES(shape1.uv0)[0] = UV_BYTES(shape1.uv2)[0] = u;
+        UV_BYTES(shape0.uv1)[0] = UV_BYTES(shape0.uv3)[0] = UV_BYTES(shape1.uv1)[0] = UV_BYTES(shape1.uv3)[0] = u + 0x2F;
+        v = ((unk10 & 4) * 12) + 0x40;
+        UV_BYTES(shape0.uv0)[1] = UV_BYTES(shape0.uv1)[1] = UV_BYTES(shape1.uv0)[1] = UV_BYTES(shape1.uv1)[1] = v;
+        UV_BYTES(shape0.uv2)[1] = UV_BYTES(shape0.uv3)[1] = UV_BYTES(shape1.uv2)[1] = UV_BYTES(shape1.uv3)[1] = v + 0x2F;
+        packet = buildPolyFT4(&shape0, packet, ot, zShift + 1);
+        packet = buildPolyFT4(&shape1, packet, ot, zShift);
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* Builds an Unk800A7694 on side (0 or 1) of the Unk800A6EB8 of handle, with identity matrices. */
 Unk800A7694 *func_800A7694(Unk800A7694 *this, s32 handle, s32 side) {
@@ -1068,7 +1275,92 @@ Unk800A7694 *func_800A7694(Unk800A7694 *this, s32 handle, s32 side) {
 
 INCLUDE_ASM("game/nonmatchings/fighters/sakuyamon", func_800A7768);
 
-INCLUDE_ASM("game/nonmatchings/fighters/sakuyamon", func_800A79D0);
+void func_800A79D0(Unk800A7694 *this, Camera *camera) {
+    SVECTOR corners0[4];
+    SVECTOR corners1[4];
+    PolyFT4Shape shape0;
+    PolyFT4Shape shape1;
+    u8 *packet;
+    u_long *ot;
+    s32 zShift;
+    s32 z;
+    s32 u;
+    s32 i;
+    s32 vramY;
+
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    z = 0x30;
+    if (this->side != 0) {
+        z = 0x10;
+    }
+
+    corners0[0].vx = -0x20;
+    corners0[0].vy = -0x20;
+    corners0[0].vz = -z;
+    corners0[1].vx = 0x20;
+    corners0[1].vy = -0x20;
+    corners0[1].vz = -z;
+    corners0[2].vx = -0x20;
+    corners0[2].vy = 0x40;
+    corners0[2].vz = -z;
+    corners0[3].vx = 0x20;
+    corners0[3].vy = 0x40;
+    corners0[3].vz = -z;
+
+    corners1[0].vx = -0x20;
+    corners1[0].vy = -0x20;
+    corners1[0].vz = z;
+    corners1[1].vx = 0x20;
+    corners1[1].vy = -0x20;
+    corners1[1].vz = z;
+    corners1[2].vx = -0x20;
+    corners1[2].vy = 0x40;
+    corners1[2].vz = z;
+    corners1[3].vx = 0x20;
+    corners1[3].vy = 0x40;
+    corners1[3].vz = z;
+
+    shape0.flags = 0;
+    shape1.flags = 0;
+    shape0.corners[0] = &corners0[0];
+    shape0.corners[1] = &corners0[1];
+    shape0.corners[2] = &corners0[2];
+    shape0.corners[3] = &corners0[3];
+    shape0.color = 0x808080;
+
+    u = ((this->side << 7) + (this->unk64 << 4)) & 0xFF;
+    vramY = this->vramY;
+    UV_BYTES(shape0.uv0)[0] = UV_BYTES(shape0.uv2)[0] = u;
+    UV_BYTES(shape0.uv1)[0] = UV_BYTES(shape0.uv3)[0] = u + 0xF;
+    UV_BYTES(shape0.uv0)[1] = UV_BYTES(shape0.uv1)[1] = 0xE0;
+    UV_BYTES(shape0.uv2)[1] = UV_BYTES(shape0.uv3)[1] = 0xF7;
+    shape0.clut = getClut(0x1C0, vramY + 0xF8);
+    shape0.tpage = (((vramY & 0x100) >> 4) | 0x27) | ((vramY & 0x200) << 2);
+
+    shape1 = shape0;
+    shape1.corners[0] = &corners1[0];
+    shape1.corners[1] = &corners1[1];
+    shape1.corners[2] = &corners1[2];
+    shape1.corners[3] = &corners1[3];
+
+    setModelMatrix(&this->unk1C.m);
+    for (i = 0; i < 2; i++) {
+        packet = buildPolyFT4(&shape0, packet, ot, zShift);
+        packet = buildPolyFT4(&shape1, packet, ot, zShift);
+    }
+
+    u = (u + 0x40) & 0xFF;
+    UV_BYTES(shape0.uv0)[0] = UV_BYTES(shape0.uv2)[0] = UV_BYTES(shape1.uv0)[0] = UV_BYTES(shape1.uv2)[0] = u;
+    UV_BYTES(shape0.uv1)[0] = UV_BYTES(shape0.uv3)[0] = UV_BYTES(shape1.uv1)[0] = UV_BYTES(shape1.uv3)[0] = u + 0xF;
+    setModelMatrix(&this->unk3C.m);
+    for (i = 0; i < 2; i++) {
+        packet = buildPolyFT4(&shape0, packet, ot, zShift);
+        packet = buildPolyFT4(&shape1, packet, ot, zShift);
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* Builds the entity func_800A5F94 spawns: a hit part (damage word 0x800001, radius 0) at position on the fighter's
  * side, starting from point. */
@@ -1111,7 +1403,49 @@ Unk800A7F88 *func_800A7C90(Unk800A7F88 *this, Fighter *fighter, VECTOR *point, V
     return this;
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/sakuyamon", func_800A7DD4);
+void func_800A7DD4(Unk800A7F88 *this, s32 arg) {
+    Fighter *fighter = (Fighter *)getEntityByHandle(this->fighterHandle);
+
+    switch (this->unkAC) {
+    case 0:
+        if (fighter != NULL && !Fighter_isAttackIdle(fighter)) {
+            this->start.vx += (this->unk94.vx - this->start.vx) >> 2;
+            this->start.vy += (this->unk94.vy - this->start.vy) >> 2;
+            this->start.vz += (this->unk94.vz - this->start.vz) >> 2;
+            this->unkA8 += (0x40 - this->unkA8) >> 2;
+            this->part.position.vx = this->start.vx;
+            this->part.position.vy = this->start.vy;
+            this->part.position.vz = this->start.vz;
+            this->part.radius = this->unkA8;
+        } else {
+            ListNode *link = &this->part.link;
+            this->part.link.next->prev = this->part.link.prev;
+            link->prev->next = this->part.link.next;
+            this->part.link.next = link;
+            this->part.link.prev = link;
+            this->unkAC = 2;
+        }
+        break;
+    case 1:
+        func_800A8150(this, arg);
+        func_800A7FEC(this);
+        if (this->unkB0 >= 17) {
+            goto delete;
+        }
+        break;
+    case 2:
+        if ((this->unkA8 -= 2) <= 0) {
+            goto delete;
+        }
+        break;
+    }
+    this->unkA4 = this->unkB0 & 7;
+    this->unkB0++;
+    return;
+
+delete:
+    entityDelete(&this->entity);
+}
 
 /* The second base's Hit_apply with arg, then disables the part when getHitFighter finds an entity in arg and 0xAC is
  * 0. */
@@ -1169,7 +1503,7 @@ struct Unk800A83E0 *func_800A83E0(struct Unk800A83E0 *this, Vec3 *position, Vec3
                                   s32 steerFrames, s32 vramY);
 
 /* Spawns a ring of 8 Unk800A83E0 projectiles around the axis of unk94, rotated by unkB0 * 0x80 + i * 0x200. */
-void func_800A8150(Unk800A7F88 *this) {
+void func_800A8150(Unk800A7F88 *this, s32 arg) {
     VECTOR baseVel;
     VECTOR axis;
     MATRIX m;
@@ -1529,15 +1863,113 @@ INCLUDE_ASM("game/nonmatchings/fighters/sakuyamon", func_800A8C24);
 INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006ACC4);
 INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006ACCC);
 
-INCLUDE_ASM("game/nonmatchings/fighters/sakuyamon", func_800A8F80);
+extern const u8 D_8006ACC4[];
+extern const u8 D_8006ACCC[];
+
+static inline void setIdentityAtSK(MatrixWords *m, VECTOR *pos, s32 one) {
+    s32 x = pos->vx;
+    s32 y = pos->vy;
+    s32 z = pos->vz;
+    m->words[0] = one;
+    m->words[1] = 0;
+    m->words[2] = one;
+    m->words[3] = 0;
+    m->words[4] = one;
+    m->m.t[0] = x;
+    m->m.t[1] = y;
+    m->m.t[2] = z;
+}
+
+void func_800A8F80(Entity *arg, s32 cameraArg) {
+    SakuyamonSpecial3Effect *this = (SakuyamonSpecial3Effect *)arg;
+    Camera *camera = (Camera *)cameraArg;
+    s32 scales[5];
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    MatrixWords matrix;
+    s32 angles[2];
+    u8 *packet;
+    u_long *ot;
+    s32 zShift;
+    s32 unk2C;
+    s32 unk30;
+    s32 unk34;
+    u32 r;
+    s32 unk3C;
+    s32 vramY;
+    s16 y;
+    u8 u, v;
+    s32 i, j;
+    s32 one = 0x1000;
+
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    unk2C = this->unk2C;
+    unk30 = this->unk30;
+    unk34 = this->unk34;
+    memset(scales, 0, sizeof(scales));
+
+    scales[0] = (unk2C * 63) >> 6;
+    scales[1] = (unk2C * 44) >> 6;
+    scales[2] = (unk2C * 18) >> 6;
+    y = -unk30;
+    r = unk34 + 0x1000;
+    corners[0].vx = 0;
+    corners[0].vy = y;
+    corners[1].vx = r >> 1;
+    corners[1].vy = y;
+    corners[1].vz = (r * 0xDDB) >> 12;
+    corners[0].vz = r;
+    corners[2].vx = 0;
+    corners[2].vy = 0;
+    corners[2].vz = one;
+    corners[3].vx = 0x800;
+    corners[3].vy = 0;
+    corners[3].vz = 0xDDB;
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    shape.color = 0x4C102C;
+
+    unk3C = this->unk3C;
+    vramY = this->vramY;
+    u = D_8006ACC4[unk3C];
+    v = D_8006ACCC[unk3C];
+    shape.clut = getClut(0x1C0, vramY + 0xFD);
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = u;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = u + 0x1F;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = v;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = v + 0x1F;
+    shape.tpage = (((vramY & 0x100) >> 4) | 0x27) | ((vramY & 0x200) << 2);
+    shape.flags = 9;
+
+    setIdentityAtSK(&matrix, &this->position, one);
+    angles[0] = (-this->unk38) >> 1;
+    angles[1] = -angles[0];
+
+    for (i = 0; i < 5; i++) {
+        u16 s = scales[i];
+        matrix.words[1] = 0;
+        matrix.words[3] = 0;
+        matrix.words[0] = s;
+        matrix.words[2] = s;
+        matrix.words[4] = s;
+        matrixRotateY(&matrix.m, angles[i & 1]);
+        for (j = 0; j < 12; j++) {
+            matrixRotateY(&matrix.m, 0x155);
+            setModelMatrix(&matrix.m);
+            packet = buildPolyFT4(&shape, packet, ot, zShift);
+        }
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006ACD4);
 
 void func_800A94D0(Unk800A9944 *this);
 
-#if VERSION_JP
-INCLUDE_ASM("game/nonmatchings/fighters/sakuyamon", func_800A926C);
-#else
 static const CVECTOR D_8006AE3C = { 0x43, 0xE0, 0x98, 0 };
 Unk800A9944 *func_800A926C(Unk800A9944 *this, Fighter *fighter, Vec3 *position) {
     Hit *hit;
@@ -1602,7 +2034,6 @@ Unk800A9944 *func_800A926C(Unk800A9944 *this, Fighter *fighter, Vec3 *position) 
     func_800A94D0(this);
     return this;
 }
-#endif
 
 /* The destructor of func_800A926C's class: stops its sound, takes its member at 0x38 out of its list. */
 void func_800A9428(Unk800A9944 *this, s32 flags) {
@@ -1640,7 +2071,69 @@ void func_800A9944(Unk800A9944 *this, void *arg) {
     }
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/sakuyamon", func_800A9998);
+extern SVECTOR D_8006ACD4[9][5];
+
+static inline void setTranslationSK(long *dst, Vec3 *src) {
+    s32 x = src->vx;
+    s32 y = src->vy;
+    s32 z = src->vz;
+    dst[0] = x;
+    dst[1] = y;
+    dst[2] = z;
+}
+
+void func_800A9998(Entity *arg, s32 cameraArg) {
+    Unk800A9944 *this = (Unk800A9944 *)arg;
+    Camera *camera = (Camera *)cameraArg;
+    MATRIX m;
+    MATRIX *mp = &m;
+    PolyFT4Shape shape;
+    u8 *packet;
+    u_long *ot;
+    s32 shift;
+    s32 scale;
+    s32 shade;
+    s32 r, g, b;
+    s32 i, j;
+
+    packet = PRIM_BUFFER_FREE;
+    scale = this->unkB8 + this->unkC0;
+    m = camera->view->rotation;
+    shade = this->unkBC + this->unkC4;
+    setTranslationSK(m.t, &this->position);
+    ot = camera->ot.slots;
+    shift = camera->zShift;
+    matrixScale(mp, scale, scale, scale >> 1);
+    setModelMatrix(mp);
+
+    r = (this->color.r * shade) >> 8;
+    g = (this->color.g * shade) >> 8;
+    b = (this->color.b * shade) >> 8;
+    shape.flags = 9;
+    shape.clut = this->clut;
+    shape.tpage = (((this->vramY & 0x100) >> 4) | 0x27) | (((u16)this->vramY & 0x200) << 2);
+    shape.color = r | (g << 8) | (b << 16);
+
+    for (i = 0; i < 8; i++) {
+        for (j = 0; j < 4; j++) {
+            u8 u0, u1, v0, v1;
+            shape.corners[0] = &D_8006ACD4[i][j];
+            shape.corners[1] = &D_8006ACD4[i][j + 1];
+            shape.corners[2] = &D_8006ACD4[i + 1][j];
+            shape.corners[3] = &D_8006ACD4[i + 1][j + 1];
+            u0 = this->unkA4[j];
+            v0 = this->unkA9[i];
+            u1 = this->unkA4[j + 1];
+            v1 = this->unkA9[i + 1];
+            UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = u0;
+            UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = u1;
+            UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = v0;
+            UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = v1;
+            packet = buildPolyFT4Windowed(&shape, packet, ot, shift, (RECT *)&this->unk98);
+        }
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* The class func_800A9C4C constructs (virtual table D_8006AE64). */
 typedef struct Unk800A9C4C {
@@ -1696,7 +2189,73 @@ void func_800A9D0C(Unk800A9C4C *this) {
 
 INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006AE40);
 
-INCLUDE_ASM("game/nonmatchings/fighters/sakuyamon", func_800A9D70);
+typedef struct {
+    s32 words[8];
+} AlignedSV4;
+extern const AlignedSV4 D_8006AE40;
+
+/* Draws func_800A9C4C's effect as a 4-quad cluster rotated by unk28/unk2C/unk30 and scaled by unk38. */
+void func_800A9D70(Unk800A9C4C *this, Camera *camera) {
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    MatrixWords m;
+    MATRIX *mp = &m.m;
+    void *packet;
+    u_long *ot;
+    s32 zShift;
+    s32 scale;
+    s32 intensity;
+    s32 vramY;
+    s32 one;
+    s32 negOne;
+
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    *(AlignedSV4 *)corners = D_8006AE40;
+    UV_BYTES(shape.uv2)[0] = 0;
+    UV_BYTES(shape.uv0)[0] = 0;
+    UV_BYTES(shape.uv3)[0] = 0x3F;
+    UV_BYTES(shape.uv1)[0] = 0x3F;
+    UV_BYTES(shape.uv1)[1] = 0;
+    UV_BYTES(shape.uv0)[1] = 0;
+    UV_BYTES(shape.uv3)[1] = 0x3F;
+    scale = this->unk38;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    packet = PRIM_BUFFER_FREE;
+    vramY = this->vramY;
+    intensity = 255 - ((scale * 255) >> 11);
+    shape.color = (intensity >> 2) | (intensity << 8) | ((intensity >> 1) << 16);
+    UV_BYTES(shape.uv2)[1] = 0x3F;
+    shape.clut = getClut(0x1C0, vramY + 0xFB);
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
+    shape.flags = 9;
+    setTranslationSak(m.m.t, &this->position);
+    one = 0x1000;
+    m.words[0] = one;
+    m.words[1] = 0;
+    m.words[2] = one;
+    m.words[3] = 0;
+    m.words[4] = one;
+    matrixRotateX(mp, this->unk28);
+    matrixRotateY(mp, this->unk2C);
+    matrixRotateZ(mp, this->unk30);
+    matrixScale(mp, scale, scale, scale);
+    setModelMatrix(mp);
+    packet = buildPolyFT4(&shape, packet, ot, zShift);
+    corners[2].vx = one;
+    corners[0].vx = one;
+    packet = buildPolyFT4(&shape, packet, ot, zShift);
+    corners[1].vy = one;
+    corners[0].vy = one;
+    packet = buildPolyFT4(&shape, packet, ot, zShift);
+    negOne = -0x1000;
+    corners[2].vx = negOne;
+    corners[0].vx = negOne;
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
+}
 
 /* Sakuyamon's destructor. */
 void Sakuyamon_destroy(Entity *this, s32 flags) {

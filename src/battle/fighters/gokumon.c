@@ -598,7 +598,108 @@ void func_800C0344(Unk800C0298 *this) {
 INCLUDE_RODATA("game/nonmatchings/fighters/gokumon", D_8006CD1C);
 INCLUDE_RODATA("game/nonmatchings/fighters/gokumon", D_8006CD5C);
 
-INCLUDE_ASM("game/nonmatchings/fighters/gokumon", func_800C0434);
+extern SVECTOR D_8006CD1C[2][4];
+extern const u8 D_8006CD5C[4];
+
+/* Draws Unk800C0298 (method at 0x14 of virtual table D_8006CE24): walks count points backwards from newest, fading
+ * brightness from 16 * count by i / count, and draws two buildPolyFT4 passes (translucency 1 and 2) at each point's
+ * position using corners D_8006CD1C[unkA8] and u range D_8006CD5C[unkA8 .. unkA8 + 1]. */
+void func_800C0434(Unk800C0298 *this, Camera *camera) {
+    PolyFT4Shape shape;
+    MatrixWords m;
+    u16 clut0;
+    u16 clut1;
+    u16 tpage0;
+    u16 tpage1;
+    s32 count;
+    s32 total;
+    s32 maxColor;
+    s32 newest;
+    s32 idx;
+    s32 vramY;
+    PolyFT4Shape *sp;
+    void *packet;
+    u_long *ot;
+    s32 zShift;
+    s32 i;
+
+    count = this->count;
+    if (count <= 0) {
+        return;
+    }
+    shape.flags = 0;
+    {
+        SVECTOR (*tbl)[4] = D_8006CD1C;
+
+        packet = PRIM_BUFFER_FREE;
+        newest = this->newest;
+        i = 0;
+        UV_BYTES(shape.uv1)[1] = 0x80;
+        UV_BYTES(shape.uv0)[1] = 0x80;
+        UV_BYTES(shape.uv3)[1] = 0xBF;
+        UV_BYTES(shape.uv2)[1] = 0xBF;
+        idx = this->unkA8;
+        {
+            SVECTOR *corners = tbl[idx];
+
+            shape.corners[0] = &corners[0];
+            shape.corners[1] = &corners[1];
+            shape.corners[2] = &corners[2];
+            shape.corners[3] = &corners[3];
+        }
+    }
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = D_8006CD5C[idx];
+    {
+        u8 u1 = D_8006CD5C[idx + 1] - 1;
+
+        UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = u1;
+    }
+    vramY = this->vramY;
+    {
+        s32 off = idx - 0xFE;
+
+        clut0 = getClut(0x180, vramY - off);
+    }
+    clut1 = getClut(0x180, vramY + 0xFF);
+    tpage0 = getTPage(0, 1, 0x180, vramY);
+    tpage1 = getTPage(0, 2, 0x180, vramY);
+    maxColor = count << 4;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    total = count;
+    for (; i < count; i++) {
+        Unk800C0298Point *point = &this->trail[newest];
+        s32 x = point->position.vx;
+        s32 y = point->position.vy;
+        s32 z = point->position.vz;
+        s32 c;
+
+        sp = &shape;
+        m.words[0] = ONE;
+        m.words[1] = 0;
+        m.words[2] = ONE;
+        m.words[3] = 0;
+        m.words[4] = ONE;
+        m.m.t[0] = x;
+        m.m.t[1] = y;
+        m.m.t[2] = z;
+        setModelMatrix(&m.m);
+        c = (maxColor * (count - i)) / total;
+        shape.color = c | (c << 8) | (c << 16);
+        shape.clut = clut0;
+        shape.tpage = tpage0;
+        shape.flags = (shape.flags & ~3) | 9;
+        packet = buildPolyFT4(sp, packet, ot, zShift + 1);
+        shape.clut = clut1;
+        shape.tpage = tpage1;
+        shape.flags = (shape.flags & ~3) | 10;
+        packet = buildPolyFT4(sp, packet, ot, zShift);
+        if (--newest < 0) {
+            newest += 8;
+        }
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 INCLUDE_RODATA("game/nonmatchings/fighters/gokumon", D_8006CD60);
 
@@ -715,7 +816,100 @@ void GokumonSpecial1Hitbox_tick(GokumonSpecial1Hitbox *this) {
     }
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/gokumon", GokumonSpecial1Hitbox_draw);
+/* Draws Gokumon's special move 1 hitbox: builds an elongated rotated quad from size/facing/animFrame and
+ * renders 3 stepped Z-rotations with two translucent buildPolyFT4 passes per step. */
+void GokumonSpecial1Hitbox_draw(GokumonSpecial1Hitbox *this, Camera *camera) {
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    MatrixWords m;
+    MATRIX *mp;
+    void *packet;
+    u_long *ot;
+    s32 zShift;
+    s32 facing;
+    s32 size;
+    s32 c;
+    s32 vramY;
+    s32 tpage0;
+    s32 tpage1;
+    s32 step;
+    PolyFT4Shape *sp;
+    s32 i;
+    s32 width;
+    u8 u;
+
+    mp = &m.m;
+    packet = PRIM_BUFFER_FREE;
+    corners[0].vz = 0;
+    corners[1].vz = 0;
+    corners[2].vy = 0;
+    corners[2].vz = 0;
+    corners[3].vy = 0;
+    corners[3].vz = 0;
+    shape.flags = 0;
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0x3F;
+    facing = this->facing;
+    size = this->size;
+    width = size * facing;
+    {
+        s16 neg = -size;
+        corners[1].vy = corners[0].vy = neg;
+    }
+    u = ((u8)this->animFrame << 5) + 0x40;
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = u;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = u + 0x1F;
+    corners[2].vx = -(width >> 2);
+    corners[3].vx = width >> 2;
+    c = this->brightness;
+    corners[0].vx = -(width / 3);
+    corners[1].vx = width / 3;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    vramY = this->vramY;
+    shape.color = c | (c << 8) | (c << 16);
+    shape.clut = ((vramY + 0xFC) << 6) | 0x1C;
+    {
+        VECTOR *pos = &this->position;
+        s32 x = pos->vx;
+        s32 y = pos->vy;
+        s32 z = pos->vz;
+
+        m.words[0] = ONE;
+        m.words[1] = 0;
+        m.words[2] = ONE;
+        m.words[3] = 0;
+        m.words[4] = ONE;
+        m.m.t[0] = x;
+        m.m.t[1] = y;
+        m.m.t[2] = z;
+    }
+    matrixRotateZ(mp, -(facing << 6));
+    step = facing * 3;
+    {
+        s32 low = (vramY & 0x100) >> 4;
+        s32 base0 = low | 0x27;
+        s32 base1 = low | 0x47;
+        tpage0 = base0 | ((vramY & 0x200) << 2);
+        tpage1 = base1 | ((vramY & 0x200) << 2);
+    }
+    sp = &shape;
+    for (i = 0; i < 3; i++) {
+        setModelMatrix(&m.m);
+        matrixRotateZ(&m.m, step << 6);
+        shape.tpage = tpage0;
+        shape.flags = (shape.flags & ~3) | 9;
+        packet = buildPolyFT4(sp, packet, ot, zShift + 1);
+        shape.tpage = tpage1;
+        shape.flags = (shape.flags & ~3) | 10;
+        packet = buildPolyFT4(sp, packet, ot, zShift);
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 static inline void copySVectorWords(SVECTOR *dst, SVECTOR *src) {
     s32 w0 = ((s32 *)src)[0];
@@ -903,7 +1097,81 @@ void func_800C1180(GokumonSpecial3Hitbox *this) {
 
 INCLUDE_ASM("game/nonmatchings/fighters/gokumon", func_800C12A4);
 
-INCLUDE_ASM("game/nonmatchings/fighters/gokumon", GokumonSpecial3Hitbox_draw);
+#define UV_BYTES(uv) ((u8 *)&(uv))
+
+/* Draws Gokumon's special move 3 cyclone as up to 7 stacked rings of 7 PolyFT4 quads around the Y axis. */
+void GokumonSpecial3Hitbox_draw(GokumonSpecial3Hitbox *this, Camera *camera) {
+    MatrixWords m;
+    MATRIX *mp;
+    PolyFT4Shape shape;
+    void *packet;
+    void *ot;
+    s32 zShift;
+    Vec3 *pos;
+    s32 x, y, z;
+    s32 count;
+    s32 vramY;
+    s32 i, j, next;
+
+    mp = &m.m;
+    packet = PRIM_BUFFER_FREE;
+    pos = &this->position;
+    x = pos->vx;
+    y = pos->vy;
+    z = pos->vz;
+    m.words[0] = ONE;
+    m.words[1] = 0;
+    m.words[2] = ONE;
+    m.words[3] = 0;
+    m.words[4] = ONE;
+    m.m.t[0] = x;
+    m.m.t[1] = y;
+    m.m.t[2] = z;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    matrixSetRotationY(mp, this->unk294);
+    setModelMatrix(mp);
+    do {
+        count = this->pulses;
+        UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0;
+        UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0x3F;
+        UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0;
+        UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0x3F;
+        vramY = this->vramY;
+        shape.flags = 9;
+        shape.clut = getClut(0x1C0, vramY + 0xFE);
+        shape.tpage = getTPage(0, 1, 0x1C0, vramY);
+    } while (0);
+    if (count >= 8) {
+        count = 7;
+    }
+    for (i = 0; i < count; i = next) {
+        s32 c, off;
+        SVECTOR *c0, *c1, *c2, *c3;
+
+        c = this->unk298 * (count - i);
+        c /= count;
+        next = i + 1;
+        off = i << 6;
+        c3 = (SVECTOR *)((u8 *)this + (off + 0xC8));
+        c2 = (SVECTOR *)((u8 *)this + (off + 0xC0));
+        c1 = (SVECTOR *)((u8 *)this + (off + 0x88));
+        c0 = (SVECTOR *)((u8 *)this + (off + 0x80));
+        shape.color = c | (c << 8) | (c << 16);
+        for (j = 6; j >= 0; j--) {
+            shape.corners[0] = c0;
+            shape.corners[1] = c1;
+            shape.corners[2] = c2;
+            shape.corners[3] = c3;
+            packet = buildPolyFT4(&shape, packet, ot, zShift);
+            c3++;
+            c2++;
+            c1++;
+            c0++;
+        }
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* the frame of func_800C16F8's sprite */
 extern SpriteAnimRow D_8006CD94;

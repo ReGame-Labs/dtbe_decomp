@@ -271,7 +271,25 @@ void func_800D3F04(StageIceberg *this) {
     }
 }
 
-INCLUDE_ASM("st04/nonmatchings/st04", func_800D3FC8);
+void func_800D3FC8(StageIceberg *this) {
+    s32 row;
+    s32 col;
+    s32 i;
+
+    for (row = 0; row < 32; row++) {
+        for (col = 0; col < 32; col++) {
+            s32 idx = (this->frames * 16 + row * 128) & 0xFFF;
+            s32 srcCol = (col + (COS_SIN_TABLE[idx].sin >> 9)) & 0x1F;
+
+            for (i = 0; i < 2; i++) {
+                this->images[i][row][col] = this->sourceImages[i][row][srcCol];
+            }
+        }
+    }
+    for (i = 0; i < 2; i++) {
+        LoadImage(&this->imageRects[i], (u_long *)this->images[i]);
+    }
+}
 
 /* Reads the 16-colour CLUT at (0x330, 0xE6) back from VRAM into clut. */
 void st04_readClut(StageIceberg *this) {
@@ -810,7 +828,34 @@ void St04SideSquare_destroy(Entity *this, s32 flags) {
  * the side's unk1DEC to 0 first if it is 2 or more. A draft (a pointer to the position, the three words read before
  * they are stored) is 10 differences off: the game loads side into $a1 and stage into $a0 at once, the arguments
  * of Fight_getFighter, and reloads both after the call; the draft moves side through $v0. */
-INCLUDE_ASM("st04/nonmatchings/st04", St04SideSquare_tick);
+void St04SideSquare_tick(St04SideSquare *this) {
+    Vec3 position;
+    {
+        VECTOR *src = (VECTOR *)((this->side * 16) + (u32)this->stage);
+        s32 x;
+        s32 y;
+        s32 z;
+
+        src = (VECTOR *)((u32)src + 0x1DCC);
+        x = src->vx;
+        y = src->vy;
+        z = src->vz;
+        position.vx = x;
+        position.vy = y;
+        position.vz = z;
+    }
+    func_8007A650(Fight_getFighter(&this->stage->base, this->side), &this->position);
+    if (this->stage->unk1DEC[this->side] >= 2) {
+        if (position.vy < 0) {
+            this->stage->unk1DEC[this->side] = 0;
+            entityDelete(&this->entity);
+        }
+    } else {
+        if (position.vy < 0) {
+            entityDelete(&this->entity);
+        }
+    }
+}
 
 /* St04SideSquare's draw: unless the continue prompt is shown, the square at the fighter's position, with the 64 by
  * 64 picture at (0x20, 0) of the texture page at x 0x200 and the CLUT at (0x230, 0xFC), semi-transparent. */
