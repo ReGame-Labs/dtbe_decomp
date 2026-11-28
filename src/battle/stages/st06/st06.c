@@ -663,11 +663,21 @@ Unk800D5164 *func_800D5164(Unk800D5164 *this, s32 arg) {
     return this;
 }
 
-/* Not matched yet. Moves unk18 up by 0x30 to at most 0x280 and unk1C down by half of unk24, then deletes itself
- * from 0x118 on, else adds 1 to unk24. A draft is 4 differences off: the game reloads unk24 in the else branch,
- * as if the store to unk1C could alias it, which a pointer p = &unk18 used for the stores (p[0], p[1]) gives, but
- * with an addiu for p that the game does not have. */
-INCLUDE_ASM("st06/nonmatchings/st06", func_800D51BC);
+/* Tick of Unk800D5164: moves unk18 up by 0x30 to at most 0x280 and unk1C down by half of unk24, then deletes itself
+ * from 0x118 on, else adds 1 to unk24. The match depends on the game's reload of unk24 in the else branch, as if the
+ * store to unk1C could alias it: reading unk24 through a volatile gives it. */
+void func_800D51BC(Unk800D5164 *this) {
+    this->unk18 += 0x30;
+    if (this->unk18 > 0x280) {
+        this->unk18 = 0x280;
+    }
+    this->unk1C += ((volatile Unk800D5164 *)this)->unk24 >> 1;
+    if (this->unk1C >= 0x118) {
+        entityDelete(&this->entity);
+    } else {
+        this->unk24++;
+    }
+}
 
 INCLUDE_ASM("st06/nonmatchings/st06", func_800D5254);
 
