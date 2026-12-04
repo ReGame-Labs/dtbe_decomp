@@ -11,6 +11,7 @@
 #include "engine/gfx/prim/alloc_poly_ft4.h"
 #include "engine/gfx/prim_buffer.h"
 #include "engine/math/sin_cos.h"
+#include "engine/menu/stepper.h"
 #include "engine/sound/sound_control.h"
 #include "engine/system/memory.h"
 #include "engine/system/thread.h"
@@ -21,7 +22,9 @@
 
 /* The StepperGroup (engine/menu/stepper.h) of the main menu's items, as C sees it. */
 typedef struct MainMenuGroup {
-    /* 0x00 */ u8 unk0[0x10];
+    /* 0x00 */ void *virtualBase; /* g++'s pointer to its virtual base, the Stepper at 0x24 */
+    /* 0x04 */ ListNode children;
+    /* 0x0C */ const StepperButtons *buttons;
     /* 0x10 */ u32 wraps : 1; /* moving past the last item goes to the first */
     /* 0x14 */ u8 unk14[0x44 - 0x14];
 } MainMenuGroup;
@@ -51,7 +54,9 @@ typedef struct MainMenuItem {
     /* 0x00 */ ListNode link;
     /* 0x08 */ void *group;
     /* 0x0C */ s32 index; /* among the children of its group */
-    /* 0x10 */ u8 unk10[0x1C - 0x10];
+    /* 0x10 */ s32 value;
+    /* 0x14 */ s32 min;
+    /* 0x18 */ s32 max;
     /* 0x1C */ VtableEntry *vtable;
     /* 0x20 */ TitleImage *label;
     /* 0x24 */ s32 flashPhase; /* runs once the item is confirmed */

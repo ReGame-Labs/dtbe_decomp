@@ -15,7 +15,7 @@ void Stingmon_spawnSpecial1Projectile(Fighter *this, s32 air);
 extern VtableEntry STINGMON_ATTACK3_HITBOX_HIT_VTABLE[];
 extern EntityVtable STINGMON_ATTACK3_HITBOX_VTABLE;
 extern EntityVtable STINGMON_SPECIAL3_EFFECT_VTABLE;
-extern EntityVtable D_8006BBE4;
+extern EntityVtable STINGMON_SPECIAL2_FLASH_VTABLE;
 extern EntityVtable STINGMON_SPECIAL2_EFFECT_VTABLE;
 extern VtableEntry STINGMON_SPECIAL2_HITBOX_HIT_VTABLE[];
 extern EntityVtable STINGMON_SPECIAL2_HITBOX_VTABLE;
@@ -30,32 +30,32 @@ typedef struct Stingmon {
 /* The special move 3's hitbox: sixteen points around a centre; it can hold the opponent. */
 typedef struct StingmonSpecial3Hitbox {
     /* 0x000 */ Entity entity;
-    /* 0x018 */ Hit unk18;
+    /* 0x018 */ Hit hit;
     /* 0x034 */ u8 unk34[0x38 - 0x34];
     /* 0x038 */ CollisionSphere part;
     /* 0x080 */ Fighter *fighter;
     /* 0x084 */ Fight *fight;
-    /* 0x088 */ u16 unk88;           /* 60 - unk8E when it takes hold of the opponent */
+    /* 0x088 */ u16 releaseTick;      /* 60 - ticks when it takes hold of the opponent */
     /* 0x08A */ u16 holdingOpponent; /* while set, the destructor releases the opponent (Fighter_hold(0)) */
-    /* 0x08C */ u16 unk8C;
-    /* 0x08E */ u16 unk8E;
-    /* 0x090 */ u16 unk90;
-    /* 0x092 */ u16 unk92;
+    /* 0x08C */ u16 state;
+    /* 0x08E */ u16 ticks;
+    /* 0x090 */ u16 stateFrames;
+    /* 0x092 */ u16 pointCount;
     /* 0x094 */ s16 vramY;
-    /* 0x096 */ u8 unk96[16];
+    /* 0x096 */ u8 pointShades[16];
     /* 0x0A6 */ u8 unkA6[2];
-    /* 0x0A8 */ s32 unkA8;
-    /* 0x0AC */ Vec3 unkAC;
+    /* 0x0A8 */ s32 scale;
+    /* 0x0AC */ Vec3 center;
     /* 0x0B8 */ u8 unkB8[4];
-    /* 0x0BC */ Vec3 unkBC; /* StingmonSpecial3Hitbox_init's third argument */
+    /* 0x0BC */ Vec3 position; /* StingmonSpecial3Hitbox_init's third argument */
     /* 0x0C8 */ u8 unkC8[4];
-    /* 0x0CC */ VECTOR unkCC[16];
-    /* 0x1CC */ s32 unk1CC[16];
-    /* 0x20C */ s16 unk20C[16];
+    /* 0x0CC */ VECTOR points[16];
+    /* 0x1CC */ s32 pointSizes[16];
+    /* 0x20C */ s16 pointAngles[16];
 } StingmonSpecial3Hitbox;
 void Stingmon_spawnAttack3Hitbox(Stingmon *this);
 
-/* Builds Stingmon: a Fighter with its own vtable, 0x4A4 0. */
+/* Builds Stingmon: a Fighter with its own vtable, inSpecial3 0. */
 Stingmon *Stingmon_init(Stingmon *this) {
     Fighter_init(&this->base);
     this->base.entity.vtable = &STINGMON_VTABLE;
@@ -72,26 +72,26 @@ void Stingmon_destroy(Entity *this, s32 flags) {
     }
 }
 
-/* Ends a move: clears 0x4A4. */
+/* Ends a move: clears inSpecial3. */
 void Stingmon_endMove(Stingmon *this) {
     this->inSpecial3 = 0;
 }
 
 /* Stingmon_dashAttack's local table of four entries, copied whole from its constant (.rodata stays in asm). */
-typedef struct Unk8006B87C {
+typedef struct StingmonAttackTrailPoints {
     TrailPoint entries[4];
-} Unk8006B87C;
+} StingmonAttackTrailPoints;
 
-extern Unk8006B87C D_8006B87C;
+extern StingmonAttackTrailPoints STINGMON_ATTACK_TRAIL_POINTS;
 
-INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", D_8006B87C);
+INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_ATTACK_TRAIL_POINTS);
 
-/* Dash attack: Fighter's, with a trail (a copy of D_8006B87C, 4, 5, 5) at frame 8. */
+/* Dash attack: Fighter's, with a trail (a copy of STINGMON_ATTACK_TRAIL_POINTS, 4, 5, 5) at frame 8. */
 void Stingmon_dashAttack(Fighter *this, s32 frame) {
-    Unk8006B87C table;
+    StingmonAttackTrailPoints table;
     Entity *child;
 
-    table = D_8006B87C;
+    table = STINGMON_ATTACK_TRAIL_POINTS;
     Fighter_dashAttack(this, frame);
     if (frame == 8) {
         child = allocEntityMemory(0x690);
@@ -111,7 +111,7 @@ void Stingmon_attack3(Stingmon *this, s32 frame) {
 }
 
 /* Throw: Fighter's; at frame 0 the opponent is held (6) flinching and both fighters stop; at frame 6 the fighter
- * lets go unless it is on the ground, else hits the opponent forward and up; from frame 21 func_80079AF8. */
+ * lets go unless it is on the ground, else hits the opponent forward and up; from frame 21 Fighter_setCancelable. */
 void Stingmon_throw(Fighter *this, s32 frame) {
     Fighter *opponent;
     Vec3 vel;
@@ -143,7 +143,7 @@ void Stingmon_throw(Fighter *this, s32 frame) {
         Fighter_takeHit(opponent, 0x5B8C2700, &vel, 2);
     }
     if (frame >= 21) {
-        func_80079AF8(this);
+        Fighter_setCancelable(this);
     }
 }
 
@@ -161,16 +161,17 @@ void Stingmon_special1(Fighter *this, s32 frame) {
 }
 
 void Stingmon_spawnSpecial2Hitbox(Fighter *this, s32 air);
-void Stingmon_spawnSpecial2Effect(Fighter *this, s32 arg);
-struct Unk800B25CC *func_800B25CC(struct Unk800B25CC *this, Fighter *fighter, Vec3 *position);
+void Stingmon_spawnSpecial2Effect(Fighter *this, s32 air);
+struct StingmonSpecial2Flash *StingmonSpecial2Flash_init(struct StingmonSpecial2Flash *this, Fighter *fighter,
+                                                         Vec3 *position);
 
 /* Special move 2: frame 0 plays its clip and the voice, stops the horizontal velocity and spawns the hitbox; frame 4
- * the effect func_800B25CC at the fighter's position; even frames 6-14 the effect; frames 5-17 accelerate by 0x71C0
+ * the flash at the fighter's position; even frames 6-14 the effect; frames 5-17 accelerate by 0x71C0
  * forward; the horizontal force and velocity stop once Fighter_isActionClipDone holds. */
 void Stingmon_special2(Fighter *this, s32 frame) {
     Vec3 position;
 
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     switch (frame) {
     case 0:
         Fighter_playActionClip(this, FIGHTER_CLIP_SPECIAL2, 0, 0, -1);
@@ -180,7 +181,7 @@ void Stingmon_special2(Fighter *this, s32 frame) {
         break;
     case 4:
         Fighter_getPosition(this, &position);
-        Fighter_addEntity(this, NEW_ENTITY(0x3C, func_800B25CC, this, &position));
+        Fighter_addEntity(this, NEW_ENTITY(0x3C, StingmonSpecial2Flash_init, this, &position));
         break;
     }
     if (frame >= 6 && frame < 16) {
@@ -200,29 +201,30 @@ void Stingmon_special2(Fighter *this, s32 frame) {
     }
 }
 
-Unk8008E9B4 *func_800B146C(Unk8008E9B4 *this, Fighter *owner, Fight *unk228, Vec3 *pos, s32 size);
+Unk8008E9B4 *StingmonSpecial3Spark_init(Unk8008E9B4 *this, Fighter *owner, Fight *fight, Vec3 *pos, s32 size);
 void Stingmon_spawnSpecial3Effect(Stingmon *this);
 void Stingmon_spawnSpecial3Hitbox(Stingmon *this);
 
-/* Special move 3 (no Fighter_special3): at frame 0 its clip, the gauge cost, sixteen sparks (func_800B146C) of growing
- * size at the fighter, the voice and 12 invulnerable frames; at frame 10 the effect and the hitbox. Every frame sets
- * inSpecial3. */
+/* Special move 3 (no Fighter_special3): at frame 0 its clip, the gauge cost, sixteen sparks
+ * (StingmonSpecial3Spark_init) of growing size at the fighter, the voice and 12 invulnerable frames; at frame 10 the
+ * effect and the hitbox. Every frame sets inSpecial3. */
 void Stingmon_special3(Stingmon *this, s32 frame) {
     switch (frame) {
     case 0: {
-        Fight *unk228;
+        Fight *fight;
         Vec3 position;
         s32 i;
 
         Fighter_playActionClip(&this->base, FIGHTER_CLIP_SPECIAL3, 0, 0, -1);
         Fighter_addGauge(&this->base, -0x10000);
-        unk228 = Fighter_getScene(&this->base);
+        fight = Fighter_getScene(&this->base);
         Fighter_getPosition(&this->base, &position);
         for (i = 0; i < 16; i++) {
             Entity *spark = allocEntityMemory(0x58);
 
             if (spark != NULL) {
-                func_800B146C(entityOperatorNewAt(0x58, spark), &this->base, unk228, &position, 0x400 + i * 0x180);
+                StingmonSpecial3Spark_init(entityOperatorNewAt(0x58, spark), &this->base, fight, &position,
+                                           0x400 + i * 0x180);
             }
             Fighter_addEntity(&this->base, spark);
         }
@@ -240,7 +242,7 @@ void Stingmon_special3(Stingmon *this, s32 frame) {
 
 /* Up attack in the air (no Fighter_airUpAttack run): parts 0x10 hit up from frame 0 with attack 2's damage, a lift at
  * frame 3, parts 0x20 hit forward from frame 13 until frame 20; a rise is braked every frame, and from frame 17
- * func_80079AF8. */
+ * Fighter_setCancelable. */
 void Stingmon_airUpAttack(Fighter *this, s32 frame) {
     FighterParams *params = Fighter_getParams(this);
 
@@ -270,7 +272,7 @@ void Stingmon_airUpAttack(Fighter *this, s32 frame) {
         this->force.vy -= this->velocity.vy;
     }
     if (frame >= 17) {
-        func_80079AF8(this);
+        Fighter_setCancelable(this);
     }
 }
 
@@ -300,7 +302,7 @@ void Stingmon_airSpecial1(Fighter *this, s32 frame) {
 }
 
 /* Special move 2 in the air: its clip, a stop and lift and the voice at frame 0; frames 1-7 brake a fall; at frame 8
- * the hitbox and a push forward and down; even frames 10-18 the effect; func_80079AF8 from frame 24. */
+ * the hitbox and a push forward and down; even frames 10-18 the effect; Fighter_setCancelable from frame 24. */
 void Stingmon_airSpecial2(Fighter *this, s32 frame) {
     switch (frame) {
     case 0:
@@ -336,22 +338,22 @@ void Stingmon_airSpecial2(Fighter *this, s32 frame) {
         }
     }
     if (frame >= 24) {
-        func_80079AF8(this);
+        Fighter_setCancelable(this);
     }
 }
 
 /* Up attack: frame 0 its clip, the velocity stopped; frame 4 a push forward of 0xE38 times the mass (16.16) and attack
  * parts 0x20 with hit 0x439012E6 and an upward knockback of 0x6388 times the opponent's mass; frame 10 a trail (a copy
- * of D_8006B87C, 4, 6, 6); frame 12 the same parts with 0x4B9012E6 and a downward knockback; frame 19 clears the attack
- * parts; from frame 17 the force brakes a quarter of the horizontal velocity. The match depends on hitKnockback.vy
- * being set before hitKind and the rest of hitKnockback: the game loads opponent->mass before those stores, which a
- * store through this (it may alias opponent) would keep it after. */
+ * of STINGMON_ATTACK_TRAIL_POINTS, 4, 6, 6); frame 12 the same parts with 0x4B9012E6 and a downward knockback; frame 19
+ * clears the attack parts; from frame 17 the force brakes a quarter of the horizontal velocity. The match depends on
+ * hitKnockback.vy being set before hitKind and the rest of hitKnockback: the game loads opponent->mass before those
+ * stores, which a store through this (it may alias opponent) would keep it after. */
 void Stingmon_upAttack(Fighter *this, s32 frame) {
-    Unk8006B87C table;
+    StingmonAttackTrailPoints table;
     Fighter *opponent;
     Entity *child;
 
-    table = D_8006B87C;
+    table = STINGMON_ATTACK_TRAIL_POINTS;
     opponent = Fighter_getOpponent(this);
     switch (frame) {
     case 0:
@@ -399,30 +401,30 @@ void Stingmon_upAttack(Fighter *this, s32 frame) {
     }
 }
 
-extern EntityVtable D_8006BC7C;
+extern EntityVtable STINGMON_SPECIAL3_SPARK_VTABLE;
 
-/* Constructs an Unk8008E9B4 with vtable D_8006BC7C (see func_8008E9B4), with 12 in unk4C and 24 in unk50. */
-Unk8008E9B4 *func_800B146C(Unk8008E9B4 *this, Fighter *owner, Fight *unk228, Vec3 *pos, s32 size) {
-    func_800C3CFC(&this->base, pos, size, 0xFFC080);
-    this->base.entity.vtable = &D_8006BC7C;
+/* Constructs the special move 3's spark (Imperialdramon's special move 3 spark), aged 12 with a life of 24. */
+Unk8008E9B4 *StingmonSpecial3Spark_init(Unk8008E9B4 *this, Fighter *owner, Fight *fight, Vec3 *pos, s32 size) {
+    Flare_init(&this->base, pos, size, 0xFFC080);
+    this->base.entity.vtable = &STINGMON_SPECIAL3_SPARK_VTABLE;
     this->unk54 = owner;
-    this->base.unk4C = 12;
-    this->base.unk50 = 24;
+    this->base.age = 12;
+    this->base.life = 24;
     return this;
 }
 
-/* The tick of the Unk8008E9B4 of D_8006BC7C: func_800C3E64, then puts the world position of the
- * owner's point 3 (Fighter_getNodePosition) at 0x28. */
-void func_800B14D0(Unk8008E9B4 *this, s32 arg) {
+/* The special move 3's spark's tick: Flare_tick, then puts the world position of the
+ * owner's point 3 (Fighter_getNodePosition) at its position. */
+void StingmonSpecial3Spark_tick(Unk8008E9B4 *this, s32 arg) {
     VECTOR origin;
 
-    func_800C3E64(&this->base);
+    Flare_tick(&this->base);
     /* The match depends on filling origin after the call, one field at a time. */
     origin.vx = 0;
     origin.vy = 0;
     origin.vz = 0;
     origin.pad = 0;
-    Fighter_getNodePosition(this->unk54, &this->base.unk28, 3, &origin);
+    Fighter_getNodePosition(this->unk54, &this->base.position, 3, &origin);
 }
 
 extern VECTOR STINGMON_SPECIAL1_PROJECTILE_OFFSET;
@@ -482,10 +484,10 @@ void Stingmon_spawnSpecial2Hitbox(Fighter *this, s32 air) {
 }
 
 struct StingmonSpecial2Effect *StingmonSpecial2Effect_init(struct StingmonSpecial2Effect *this, Fighter *fighter,
-                                                           Vec3 *position, s32 arg3);
+                                                           Vec3 *position, s32 air);
 
-/* Spawns the special move 2's effect at the fighter's point 20, 128 ahead and 0x40 up (with arg, 0x1B down), z 0. */
-void Stingmon_spawnSpecial2Effect(Fighter *this, s32 arg) {
+/* Spawns the special move 2's effect at the fighter's point 20, 128 ahead and 0x40 up (with air, 0x1B down), z 0. */
+void Stingmon_spawnSpecial2Effect(Fighter *this, s32 air) {
     VECTOR position;
     VECTOR origin;
     Entity *child;
@@ -499,42 +501,42 @@ void Stingmon_spawnSpecial2Effect(Fighter *this, s32 arg) {
     position.vx += Fighter_getFacing(this) * 128;
     y = position.vy;
     position.vz = 0;
-    /* The match depends on storing the default height first and overwriting it with arg */
+    /* The match depends on storing the default height first and overwriting it with air */
     position.vy = y - 0x40;
-    if (arg != 0) {
+    if (air != 0) {
         position.vy = y + 0x1B;
     }
     child = allocEntityMemory(0x3C);
     if (child != NULL) {
-        StingmonSpecial2Effect_init(entityOperatorNewAt(0x3C, child), this, (Vec3 *)&position, arg);
+        StingmonSpecial2Effect_init(entityOperatorNewAt(0x3C, child), this, (Vec3 *)&position, air);
     }
     Fighter_addEntity(this, child);
 }
 
 /* Stingmon_spawnSpecial3Hitbox's local table: the points of its four trails, two each, copied whole from its
  * constant (.rodata stays in asm). */
-typedef struct Unk8006B93C {
+typedef struct StingmonSpecial3Trails {
     TrailPoint trails[4][2];
-} Unk8006B93C;
+} StingmonSpecial3Trails;
 
-extern Unk8006B93C D_8006B93C;
+extern StingmonSpecial3Trails STINGMON_SPECIAL3_TRAILS;
 
-INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", D_8006B93C);
+INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_SPECIAL3_TRAILS);
 
 StingmonSpecial3Hitbox *StingmonSpecial3Hitbox_init(StingmonSpecial3Hitbox *this, Stingmon *fighter, Vec3 *position,
                                                     VECTOR *knockback, Fight *fight);
 
 /* Spawns the special move 3's hitbox 640 in front of the fighter and 0xF0 up, with no knockback, then four trails
- * (two points each from D_8006B93C, 8 long, recorded 60 frames). */
+ * (two points each from STINGMON_SPECIAL3_TRAILS, 8 long, recorded 60 frames). */
 void Stingmon_spawnSpecial3Hitbox(Stingmon *this) {
-    Unk8006B93C table;
+    StingmonSpecial3Trails table;
     Vec3 position;
     VECTOR knockback;
     Fight *fight;
     Entity *child;
     s32 i;
 
-    table = D_8006B93C;
+    table = STINGMON_SPECIAL3_TRAILS;
     fight = Fighter_getScene(&this->base);
     Fighter_getPosition(&this->base, &position);
     position.vx += Fighter_getFacing(&this->base) * 640;
@@ -575,8 +577,7 @@ void Stingmon_spawnSpecial3Effect(Stingmon *this) {
     Fighter_addEntity(&this->base, child);
 }
 
-/* The attack 3's hitbox (virtual tables STINGMON_ATTACK3_HITBOX_VTABLE and STINGMON_ATTACK3_HITBOX_HIT_VTABLE): a hit
- * part of radius 0x80 drawn as a textured quad. */
+/* The attack 3's hitbox: a hit part of radius 0x80 drawn as a textured quad. */
 typedef struct StingmonAttack3Hitbox {
     /* 0x00 */ UnkPartsEntity38 parts;
     /* 0x80 */ Fighter *owner;
@@ -614,26 +615,25 @@ void Stingmon_spawnAttack3Hitbox(Stingmon *this) {
     Fighter_addEntity(&this->base, child);
 }
 
-/* The UnkPartsEntity38 class StingmonSpecial2Hitbox_init constructs (virtual tables STINGMON_SPECIAL2_HITBOX_VTABLE and
- * STINGMON_SPECIAL2_HITBOX_HIT_VTABLE). */
+/* The special move 2's hitbox, an UnkPartsEntity38. */
 typedef struct StingmonSpecial2Hitbox {
     /* 0x00 */ UnkPartsEntity38 parts;
     /* 0x80 */ Fighter *fighter;
     /* 0x84 */ u16 frame;
     /* 0x86 */ s16 facing; /* the character's (Fighter_getFacing) */
-    /* 0x88 */ u8 unk88;   /* 10, or 3: the frames state 2 waits */
-    /* 0x89 */ u8 unk89;   /* rises to 0x80 in state 1, falls to 0 in state 3 */
+    /* 0x88 */ u8 holdFrames;   /* 10, or 3: the frames state 2 waits */
+    /* 0x89 */ u8 brightness;   /* rises to 0x80 in state 1, falls to 0 in state 3 */
     /* 0x8A */ u16 state;
-    /* 0x8C */ u16 unk8C;  /* state 2's frame count */
+    /* 0x8C */ u16 stateFrames;  /* state 2's frame count */
     /* 0x8E */ s16 vramY;  /* the character's 0x440 (Fighter_getVramY) */
     /* 0x90 */ VECTOR position; /* the character's point 20 (Fighter_getNodePosition) */
     /* 0xA0 */ SVECTOR corners[4];
 } StingmonSpecial2Hitbox;
 
-/* Builds a special move 2 hitbox for fighter at position with velocity (its z selects state 0 with unk88 10 and part
- * flag 1, or state 1 with unk88 3) and adds its sphere to fighter's side of list. */
+/* Builds a special move 2 hitbox for fighter at position with velocity (its z selects state 0 with holdFrames 10 and
+ * part flag 1, or state 1 with holdFrames 3) and adds its sphere to fighter's side of list. */
 StingmonSpecial2Hitbox *StingmonSpecial2Hitbox_init(StingmonSpecial2Hitbox *this, Fighter *fighter, Vec3 *position,
-                                                     VECTOR *velocity, Fight *list) {
+                                                    VECTOR *velocity, Fight *list) {
     CollisionSphere *part;
     s32 x, y, z;
 
@@ -646,14 +646,14 @@ StingmonSpecial2Hitbox *StingmonSpecial2Hitbox_init(StingmonSpecial2Hitbox *this
     this->facing = Fighter_getFacing(fighter);
     this->fighter = fighter;
     this->state = 0;
-    this->unk8C = 0;
-    this->unk89 = 0;
+    this->stateFrames = 0;
+    this->brightness = 0;
     this->frame = 0;
     if (velocity->vz == 0) {
-        this->unk88 = 10;
+        this->holdFrames = 10;
         this->state = 0;
     } else {
-        this->unk88 = 3;
+        this->holdFrames = 3;
         this->state = 1;
     }
     this->corners[0].vx = this->corners[1].vx = this->corners[2].vx = this->corners[3].vx = 0x20;
@@ -675,7 +675,7 @@ StingmonSpecial2Hitbox *StingmonSpecial2Hitbox_init(StingmonSpecial2Hitbox *this
         Fight_addSide1Shape(list, &part->link);
     }
     Fighter_playSound(this->fighter, 0xEB);
-    if (this->unk88 == 10) {
+    if (this->holdFrames == 10) {
         this->parts.part.flags.word |= 1;
     }
     return this;
@@ -701,10 +701,10 @@ void StingmonSpecial2Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     }
 }
 
-extern VECTOR D_800D344C;
+extern VECTOR STINGMON_SPECIAL2_HITBOX_OFFSET;
 
-/* The special move 2 hitbox's tick: states 0-3 fade unk89 in, hold it unk88 frames and fade it out, then it
- * deletes itself; with unk88 10, frame 7 launches it (Hit_set and a velocity from the character's unk3C4
+/* The special move 2 hitbox's tick: states 0-3 fade brightness in, hold it holdFrames frames and fade it out, then
+ * it deletes itself; with holdFrames 10, frame 7 launches it (Hit_set and a velocity from the character's unk3C4
  * and side). Its part follows the character's point 20; flag 1 of the part is set from frame 16 (23 with 10).
  * The match depends on: the two flag clears as two statements (the game ands with -3 and -2, one store); vx and
  * vy computed before the stores (the game reads the character again before storing vx); the flag 1 test as one
@@ -712,28 +712,28 @@ extern VECTOR D_800D344C;
 void StingmonSpecial2Hitbox_tick(StingmonSpecial2Hitbox *this) {
     switch (this->state) {
     case 0:
-        if (this->unk88 == 10 && this->frame < 3) {
+        if (this->holdFrames == 10 && this->frame < 3) {
             break;
         }
         this->parts.part.flags.bits.touched = 0;
         this->parts.part.flags.bits.disabled = 0;
         this->state++;
     case 1:
-        this->unk89 += (0x84 - this->unk89) >> 2;
-        if ((s8)this->unk89 >= 0) {
+        this->brightness += (0x84 - this->brightness) >> 2;
+        if ((s8)this->brightness >= 0) {
             break;
         }
-        this->unk89 = 0x80;
-        this->unk8C = 0;
+        this->brightness = 0x80;
+        this->stateFrames = 0;
         this->state++;
     case 2:
-        if (++this->unk8C < this->unk88) {
+        if (++this->stateFrames < this->holdFrames) {
             break;
         }
         this->state++;
     case 3:
-        this->unk89 -= (this->unk89 + 4) >> 2;
-        if (this->unk89 != 0) {
+        this->brightness -= (this->brightness + 4) >> 2;
+        if (this->brightness != 0) {
             break;
         }
         this->state++;
@@ -741,7 +741,7 @@ void StingmonSpecial2Hitbox_tick(StingmonSpecial2Hitbox *this) {
         entityDelete(&this->parts.entity);
         return;
     }
-    if (this->frame == 7 && this->unk88 == 10) {
+    if (this->frame == 7 && this->holdFrames == 10) {
         VECTOR velocity;
         s64 speed;
         s32 vx, vy;
@@ -757,14 +757,14 @@ void StingmonSpecial2Hitbox_tick(StingmonSpecial2Hitbox *this) {
         Hit_setKnockback(&this->parts.base, &velocity);
         this->parts.part.flags.bits.disabled = 0;
     }
-    if (this->unk88 == 10) {
+    if (this->holdFrames == 10) {
         if (this->frame >= 23) {
             this->parts.part.flags.bits.disabled = 1;
         }
     } else if (this->frame >= 16) {
         this->parts.part.flags.bits.disabled = 1;
     }
-    Fighter_getNodePosition(this->fighter, &this->position, 20, &D_800D344C);
+    Fighter_getNodePosition(this->fighter, &this->position, 20, &STINGMON_SPECIAL2_HITBOX_OFFSET);
     this->parts.part.position.vx = this->position.vx;
     this->parts.part.position.vy = this->position.vy;
     this->parts.part.position.vz = this->position.vz;
@@ -781,25 +781,25 @@ void StingmonSpecial2Hitbox_hit(Unk800AD5BC *this, void *arg) {
 
 INCLUDE_ASM("game/nonmatchings/fighters/stingmon", StingmonSpecial2Hitbox_draw);
 
-/* The entity class of vtable STINGMON_SPECIAL2_EFFECT_VTABLE (0x3C bytes), made for a character at a position. */
+/* The special move 2's effect (0x3C bytes), made for a character at a position. */
 typedef struct StingmonSpecial2Effect {
     /* 0x00 */ Entity entity;
     /* 0x18 */ Fighter *fighter;
-    /* 0x1C */ s16 unk1C;
+    /* 0x1C */ s16 air;
     /* 0x1E */ u16 frames; /* counts the frames of StingmonSpecial2Effect_tick */
     /* 0x20 */ s16 facing; /* Fighter_getFacing of the character: 1 or -1 */
-    /* 0x22 */ u8 unk22;
+    /* 0x22 */ u8 brightness;
     /* 0x23 */ u8 unk23;
     /* 0x24 */ u16 phase; /* StingmonSpecial2Effect_tick's */
     /* 0x26 */ s16 vramY; /* Fighter_getVramY of the character */
-    /* 0x28 */ s32 unk28;
+    /* 0x28 */ s32 scale;
     /* 0x2C */ Vec3 position;
     /* 0x38 */ u8 unk38[4];
 } StingmonSpecial2Effect;
 
-/* Builds the special move 2's effect for fighter at position, with arg3 at 0x1C. */
+/* Builds the special move 2's effect for fighter at position, tilted in the air (air from airSpecial2). */
 StingmonSpecial2Effect *StingmonSpecial2Effect_init(StingmonSpecial2Effect *this, Fighter *fighter, Vec3 *position,
-                                                    s32 arg3) {
+                                                    s32 air) {
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
@@ -808,10 +808,10 @@ StingmonSpecial2Effect *StingmonSpecial2Effect_init(StingmonSpecial2Effect *this
     this->facing = Fighter_getFacing(fighter);
     this->fighter = fighter;
     this->phase = 0;
-    this->unk22 = 0x80;
+    this->brightness = 0x80;
     this->frames = 0;
-    this->unk28 = 0x1000;
-    this->unk1C = arg3;
+    this->scale = 0x1000;
+    this->air = air;
     /* The match depends on reading the three words before storing any, as vecCopy does. */
     x = position->vx;
     y = position->vy;
@@ -836,12 +836,12 @@ void StingmonSpecial2Effect_destroy(Entity *this, s32 flags) {
 void StingmonSpecial2Effect_tick(StingmonSpecial2Effect *this) {
     switch (this->phase) {
     case 0:
-        this->unk28 += this->frames << 7;
-        if (this->unk28 > 0x2000) {
-            this->unk28 = 0x2000;
+        this->scale += this->frames << 7;
+        if (this->scale > 0x2000) {
+            this->scale = 0x2000;
         }
-        this->unk22 += -this->unk22 >> 3;
-        if (this->unk22 > 8) {
+        this->brightness += -this->brightness >> 3;
+        if (this->brightness > 8) {
             break;
         }
         this->phase++;
@@ -853,11 +853,11 @@ void StingmonSpecial2Effect_tick(StingmonSpecial2Effect *this) {
     this->frames++;
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", D_8006BA10);
+INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_SPECIAL2_EFFECT_CORNERS);
 
 #define UV_BYTES(uv) ((u8 *)&(uv))
 
-extern SVECTOR D_8006BA10[4];
+extern SVECTOR STINGMON_SPECIAL2_EFFECT_CORNERS[4];
 
 void StingmonSpecial2Effect_draw(StingmonSpecial2Effect *this, Camera *camera) {
     MatrixWords m;
@@ -872,9 +872,9 @@ void StingmonSpecial2Effect_draw(StingmonSpecial2Effect *this, Camera *camera) {
     m.m.t[2] = 0;
     m.words[1] = 0;
     m.words[3] = 0;
-    m.words[4] = m.words[2] = m.words[0] = (u16)this->unk28;
+    m.words[4] = m.words[2] = m.words[0] = (u16)this->scale;
     matrix = &m.m;
-    if ((u16)this->unk1C != 0) {
+    if ((u16)this->air != 0) {
         if (this->facing > 0) {
             matrixRotateZ(matrix, 0x200);
         } else {
@@ -889,11 +889,11 @@ void StingmonSpecial2Effect_draw(StingmonSpecial2Effect *this, Camera *camera) {
     m.m.t[1] = y;
     m.m.t[2] = z;
     setModelMatrix(matrix);
-    shape.corners[0] = &D_8006BA10[0];
-    shape.corners[1] = &D_8006BA10[1];
-    shape.corners[2] = &D_8006BA10[2];
-    shape.corners[3] = &D_8006BA10[3];
-    shape.color = this->unk22 | (this->unk22 << 8) | (this->unk22 << 16);
+    shape.corners[0] = &STINGMON_SPECIAL2_EFFECT_CORNERS[0];
+    shape.corners[1] = &STINGMON_SPECIAL2_EFFECT_CORNERS[1];
+    shape.corners[2] = &STINGMON_SPECIAL2_EFFECT_CORNERS[2];
+    shape.corners[3] = &STINGMON_SPECIAL2_EFFECT_CORNERS[3];
+    shape.color = this->brightness | (this->brightness << 8) | (this->brightness << 16);
     if (this->facing > 0) {
         UV_BYTES(shape.uv0)[0] = 0x50;
         UV_BYTES(shape.uv0)[1] = 0x40;
@@ -924,35 +924,35 @@ void StingmonSpecial2Effect_draw(StingmonSpecial2Effect *this, Camera *camera) {
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift + 1);
 }
 
-/* The entity class of vtable D_8006BBE4 (0x3C bytes), made for a character at a position. */
-typedef struct Unk800B25CC {
+/* The special move 2's flash (0x3C bytes), made for a character at a position. */
+typedef struct StingmonSpecial2Flash {
     /* 0x00 */ Entity entity;
     /* 0x18 */ Fighter *fighter;
-    /* 0x1C */ u16 frames; /* counts the frames of func_800B26B8 */
+    /* 0x1C */ u16 frames; /* counts the frames of StingmonSpecial2Flash_tick */
     /* 0x1E */ s16 facing; /* Fighter_getFacing of the character: 1 or -1 */
-    /* 0x20 */ u8 unk20;
+    /* 0x20 */ u8 brightness;
     /* 0x21 */ u8 unk21;
     /* 0x22 */ s16 unk22;
     /* 0x24 */ s16 vramY; /* Fighter_getVramY of the character */
     /* 0x26 */ u8 unk26[2];
-    /* 0x28 */ s32 unk28;
+    /* 0x28 */ s32 scale;
     /* 0x2C */ Vec3 position;
     /* 0x38 */ u8 unk38[4];
-} Unk800B25CC;
+} StingmonSpecial2Flash;
 
-/* Constructs the entity of vtable D_8006BBE4 for a character at a position. */
-Unk800B25CC *func_800B25CC(Unk800B25CC *this, Fighter *fighter, Vec3 *position) {
+/* Constructs the special move 2's flash for a character at a position. */
+StingmonSpecial2Flash *StingmonSpecial2Flash_init(StingmonSpecial2Flash *this, Fighter *fighter, Vec3 *position) {
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_8006BBE4;
+    this->entity.vtable = &STINGMON_SPECIAL2_FLASH_VTABLE;
     this->vramY = Fighter_getVramY(fighter);
     this->facing = Fighter_getFacing(fighter);
     this->fighter = fighter;
     this->unk22 = 0;
-    this->unk20 = 0x80;
+    this->brightness = 0x80;
     this->frames = 0;
-    this->unk28 = 0;
+    this->scale = 0;
     /* The match depends on reading the three words before storing any, as vecCopy does. */
     x = position->vx;
     y = position->vy;
@@ -963,33 +963,33 @@ Unk800B25CC *func_800B25CC(Unk800B25CC *this, Fighter *fighter, Vec3 *position) 
     return this;
 }
 
-/* The destructor of the entity class of vtable D_8006BBE4, which func_800B25CC installs. */
-void func_800B2664(Entity *this, s32 flags) {
-    this->vtable = &D_8006BBE4;
+/* The special move 2's flash's destructor. */
+void StingmonSpecial2Flash_destroy(Entity *this, s32 flags) {
+    this->vtable = &STINGMON_SPECIAL2_FLASH_VTABLE;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* The tick of func_800B25CC's entity: 0x28 eases halfway to 0x1020 (at most 0x1000) every frame while 0x20
- * fades by an eighth; once 0x20 is down to 8 the entity deletes itself. */
-void func_800B26B8(Unk800B25CC *this) {
-    this->unk28 += (0x1020 - this->unk28) >> 1;
-    if (this->unk28 > 0x1000) {
-        this->unk28 = 0x1000;
+/* The special move 2's flash's tick: scale eases halfway to 0x1020 (at most 0x1000) every frame while brightness
+ * fades by an eighth; once it is down to 8 the entity deletes itself. */
+void StingmonSpecial2Flash_tick(StingmonSpecial2Flash *this) {
+    this->scale += (0x1020 - this->scale) >> 1;
+    if (this->scale > 0x1000) {
+        this->scale = 0x1000;
     }
-    if (this->unk20 < 9) {
+    if (this->brightness < 9) {
         entityDelete(&this->entity);
     } else {
-        this->unk20 += -this->unk20 >> 3;
+        this->brightness += -this->brightness >> 3;
         this->frames++;
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", D_8006BA30);
+INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_SPECIAL2_FLASH_CORNERS);
 
-extern SVECTOR D_8006BA30[4];
+extern SVECTOR STINGMON_SPECIAL2_FLASH_CORNERS[4];
 
 static inline void setTranslation(long *t, Vec3 *v) {
     s32 x = v->vx;
@@ -1001,9 +1001,9 @@ static inline void setTranslation(long *t, Vec3 *v) {
     t[2] = z;
 }
 
-/* Draws Unk800B25CC as two layered additive textured quads from D_8006BA30 scaled by unk28 (the second half as tall)
- * at position, shaded by unk20. */
-void func_800B275C(Unk800B25CC *this, Camera *camera) {
+/* Draws the special move 2's flash as two layered additive textured quads from STINGMON_SPECIAL2_FLASH_CORNERS scaled
+ * by scale (the second half as tall) at position, shaded by brightness. */
+void StingmonSpecial2Flash_draw(StingmonSpecial2Flash *this, Camera *camera) {
     MatrixWords m;
     MATRIX *mat = &m.m;
     PolyFT4Shape shape;
@@ -1017,17 +1017,17 @@ void func_800B275C(Unk800B25CC *this, Camera *camera) {
     m.words[7] = 0;
     m.words[1] = 0;
     m.words[3] = 0;
-    s = (u16)this->unk28;
+    s = (u16)this->scale;
     m.words[0] = s;
     m.words[2] = s;
     m.words[4] = s;
     setTranslation(m.m.t, &this->position);
     setModelMatrix(mat);
 
-    shape.corners[0] = &D_8006BA30[0];
-    shape.corners[1] = &D_8006BA30[1];
-    shape.corners[2] = &D_8006BA30[2];
-    shape.corners[3] = &D_8006BA30[3];
+    shape.corners[0] = &STINGMON_SPECIAL2_FLASH_CORNERS[0];
+    shape.corners[1] = &STINGMON_SPECIAL2_FLASH_CORNERS[1];
+    shape.corners[2] = &STINGMON_SPECIAL2_FLASH_CORNERS[2];
+    shape.corners[3] = &STINGMON_SPECIAL2_FLASH_CORNERS[3];
     UV_BYTES(shape.uv0)[0] = 0xA0;
     UV_BYTES(shape.uv0)[1] = 0x80;
     UV_BYTES(shape.uv1)[0] = 0xBF;
@@ -1036,7 +1036,7 @@ void func_800B275C(Unk800B25CC *this, Camera *camera) {
     UV_BYTES(shape.uv2)[1] = 0x9F;
     UV_BYTES(shape.uv3)[0] = 0xBF;
     UV_BYTES(shape.uv3)[1] = 0x9F;
-    shape.color = this->unk20 | (this->unk20 << 8) | (this->unk20 << 16);
+    shape.color = this->brightness | (this->brightness << 8) | (this->brightness << 16);
     vramY = this->vramY;
     shape.tpage = getTPage(0, 1, 0x1C0, vramY);
     shape.clut = getClut(0x1C0, vramY + 0xF8);
@@ -1044,7 +1044,7 @@ void func_800B275C(Unk800B25CC *this, Camera *camera) {
     shape.flags |= 9;
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift);
 
-    scale = this->unk28;
+    scale = this->scale;
     m.words[5] = 0;
     m.words[6] = 0;
     m.words[7] = 0;
@@ -1064,7 +1064,7 @@ void func_800B275C(Unk800B25CC *this, Camera *camera) {
     UV_BYTES(shape.uv2)[1] = 0xDF;
     UV_BYTES(shape.uv3)[0] = 0x5F;
     UV_BYTES(shape.uv3)[1] = 0xDF;
-    shape.color = this->unk20 | (this->unk20 << 8) | (this->unk20 << 16);
+    shape.color = this->brightness | (this->brightness << 8) | (this->brightness << 16);
     vramY = this->vramY;
     shape.tpage = getTPage(0, 1, 0x1C0, vramY);
     shape.clut = getClut(0x1C0, vramY + 0xF9);
@@ -1197,8 +1197,8 @@ void StingmonSpecial1Projectile_drawHead(StingmonSpecial1Projectile *this, Camer
     u = ((this->cell >> 1) & 3) * 48 + 0x40;
     UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = u;
     UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = u + 0x2F;
-    shape.tpage = getTPage(0, 1, 0x1C0, this->base.unkBC);
-    shape.clut = getClut(0x1C0, this->base.unkBC + 0xFA);
+    shape.tpage = getTPage(0, 1, 0x1C0, this->base.vramY);
+    shape.clut = getClut(0x1C0, this->base.vramY + 0xFA);
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift);
 }
 
@@ -1245,8 +1245,8 @@ void StingmonSpecial1Projectile_drawStart(StingmonSpecial1Projectile *this, Came
     UV_BYTES(shape.uv1)[1] = UV_BYTES(shape.uv3)[1] = 0x1F;
     shape.flags = 9;
     shape.color = (this->fade >> 1) | (this->fade << 8) | (this->fade << 16);
-    shape.tpage = getTPage(0, 1, 0x1C0, this->base.unkBC);
-    shape.clut = getClut(0x1C0, this->base.unkBC + 0x7C);
+    shape.tpage = getTPage(0, 1, 0x1C0, this->base.vramY);
+    shape.clut = getClut(0x1C0, this->base.vramY + 0x7C);
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift);
 }
 
@@ -1263,33 +1263,33 @@ StingmonSpecial3Hitbox *StingmonSpecial3Hitbox_init(StingmonSpecial3Hitbox *this
     s32 i;
     s32 x, y, z;
     VECTOR *vec;
-    s16 *p20C;
-    s32 *p1CC;
-    u8 *unk96;
+    s16 *angles;
+    s32 *sizes;
+    u8 *shades;
 
     entityInit(&this->entity, ENTITY_KIND_FIGHTER_OBJECT);
-    Hit_init(&this->unk18, &fighter->base, 0, (Vec3 *)knockback, 1);
-    this->unk18.vtable = STINGMON_SPECIAL3_HITBOX_HIT_VTABLE;
+    Hit_init(&this->hit, &fighter->base, 0, (Vec3 *)knockback, 1);
+    this->hit.vtable = STINGMON_SPECIAL3_HITBOX_HIT_VTABLE;
     this->entity.vtable = &STINGMON_SPECIAL3_HITBOX_VTABLE;
-    CollisionSphere_init(&this->part, position, 0x180, &this->unk18);
+    CollisionSphere_init(&this->part, position, 0x180, &this->hit);
 
     this->vramY = Fighter_getVramY(&fighter->base);
     this->fighter = &fighter->base;
-    this->unk8C = 0;
-    this->unk90 = 0;
-    this->unk8E = 0;
-    this->unkA8 = 0;
-    this->unk92 = 0;
+    this->state = 0;
+    this->stateFrames = 0;
+    this->ticks = 0;
+    this->scale = 0;
+    this->pointCount = 0;
     this->fight = fight;
     x = position->vx;
     y = position->vy;
     z = position->vz;
     this->holdingOpponent = 0;
-    this->unk88 = 0;
+    this->releaseTick = 0;
     this->part.entity = (Entity *)this;
-    this->unkBC.vx = x;
-    this->unkBC.vy = y;
-    this->unkBC.vz = z;
+    this->position.vx = x;
+    this->position.vy = y;
+    this->position.vz = z;
 
     if (Fighter_getSide(&fighter->base) == 0) {
         Fight_addSide0Shape(fight, &this->part.link);
@@ -1298,25 +1298,25 @@ StingmonSpecial3Hitbox *StingmonSpecial3Hitbox_init(StingmonSpecial3Hitbox *this
     }
 
     i = 0;
-    unk96 = this->unk96;
+    shades = this->pointShades;
     offsetPtr = &offset;
-    posNode = (VECTOR *)&this->unkAC;
-    p20C = this->unk20C;
-    p1CC = this->unk1CC;
-    vec = this->unkCC;
+    posNode = (VECTOR *)&this->center;
+    angles = this->pointAngles;
+    sizes = this->pointSizes;
+    vec = this->points;
     do {
-        s32 vx = this->unkBC.vx;
-        s32 vy = this->unkBC.vy;
-        s32 vz = this->unkBC.vz;
+        s32 vx = this->position.vx;
+        s32 vy = this->position.vy;
+        s32 vz = this->position.vz;
 
         vec->vx = vx;
         vec->vy = vy;
         vec->vz = vz;
-        unk96[i] = 0x80;
-        *p1CC = 0x1000;
-        *p20C = Fight_random(fight) & 0xFFF;
-        p20C++;
-        p1CC++;
+        shades[i] = 0x80;
+        *sizes = 0x1000;
+        *angles = Fight_random(fight) & 0xFFF;
+        angles++;
+        sizes++;
         vec++;
         i++;
     } while (i < 16);
@@ -1335,7 +1335,7 @@ StingmonSpecial3Hitbox *StingmonSpecial3Hitbox_init(StingmonSpecial3Hitbox *this
 void StingmonSpecial3Hitbox_destroy(StingmonSpecial3Hitbox *this, s32 flags) {
     ListNode *node;
 
-    this->unk18.vtable = STINGMON_SPECIAL3_HITBOX_HIT_VTABLE;
+    this->hit.vtable = STINGMON_SPECIAL3_HITBOX_HIT_VTABLE;
     this->entity.vtable = &STINGMON_SPECIAL3_HITBOX_VTABLE;
     if (this->holdingOpponent != 0) {
         Fighter_hold(Fighter_getOpponent(this->fighter), 0);
@@ -1347,14 +1347,14 @@ void StingmonSpecial3Hitbox_destroy(StingmonSpecial3Hitbox *this, s32 flags) {
     node->prev->next = this->part.link.next;
     this->part.link.next = node;
     this->part.link.prev = node;
-    this->unk18.vtable = COLLISION_OWNER_VTABLE;
+    this->hit.vtable = COLLISION_OWNER_VTABLE;
     entityDestroy(&this->entity, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-void func_800B34D0(StingmonSpecial3Hitbox *this);
+void StingmonSpecial3Hitbox_movePoints(StingmonSpecial3Hitbox *this);
 
 void StingmonSpecial3Hitbox_tick(StingmonSpecial3Hitbox *this) {
     Fighter *opponent = Fighter_getOpponent(this->fighter);
@@ -1363,38 +1363,38 @@ void StingmonSpecial3Hitbox_tick(StingmonSpecial3Hitbox *this) {
     if (!((Stingmon *)this->fighter)->inSpecial3) {
         entityDelete(&this->entity);
     } else {
-        Fighter_getPosition(this->fighter, &this->unkBC);
-        this->unkBC.vx += Fighter_getFacing(this->fighter) * 640;
-        this->unkBC.vy -= 0xF0;
+        Fighter_getPosition(this->fighter, &this->position);
+        this->position.vx += Fighter_getFacing(this->fighter) * 640;
+        this->position.vy -= 0xF0;
 
-        switch (this->unk8C) {
+        switch (this->state) {
             case 0:
-                this->unkA8 += (0x1000 - this->unkA8) >> 2;
-                if (this->unkA8 < 0xFF0) {
+                this->scale += (0x1000 - this->scale) >> 2;
+                if (this->scale < 0xFF0) {
                     break;
                 }
-                this->unkA8 = 0xFFF;
-                this->unk90 = 0;
-                this->unk8C++;
+                this->scale = 0xFFF;
+                this->stateFrames = 0;
+                this->state++;
             case 1:
-                this->unk90++;
-                if (this->unk90 < 40) {
+                this->stateFrames++;
+                if (this->stateFrames < 40) {
                     break;
                 }
-                this->unk8C++;
+                this->state++;
             case 2:
-                this->unkA8 += (0 - this->unkA8) >> 2;
-                if (this->unkA8 != 0) {
+                this->scale += (0 - this->scale) >> 2;
+                if (this->scale != 0) {
                     break;
                 }
-                this->unkA8 = 0;
-                this->unk8C++;
+                this->scale = 0;
+                this->state++;
             case 3:
                 entityDelete(&this->entity);
                 return;
         }
 
-        if (this->unk8E == 60) {
+        if (this->ticks == 60) {
             ListNode *node = &this->part.link;
 
             this->part.flags.bits.disabled = 1;
@@ -1404,10 +1404,10 @@ void StingmonSpecial3Hitbox_tick(StingmonSpecial3Hitbox *this) {
             this->part.link.prev = node;
         }
 
-        side = func_8007758C(opponent);
+        side = Fighter_getBattleSide(opponent);
         if (this->holdingOpponent != 0) {
             Fighter_hold(opponent, 1);
-            if (this->holdingOpponent == this->unk88) {
+            if (this->holdingOpponent == this->releaseTick) {
                 VECTOR kb;
 
                 if (side->life > 0) {
@@ -1426,9 +1426,9 @@ void StingmonSpecial3Hitbox_tick(StingmonSpecial3Hitbox *this) {
             this->holdingOpponent++;
         }
 
-        func_800B34D0(this);
-        this->part.position = this->unkBC;
-        this->unk8E++;
+        StingmonSpecial3Hitbox_movePoints(this);
+        this->part.position = this->position;
+        this->ticks++;
     }
 }
 
@@ -1438,14 +1438,14 @@ void StingmonSpecial3Hitbox_hit(StingmonSpecial3Hitbox *this, CollisionSphere *s
     Fighter *opponent;
     ListNode *node;
 
-    Hit_apply(&this->unk18, sum);
+    Hit_apply(&this->hit, sum);
     opponent = (Fighter *)getHitFighter(sum);
     if (opponent != NULL && !this->holdingOpponent && !Fighter_isGuarding(opponent)) {
         /* The match depends on taking the node here, before the calls (it lives in a saved register). */
         node = &this->part.link;
         this->part.flags.bits.disabled = 1;
         Fighter_addLife(this->fighter, 0x3000);
-        this->unk88 = 60 - this->unk8E;
+        this->releaseTick = 60 - this->ticks;
         Fighter_takeHit(opponent, 0x7B00001, (Vec3 *)&ZERO_VECTOR, 1);
         opponent->velocity.vx = 0;
         opponent->velocity.vy = 0;
@@ -1460,58 +1460,58 @@ void StingmonSpecial3Hitbox_hit(StingmonSpecial3Hitbox *this, CollisionSphere *s
     }
 }
 
-s16 func_800B36B4(StingmonSpecial3Hitbox *this, s32 index);
+s16 StingmonSpecial3Hitbox_getPointAngle(StingmonSpecial3Hitbox *this, s32 index);
 s32 turnAngleToward(s32 target, s32 from, s32 step);
 
-void func_800B34D0(StingmonSpecial3Hitbox *this) {
+void StingmonSpecial3Hitbox_movePoints(StingmonSpecial3Hitbox *this) {
     VECTOR diff;
     s32 i;
 
-    this->unk92++;
-    if (this->unk92 >= 17) {
-        this->unk92 = 16;
+    this->pointCount++;
+    if (this->pointCount >= 17) {
+        this->pointCount = 16;
     }
-    for (i = 0; i < this->unk92; i++) {
-        s32 *unk1CC = &this->unk1CC[i];
-        s16 *angle = &this->unk20C[i];
-        VECTOR *v = &this->unkCC[i];
+    for (i = 0; i < this->pointCount; i++) {
+        s32 *size = &this->pointSizes[i];
+        s16 *angle = &this->pointAngles[i];
+        VECTOR *v = &this->points[i];
         s32 dx, dy;
         s16 idx;
 
-        this->unk96[i] -= 4;
-        *unk1CC -= 16;
-        *unk1CC = (*unk1CC * this->unkA8) >> 12;
-        this->unk20C[i] = turnAngleToward(func_800B36B4(this, i), *angle, 0x40);
+        this->pointShades[i] -= 4;
+        *size -= 16;
+        *size = (*size * this->scale) >> 12;
+        this->pointAngles[i] = turnAngleToward(StingmonSpecial3Hitbox_getPointAngle(this, i), *angle, 0x40);
         idx = *angle;
         dx = -COS_SIN_TABLE[idx & 0xFFF].sin >> 7;
         dy = -COS_SIN_TABLE[idx & 0xFFF].cos >> 7;
-        this->unkCC[i].vx += dx;
-        this->unkCC[i].vy += dy;
+        this->points[i].vx += dx;
+        this->points[i].vy += dy;
         {
             s32 vy, vz;
-            diff.vx = v->vx - this->unkAC.vx;
+            diff.vx = v->vx - this->center.vx;
             vy = v->vy;
             vz = v->vz;
-            diff.vy = vy - this->unkAC.vy;
-            diff.vz = vz - this->unkAC.vz;
+            diff.vy = vy - this->center.vy;
+            diff.vz = vz - this->center.vz;
         }
         if (vecGetLength(&diff) < 0x80) {
-            s32 x = this->unkBC.vx;
-            s32 y = this->unkBC.vy;
-            s32 z = this->unkBC.vz;
+            s32 x = this->position.vx;
+            s32 y = this->position.vy;
+            s32 z = this->position.vz;
 
             v->vx = x;
             v->vy = y;
             v->vz = z;
-            *unk1CC = 0x1000;
+            *size = 0x1000;
             *angle = Fight_random(this->fight) & 0xFFF;
         }
     }
 }
 
 /* The direction (ratan2) from the centre at 0xAC to point index, on x and y. */
-s16 func_800B36B4(StingmonSpecial3Hitbox *this, s32 index) {
-    return ratan2(this->unkCC[index].vx - this->unkAC.vx, this->unkCC[index].vy - this->unkAC.vy);
+s16 StingmonSpecial3Hitbox_getPointAngle(StingmonSpecial3Hitbox *this, s32 index) {
+    return ratan2(this->points[index].vx - this->center.vx, this->points[index].vy - this->center.vy);
 }
 
 INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", D_8006BA90);
@@ -1528,7 +1528,7 @@ void StingmonSpecial3Hitbox_draw(StingmonSpecial3Hitbox *this, Camera *camera) {
     u16 vramY;
 
     i = 0;
-    scale = (u16)this->unkA8;
+    scale = (u16)this->scale;
     m.m.t[0] = 0;
     m.m.t[1] = 0;
     m.m.t[2] = 0;
@@ -1537,7 +1537,7 @@ void StingmonSpecial3Hitbox_draw(StingmonSpecial3Hitbox *this, Camera *camera) {
     m.words[0] = scale;
     m.words[2] = scale;
     m.words[4] = scale;
-    setTranslation(m.m.t, &this->unkBC);
+    setTranslation(m.m.t, &this->position);
     {
         MATRIX *mat = &m.m;
         setModelMatrix(mat);
@@ -1581,19 +1581,19 @@ void StingmonSpecial3Hitbox_draw(StingmonSpecial3Hitbox *this, Camera *camera) {
     m.m.t[2] = 0;
     shape.flags = (shape.flags & ~3) | 9;
 
-    for (; i < this->unk92; i++) {
-        u32 s = (u16)this->unk1CC[i];
+    for (; i < this->pointCount; i++) {
+        u32 s = (u16)this->pointSizes[i];
         m.words[1] = 0;
         m.words[3] = 0;
         m.words[0] = s;
         m.words[2] = s;
         m.words[4] = s;
-        setTranslation(m.m.t, (Vec3 *)&this->unkCC[i]);
+        setTranslation(m.m.t, (Vec3 *)&this->points[i]);
         {
             MATRIX *mat = &m.m;
             setModelMatrix(mat);
         }
-        shape.color = 0x402000 | this->unk96[i];
+        shape.color = 0x402000 | this->pointShades[i];
         PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift);
     }
 }
@@ -1607,8 +1607,8 @@ typedef struct StingmonSpecial3Effect {
     /* 0x1E */ u16 frames; /* in the state */
     /* 0x20 */ u16 ticks;
     /* 0x22 */ s16 vramY;  /* Fighter_getVramY of the owner */
-    /* 0x24 */ s32 unk24;  /* eases from 0 toward 0x1000, stops at 0xFFF */
-    /* 0x28 */ s32 unk28;  /* ticks * 32, a 4096th of a turn */
+    /* 0x24 */ s32 scale;  /* eases from 0 toward 0x1000, stops at 0xFFF */
+    /* 0x28 */ s32 angle;  /* ticks * 32, a 4096th of a turn */
     /* 0x2C */ Vec3 position;
     /* 0x38 */ s32 positionPad;
     /* 0x3C */ u8 shades[6];
@@ -1627,8 +1627,8 @@ StingmonSpecial3Effect *StingmonSpecial3Effect_init(StingmonSpecial3Effect *this
     this->owner = owner;
     this->state = 0;
     this->ticks = 0;
-    this->unk24 = 0;
-    this->unk28 = 0;
+    this->scale = 0;
+    this->angle = 0;
     this->frames = 0;
     x = position->vx;
     y = position->vy;
@@ -1669,11 +1669,11 @@ void StingmonSpecial3Effect_tick(StingmonSpecial3Effect *this) {
     this->position.vy -= 0xF0;
     switch (this->state) {
     case 0:
-        this->unk24 += (0x1000 - this->unk24) >> 3;
-        if (this->unk24 < 0xFF0) {
+        this->scale += (0x1000 - this->scale) >> 3;
+        if (this->scale < 0xFF0) {
             break;
         }
-        this->unk24 = 0xFFF;
+        this->scale = 0xFFF;
         this->frames = 0;
         this->state++;
         /* fall through */
@@ -1696,7 +1696,7 @@ void StingmonSpecial3Effect_tick(StingmonSpecial3Effect *this) {
         entityDelete(&this->entity);
         return;
     }
-    this->unk28 = (this->ticks << 5) & 0xFFF;
+    this->angle = (this->ticks << 5) & 0xFFF;
     this->ticks++;
 }
 
@@ -1757,11 +1757,12 @@ void StingmonAttack3Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     }
 }
 
-extern VECTOR D_8006BAD0;
+extern VECTOR STINGMON_ATTACK3_HITBOX_OFFSET;
 
-INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", D_8006BAD0);
+INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_ATTACK3_HITBOX_OFFSET);
 
-/* Fades the quad in to 0x80, holds 10 frames, fades it out and deletes itself; follows the owner's node 19 meanwhile. */
+/* Fades the quad in to 0x80, holds 10 frames, fades it out and deletes itself; follows the owner's node 19 meanwhile.
+ */
 void StingmonAttack3Hitbox_tick(StingmonAttack3Hitbox *this) {
     switch (this->state) {
     case 0:
@@ -1789,7 +1790,7 @@ void StingmonAttack3Hitbox_tick(StingmonAttack3Hitbox *this) {
         entityDelete(&this->parts.entity);
         return;
     }
-    Fighter_getNodePosition(this->owner, (VECTOR *)&this->position, 19, &D_8006BAD0);
+    Fighter_getNodePosition(this->owner, (VECTOR *)&this->position, 19, &STINGMON_ATTACK3_HITBOX_OFFSET);
     this->parts.part.position = this->position;
 }
 
@@ -1803,8 +1804,8 @@ void StingmonAttack3Hitbox_hit(Unk800AD5BC *this, void *arg) {
 
 INCLUDE_ASM("game/nonmatchings/fighters/stingmon", StingmonAttack3Hitbox_draw);
 
-/* The destructor of the entity class of vtable D_8006BC7C, which func_800B146C installs. */
-void func_800B44D8(Entity *this, s32 flags) {
+/* The special move 3's spark's destructor. */
+void StingmonSpecial3Spark_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1838,9 +1839,9 @@ INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_SPECIAL3_HITBOX_H
 INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_SPECIAL3_HITBOX_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_SPECIAL1_PROJECTILE_HIT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_SPECIAL1_PROJECTILE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", D_8006BBE4);
+INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_SPECIAL2_FLASH_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_SPECIAL2_EFFECT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_SPECIAL2_HITBOX_HIT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_SPECIAL2_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", D_8006BC7C);
+INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_SPECIAL3_SPARK_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_VTABLE);

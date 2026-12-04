@@ -17,8 +17,8 @@ struct RenamonSpecial1Effect *RenamonSpecial1Effect_init(struct RenamonSpecial1E
 extern VtableEntry RENAMON_SPECIAL1_HITBOX_HIT_VTABLE[];
 extern EntityVtable RENAMON_SPECIAL1_HITBOX_VTABLE;
 
-/* The special move 1's hitbox (RenamonSpecial1Hitbox_init; its tick spawns func_800A4550's sparkles and
- * func_800A45C8's burst at its position). */
+/* The special move 1's hitbox (RenamonSpecial1Hitbox_init; its tick spawns RenamonSpecial1Hitbox_spawnSparkle's
+ * sparkles and RenamonSpecial1Hitbox_spawnBurst's burst at its position). */
 typedef struct RenamonSpecial1Hitbox {
     /* 0x00 */ UnkPartsEntity38 parts;
     /* 0x80 */ s32 ownerHandle;  /* entityGetHandle of the fighter */
@@ -39,20 +39,22 @@ typedef struct RenamonSpecial1Hitbox {
     /* 0xDC */ s32 vramY;        /* Fighter_getVramY of the fighter */
 } RenamonSpecial1Hitbox;
 
-void func_800A4550(RenamonSpecial1Hitbox *this);
-void func_800A45C8(RenamonSpecial1Hitbox *this);
+void RenamonSpecial1Hitbox_spawnSparkle(RenamonSpecial1Hitbox *this);
+void RenamonSpecial1Hitbox_spawnBurst(RenamonSpecial1Hitbox *this);
 void Renamon_swapWithOpponent(Fighter *this);
 struct RenamonSpecial2Effect *RenamonSpecial2Effect_init(struct RenamonSpecial2Effect *this, Fighter *fighter);
-struct Unk800A4F64 *func_800A4F64(struct Unk800A4F64 *this, Fighter *fighter, RECT *from, RECT *to);
+struct RenamonSpecial2TextureWipe *RenamonSpecial2TextureWipe_init(struct RenamonSpecial2TextureWipe *this,
+                                                                   Fighter *fighter, RECT *from, RECT *to);
 
 /* Renamon's class (CHARACTER_RENAMON). */
 typedef struct Renamon {
     /* 0x000 */ Fighter base;
     /* 0x4A4 */ s32 airAttackLanded; /* the air attack's frames on the ground: the clip stops at the second */
-    /* 0x4A8 */ s32 special1AimY; /* the special move 1 hitbox's height: func_800A3710's aim (up -0x200) */
+    /* 0x4A8 */ s32 special1AimY; /* the special move 1 hitbox's height: Renamon_getSpecial1Aim's aim (up -0x200) */
     /* 0x4AC */ s32 special1SoundTimer; /* 15 from Renamon_spawnSpecial1Hitbox; sound 0xCB when it runs out */
     /* 0x4B0 */ s32 vramCopied;         /* set once handleInput has copied vramAreas to vramCopies */
-    /* 0x4B4 */ RECT vramAreas[2];      /* in the fighter's VRAM rows; func_800A4F64 moves the copies back here */
+    /* 0x4B4 */ RECT vramAreas[2];      /* in the fighter's VRAM rows; RenamonSpecial2TextureWipe_init moves the
+                                         * copies back here */
     /* 0x4C4 */ RECT vramCopies[2];     /* x and y: where handleInput copies vramAreas (0x80 lower) */
 } Renamon;
 
@@ -134,7 +136,7 @@ void Renamon_endMove(Fighter *this) {
 void Renamon_airAttack(Renamon *this, s32 frame) {
     Attack *attack;
 
-    func_80079AE4(&this->base);
+    Fighter_lockSteering(&this->base);
     attack = &Fighter_getParams(&this->base)->attacks[8];
     if (frame == 0) {
         Fighter_playActionClip(&this->base, FIGHTER_CLIP_AIR_ATTACK, 2, 0, -1);
@@ -176,7 +178,7 @@ void Renamon_airAttack(Renamon *this, s32 frame) {
 }
 
 /* Throw: Fighter's; for frames < 15 both fighters' velocities are averaged; frame 0 holds the opponent and sets
- * clip 0; frame 15 hits the opponent away if a target is found via func_80079E50, else stops. */
+ * clip 0; frame 15 hits the opponent away if a target is found via Fighter_findOpponentInCone, else stops. */
 void Renamon_throw(Fighter *this, s32 frame) {
     Fighter *opponent;
 
@@ -199,7 +201,7 @@ void Renamon_throw(Fighter *this, s32 frame) {
         FighterParams *oppParams = Fighter_getParams(opponent);
         s32 dist = params->height + oppParams->height + 0x80;
 
-        if (func_80079E50(this, &AXIS_Z, dist * dist, 0x1C7) != NULL) {
+        if (Fighter_findOpponentInCone(this, &AXIS_Z, dist * dist, 0x1C7) != NULL) {
             Vec3 velocity;
 
             velocity.vx = Fighter_getFacing(this) * 29120;
@@ -225,18 +227,19 @@ void Renamon_throw(Fighter *this, s32 frame) {
     }
 }
 
-s32 func_800A3710(Fighter *this);
+s32 Renamon_getSpecial1Aim(Fighter *this);
 void Renamon_spawnSpecial1Effect(Fighter *this);
 void Renamon_spawnSpecial1Hitbox(Renamon *this, Vec3 *offset);
 
-/* Special move 1: Fighter's; frame 0 the voice, a stop, face 1 and the effect; frame 12 the hitbox 512 forward at
- * the aim's height (special1AimY); frame 50 face 0. Before frame 12 the aim (func_800A3710) is kept unless it is -1. */
+/* Special move 1: Fighter's; frame 0 the voice, a stop, face 1 and the effect; frame 12 the hitbox 512 forward at the
+ * aim's height (special1AimY); frame 50 face 0. Before frame 12 the aim (Renamon_getSpecial1Aim) is kept unless it is
+ * -1. */
 void Renamon_special1(Renamon *this, s32 frame) {
     Vec3 offset;
     s32 aim;
 
     Fighter_special1(&this->base, frame);
-    func_80079AE4(&this->base);
+    Fighter_lockSteering(&this->base);
     switch (frame) {
     case 0:
         Fighter_playVoice(&this->base, 0xCF);
@@ -259,7 +262,7 @@ void Renamon_special1(Renamon *this, s32 frame) {
         break;
     }
     if (frame < 12) {
-        aim = func_800A3710(&this->base);
+        aim = Renamon_getSpecial1Aim(&this->base);
         if (aim != -1) {
             this->special1AimY = aim;
         }
@@ -268,14 +271,14 @@ void Renamon_special1(Renamon *this, s32 frame) {
 }
 
 /* Special move 1 in the air: Fighter's; frame 0 the voice, the aim's height at 0x200, face 1 and the effect; frame 4
- * the hitbox 512 forward at the aim's height (special1AimY); frame 25 face 0. Before frame 4 the aim (func_800A3710)
- * is kept unless it is -1; from frame 4 the fighter stops and hangs, its fall braked. */
+ * the hitbox 512 forward at the aim's height (special1AimY); frame 25 face 0. Before frame 4 the aim
+ * (Renamon_getSpecial1Aim) is kept unless it is -1; from frame 4 the fighter stops and hangs, its fall braked. */
 void Renamon_airSpecial1(Renamon *this, s32 frame) {
     Vec3 offset;
     s32 aim;
 
     Fighter_airSpecial1(&this->base, frame);
-    func_80079AE4(&this->base);
+    Fighter_lockSteering(&this->base);
     switch (frame) {
     case 0:
         Fighter_playVoice(&this->base, 0xCF);
@@ -294,7 +297,7 @@ void Renamon_airSpecial1(Renamon *this, s32 frame) {
         break;
     }
     if (frame < 4) {
-        aim = func_800A3710(&this->base);
+        aim = Renamon_getSpecial1Aim(&this->base);
         if (aim != -1) {
             this->special1AimY = aim;
         }
@@ -307,25 +310,25 @@ void Renamon_airSpecial1(Renamon *this, s32 frame) {
     this->base.unk4A0 = 1;
 }
 
-s32 func_800A3754(Fighter *this);
-s32 func_800A37F4(Fighter *this);
+s32 Renamon_getPlayerAim(Fighter *this);
+s32 Renamon_getComputerAim(Fighter *this);
 
-/* The special move 1's aim: func_800A3754 (the input's) for a player, func_800A37F4 for the computer. The match
- * depends on one result variable (two returns flip the test). */
-s32 func_800A3710(Fighter *this) {
+/* The special move 1's aim: Renamon_getPlayerAim (the input's) for a player, Renamon_getComputerAim for the computer.
+ * The match depends on one result variable (two returns flip the test). */
+s32 Renamon_getSpecial1Aim(Fighter *this) {
     s32 aim;
 
     if (Fighter_isComputer(this) == 0) {
-        aim = func_800A3754(this);
+        aim = Renamon_getPlayerAim(this);
     } else {
-        aim = func_800A37F4(this);
+        aim = Renamon_getComputerAim(this);
     }
     return aim;
 }
 
 /* A value from the character's input (InputHistory_getHeld): up gives 0, or -0x200 unless Fighter_getAttackStateId is
  * 30; down gives 0x200; holding the way it faces (Fighter_getFacing) gives 0, anything else -1. */
-s32 func_800A3754(Fighter *this) {
+s32 Renamon_getPlayerAim(Fighter *this) {
     u32 input = InputHistory_getHeld(Fighter_getInput(this));
     s32 facing;
 
@@ -348,18 +351,19 @@ s32 func_800A3754(Fighter *this) {
     return -1;
 }
 
-/* The computer's func_800A3754: aims from the character's point (func_8007A650) at func_8007A6CC's, not below it in
- * the air special move 1. Facing away gives -1; otherwise -0x200 for over 0x100 of angle down, 0x200 for over 0x100
- * up, else 0. The match depends on one variable for the side and then the angle (both in s0), the absolute value
- * written in ratan2's argument and the angle tested against -0x100 first. */
-s32 func_800A37F4(Fighter *this) {
+/* The computer's counterpart of Renamon_getPlayerAim: aims from the character's top (Fighter_getTopPosition) at the
+ * opponent's top (Fighter_getOpponentTopPosition), not below it in the air special move 1. Facing away gives -1;
+ * otherwise -0x200 for over 0x100 of angle down, 0x200 for over 0x100 up, else 0. The match depends on one variable for
+ * the side and then the angle (both in s0), the absolute value written in ratan2's argument and the angle tested
+ * against -0x100 first. */
+s32 Renamon_getComputerAim(Fighter *this) {
     Vec3 from;
     Vec3 to;
     s32 direction;
     s32 dx;
 
-    func_8007A650(this, &from);
-    func_8007A6CC(this, &to);
+    Fighter_getTopPosition(this, &from);
+    Fighter_getOpponentTopPosition(this, &to);
     if (Fighter_getAttackStateId(this) == FIGHTER_STATE_AIR_SPECIAL1 && to.vy < from.vy) {
         to.vy = from.vy;
     }
@@ -393,7 +397,7 @@ static inline void spawnSpecial1Hitbox(Renamon *this, Vec3 *position, Vec3 *poin
 }
 
 /* Spawns the special move 1's 48 hitboxes at the fighter's position, each with a point up to 0xFF ahead, behind or
- * above 0x180 up from it, and the offset; then starts the sound timer (15) and func_80079B0C(60). */
+ * above 0x180 up from it, and the offset; then starts the sound timer (15) and Fighter_setSpecial1Cooldown(60). */
 void Renamon_spawnSpecial1Hitbox(Renamon *this, Vec3 *offset) {
     MersenneTwister *random = &RANDOM;
     Vec3 position;
@@ -418,7 +422,7 @@ void Renamon_spawnSpecial1Hitbox(Renamon *this, Vec3 *offset) {
         spawnSpecial1Hitbox(this, &position, &point, offset);
     }
     this->special1SoundTimer = 15;
-    func_80079B0C(&this->base, 60);
+    Fighter_setSpecial1Cooldown(&this->base, 60);
 }
 
 /* Spawns the special move 1's effect. */
@@ -442,7 +446,7 @@ void Renamon_special2(Renamon *this, s32 frame) {
     if ((u32)frame < 25) {
         Vec3 pos;
 
-        func_8007A650(fighter, &pos);
+        Fighter_getTopPosition(fighter, &pos);
         child = allocEntityMemory(0x3C);
         if (child != NULL) {
             ParticleBurst_init(entityOperatorNewAt(0x3C, child), 9, &pos, 0x40, 0x20, 1, 0x80C0FF);
@@ -458,7 +462,8 @@ void Renamon_special2(Renamon *this, s32 frame) {
     if (frame == 0) {
         child = allocEntityMemory(0xB4);
         if (child != NULL) {
-            func_800A4F64(entityOperatorNewAt(0xB4, child), fighter, this->vramCopies, this->vramAreas);
+            RenamonSpecial2TextureWipe_init(entityOperatorNewAt(0xB4, child), fighter, this->vramCopies,
+                                            this->vramAreas);
         }
         Fighter_addEntity(fighter, child);
     }
@@ -469,8 +474,8 @@ void Renamon_special2(Renamon *this, s32 frame) {
     if (Fighter_hasFloorAhead(fighter, 0)) {
         if (frame == 24) {
             Fighter *opponent = (Fighter *)(child = (Entity *)Fighter_getOpponent(fighter));
-            if ((Fighter_probeFloorBelow(fighter) || opponent->unk48C <= 0) &&
-                !func_8007AEA8(opponent) &&
+            if ((Fighter_probeFloorBelow(fighter) || opponent->dropThroughFrames <= 0) &&
+                !Fighter_isFlinching(opponent) &&
                 Fighter_getBodyStateId(opponent) != 0x13 &&
                 opponent->position.vy >= -0x200000) {
                 Renamon_swapWithOpponent(fighter);
@@ -482,21 +487,21 @@ void Renamon_special2(Renamon *this, s32 frame) {
     Fighter_stopActionClip(fighter);
 }
 
-/* A burst of 9 light blue particles at a fighter's point (func_8007A650), for the swap. */
+/* A burst of 9 light blue particles at a fighter's top (Fighter_getTopPosition), for the swap. */
 static inline Entity *Renamon_newSwapBurst(Fighter *fighter) {
     Vec3 position;
     Entity *child = allocEntityMemory(0x3C);
 
     if (child != NULL) {
-        ParticleBurst_init(entityOperatorNewAt(0x3C, child), 9, func_8007A650(fighter, &position), 0x40, 0x20, -0x1E,
-                           0x80C0FF);
+        ParticleBurst_init(entityOperatorNewAt(0x3C, child), 9, Fighter_getTopPosition(fighter, &position), 0x40, 0x20,
+                           -0x1E, 0x80C0FF);
     }
     return child;
 }
 
 /* Special move 2's swap (Renamon_special2): trades position, last position, velocity and force with the opponent (each
  * a Vec3 and its pad word, four words), back on the z = 0 plane, with a burst at both; then faces the opponent, is
- * invulnerable for 8 frames, func_80079B14(15) and sound 0xCC. */
+ * invulnerable for 8 frames, Fighter_setSpecial2Cooldown(15) and sound 0xCC. */
 void Renamon_swapWithOpponent(Fighter *this) {
     Fighter *opponent = Fighter_getOpponent(this);
 
@@ -513,7 +518,7 @@ void Renamon_swapWithOpponent(Fighter *this) {
         Fighter_faceRight(this, 0);
     }
     this->invulnerableFrames = 8;
-    func_80079B14(this, 15);
+    Fighter_setSpecial2Cooldown(this, 15);
     Fighter_playSound(this, 0xCC);
 }
 
@@ -576,7 +581,7 @@ void RenamonSpecial1Hitbox_tick(RenamonSpecial1Hitbox *this) {
 
     owner = (Fighter *)getEntityByHandle(this->ownerHandle);
     if (owner == NULL) {
-        func_800A4550(this);
+        RenamonSpecial1Hitbox_spawnSparkle(this);
         entityDelete(&this->parts.entity);
         return;
     }
@@ -587,13 +592,13 @@ void RenamonSpecial1Hitbox_tick(RenamonSpecial1Hitbox *this) {
         s32 dx, dy, dz;
         s32 x, y, z;
         if (this->age < 16) {
-            s32 aim = func_800A3710(owner);
+            s32 aim = Renamon_getSpecial1Aim(owner);
             if (aim != -1) {
                 this->heading.vy = aim;
             }
         }
         if (this->timer >= 16 && Fighter_isAttackIdle(owner)) {
-            func_800A4550(this);
+            RenamonSpecial1Hitbox_spawnSparkle(this);
             goto delete;
         }
         dx = this->hitOffset.vx;
@@ -673,7 +678,7 @@ void RenamonSpecial1Hitbox_tick(RenamonSpecial1Hitbox *this) {
         this->position.vy = y;
         this->position.vz = z;
         if (this->age >= 61) {
-            func_800A45C8(this);
+            RenamonSpecial1Hitbox_spawnBurst(this);
             goto delete;
         }
         break;
@@ -750,7 +755,7 @@ void RenamonSpecial1Hitbox_hit(RenamonSpecial1Hitbox *this, CollisionSphere *sum
 }
 
 /* Spawns the entity of Sparkle_init at the hitbox's position with its velocity, as a sibling. */
-void func_800A4550(RenamonSpecial1Hitbox *this) {
+void RenamonSpecial1Hitbox_spawnSparkle(RenamonSpecial1Hitbox *this) {
     Entity *child = allocEntityMemory(0x5C);
 
     if (child != NULL) {
@@ -760,7 +765,7 @@ void func_800A4550(RenamonSpecial1Hitbox *this) {
 }
 
 /* Spawns the entity of ParticleBurst_init at the hitbox's position, as a sibling. */
-void func_800A45C8(RenamonSpecial1Hitbox *this) {
+void RenamonSpecial1Hitbox_spawnBurst(RenamonSpecial1Hitbox *this) {
     Entity *child = allocEntityMemory(0x3C);
 
     if (child != NULL) {
@@ -781,7 +786,8 @@ static inline void setTranslation(long *t, Vec3 *v) {
 }
 
 /* Draws the special move 1 hitbox as a streak: a quad turned to its direction (angle), as wide as its radius and as
- * long behind it as its speed, with a 16 by 8 piece of the picture at (0xC0, 0x40) picked by variant, semi-transparent. */
+ * long behind it as its speed, with a 16 by 8 piece of the picture at (0xC0, 0x40) picked by variant, semi-transparent.
+ */
 void RenamonSpecial1Hitbox_draw(RenamonSpecial1Hitbox *this, Camera *camera) {
     MatrixWords m;
     SVECTOR corners[4];
@@ -1088,26 +1094,28 @@ void RenamonSpecial2Effect_draw(RenamonSpecial2Effect *this, Camera *camera) {
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
 }
 
-extern EntityVtable D_8006A9A4;
+extern EntityVtable RENAMON_SPECIAL2_TEXTURE_WIPE_VTABLE;
 
-/* The entity class of vtable D_8006A9A4 (0xB4 bytes) that the special move 2 spawns: it moves two VRAM rectangles
- * of the fighter's (func_800A51DC, DR_MOVE), first as 56 one-pixel columns of growing heights (func_800A5064). */
-typedef struct Unk800A4F64 {
+/* The special move 2's texture wipe (0xB4 bytes) that the special move 2 spawns: it moves two VRAM rectangles of the
+ * fighter's (RenamonSpecial2TextureWipe_draw, DR_MOVE), first as 56 one-pixel columns of growing heights
+ * (RenamonSpecial2TextureWipe_tick). */
+typedef struct RenamonSpecial2TextureWipe {
     /* 0x00 */ Entity entity;
     /* 0x18 */ Fighter *fighter;
     /* 0x1C */ RECT from[2];     /* the VRAM rectangles moved */
     /* 0x2C */ RECT to[2];       /* x and y: where to */
-    /* 0x3C */ s32 state;        /* func_800A51DC's: 0 the columns, 1 the whole rectangles */
+    /* 0x3C */ s32 state;        /* RenamonSpecial2TextureWipe_draw's: 0 the columns, 1 the whole rectangles */
     /* 0x40 */ s32 frames;
     /* 0x44 */ s16 heights[56];  /* of the columns: + 6 to 9 a frame, up to 0x80 */
-} Unk800A4F64;
+} RenamonSpecial2TextureWipe;
 
 /* Builds the entity for fighter, copying the rectangles from and to, all its columns at height 0. */
-Unk800A4F64 *func_800A4F64(Unk800A4F64 *this, Fighter *fighter, RECT *from, RECT *to) {
+RenamonSpecial2TextureWipe *RenamonSpecial2TextureWipe_init(RenamonSpecial2TextureWipe *this, Fighter *fighter,
+                                                            RECT *from, RECT *to) {
     s32 i;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_8006A9A4;
+    this->entity.vtable = &RENAMON_SPECIAL2_TEXTURE_WIPE_VTABLE;
     this->fighter = fighter;
     this->from[0] = from[0];
     this->from[1] = from[1];
@@ -1123,9 +1131,9 @@ Unk800A4F64 *func_800A4F64(Unk800A4F64 *this, Fighter *fighter, RECT *from, RECT
 
 /* Grows the columns by 6 to 9 a frame, up to 0x80, until frame 24 or until the fighter's attack stops or it is held;
  * once the draw has moved the whole rectangles, sets faces 1 then 0 and deletes the entity. */
-void func_800A5064(Unk800A4F64 *entity) {
+void RenamonSpecial2TextureWipe_tick(RenamonSpecial2TextureWipe *entity) {
     /* The match depends on the copy: as the parameter, this and the loop counter swap s2 and s3. */
-    Unk800A4F64 *this = entity;
+    RenamonSpecial2TextureWipe *this = entity;
     s32 interrupted = 0;
     MersenneTwister *random;
     s32 i;
@@ -1163,7 +1171,7 @@ void func_800A5064(Unk800A4F64 *entity) {
 
 /* Moves the VRAM rectangles: in state 0 the 56 one-pixel columns at to[0], each copied from the column just right of
  * them at its height; then, once, the whole rectangles from to their destinations. */
-void func_800A51DC(Unk800A4F64 *this, s32 arg) {
+void RenamonSpecial2TextureWipe_draw(RenamonSpecial2TextureWipe *this, s32 arg) {
     Camera *camera = (Camera *)arg;
     u_long *ot = camera->ot.slots;
     s32 i;
@@ -1237,8 +1245,8 @@ void RenamonSpecial2Effect_destroy(Entity *this, s32 flags) {
     }
 }
 
-/* The destructor of the entity class of vtable D_8006A9A4, which func_800A4F64 installs. */
-void func_800A5480(Entity *this, s32 flags) {
+/* The special move 2's texture wipe's destructor. */
+void RenamonSpecial2TextureWipe_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1255,7 +1263,7 @@ INCLUDE_RODATA("game/nonmatchings/fighters/renamon", D_8006A954);
 INCLUDE_RODATA("game/nonmatchings/fighters/renamon", D_8006A964);
 INCLUDE_RODATA("game/nonmatchings/fighters/renamon", RENAMON_FACES);
 INCLUDE_RODATA("game/nonmatchings/fighters/renamon", RENAMON_SPECIAL2_EFFECT_CORNERS);
-INCLUDE_RODATA("game/nonmatchings/fighters/renamon", D_8006A9A4);
+INCLUDE_RODATA("game/nonmatchings/fighters/renamon", RENAMON_SPECIAL2_TEXTURE_WIPE_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/renamon", RENAMON_SPECIAL2_EFFECT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/renamon", RENAMON_SPECIAL1_EFFECT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/renamon", RENAMON_SPECIAL1_HITBOX_HIT_VTABLE);

@@ -152,15 +152,15 @@ Fighter *Fighter_init(Fighter *this) {
     this->collider.vtable = COLLISION_SPHERE_VTABLE;
     this->collider.flags.bits.disabled = 0;
     this->collider.flags.bits.disabled = 1;
-    this->unk334 = 0;
-    this->unk338 = 0;
-    this->unk33C = 0;
+    this->special1Cooldown = 0;
+    this->special2Cooldown = 0;
+    this->special3Cooldown = 0;
     for (reward = this->rewards, left = MOVE_COUNT - 1; left != -1; left--, reward++) {
         MoveReward_init(reward);
     }
-    this->unk48C = 0;
-    this->unk490 = 0;
-    this->unk494 = 0;
+    this->dropThroughFrames = 0;
+    this->hitFlashFrames = 0;
+    this->comboResetFrames = 0;
     this->invulnerableFrames = 0;
     this->unk49C = 0;
     this->position.vx = 0;
@@ -193,11 +193,12 @@ Fighter *Fighter_init(Fighter *this) {
     return this;
 }
 
-/* Sets the fighter up as character on side with chara's model files: its params (FIGHTER_PARAMS' row), its
- * collider's radius and entity, its mass and flags (flags.unk1 set by unk1 or FIGHTER_PARAM_UNK1), its starting
- * facing, its model (modelInit, hidden until shown) and its VRAM row (0x100 for side 1). The match depends on the
- * table taken into a local first (the game computes its address before the index) and the radius stored first. */
-void Fighter_setUp(Fighter *this, s32 character, s32 side, Chara *chara, s32 computer, s32 unk1) {
+/* Sets the fighter up as character on side with chara's model files: its params (FIGHTER_PARAMS' row), its collider's
+ * radius and entity, its mass and flags (flags.singleForm by singleForm, which Fight_createSides passes when the side's
+ * starting character does not evolve, or by FIGHTER_PARAM_SINGLE_FORM), its starting facing, its model (modelInit,
+ * hidden until shown) and its VRAM row (0x100 for side 1). The match depends on the table taken into a local first (the
+ * game computes its address before the index) and the radius stored first. */
+void Fighter_setUp(Fighter *this, s32 character, s32 side, Chara *chara, s32 computer, s32 singleForm) {
     FighterParams *params;
     FighterParams *table = FIGHTER_PARAMS;
     TmdHeader *tmd;
@@ -214,15 +215,15 @@ void Fighter_setUp(Fighter *this, s32 character, s32 side, Chara *chara, s32 com
     this->collider.entity = &this->entity;
     this->mass = params->mass;
     this->flags.bits.computer = computer;
-    this->flags.bits.unk1 = unk1 || (params->flags & FIGHTER_PARAM_UNK1);
+    this->flags.bits.singleForm = singleForm || (params->flags & FIGHTER_PARAM_SINGLE_FORM);
     if (params->flags & FIGHTER_PARAM_START_TURNED) {
-        angle = 0x800;
+        angle = FIGHTER_YAW_AWAY;
     } else if (params->flags & FIGHTER_PARAM_START_UNTURNED) {
-        angle = 0;
+        angle = FIGHTER_YAW_CAMERA;
     } else if (side == 0) {
-        angle = 0x401;
+        angle = FIGHTER_YAW_RIGHT;
     } else {
-        angle = -0x401;
+        angle = FIGHTER_YAW_LEFT;
     }
     this->rotation.vy = angle;
     this->targetRotation.vy = angle;
@@ -291,28 +292,29 @@ void Fighter_tickItemEffect(Fighter *this) {
     }
 }
 
-/* Clears the second timed effect, at 0x478. */
-void func_80077508(Fighter *this) {
-    this->unk478.kind = 0;
-    this->unk478.timer = 0;
-    this->unk478.power = 0;
-    this->unk478.unkC = 0;
-    this->unk478.unk10 = 0;
+/* Ends the type effect (the second timed effect, at 0x478). */
+void Fighter_clearTypeEffect(Fighter *this) {
+    this->typeEffect.kind = 0;
+    this->typeEffect.timer = 0;
+    this->typeEffect.power = 0;
+    this->typeEffect.unkC = 0;
+    this->typeEffect.unk10 = 0;
 }
 
-/* Starts the second timed effect, at 0x478: its kind, for `timer` frames, with its power. */
-void func_80077520(Fighter *this, s32 kind, s32 timer, s32 power) {
-    this->unk478.kind = kind;
-    this->unk478.timer = timer;
-    this->unk478.power = power;
-    this->unk478.unkC = 0;
-    this->unk478.unk10 = 0;
+/* Starts the type effect (the second timed effect, at 0x478; Fighter_takeHit gives a typed hit's type as kind): its
+ * kind, for `timer` frames, with its power. */
+void Fighter_startTypeEffect(Fighter *this, s32 kind, s32 timer, s32 power) {
+    this->typeEffect.kind = kind;
+    this->typeEffect.timer = timer;
+    this->typeEffect.power = power;
+    this->typeEffect.unkC = 0;
+    this->typeEffect.unk10 = 0;
 }
 
-/* Runs the second timed effect (func_800C99B0) while there is one. */
-void func_80077538(Fighter *this) {
-    if (this->unk478.kind != 0) {
-        func_800C99B0(this);
+/* Runs the type effect (updateTypeEffect: its particles while the fighter is down or flinches) while there is one. */
+void Fighter_tickTypeEffect(Fighter *this) {
+    if (this->typeEffect.kind != 0) {
+        updateTypeEffect(this);
     }
 }
 
@@ -332,7 +334,7 @@ Fight *Fighter_getScene(Fighter *this) {
 }
 
 /* The fighter's side object, which both forms of the side share. */
-BattleSide *func_8007758C(Fighter *this) {
+BattleSide *Fighter_getBattleSide(Fighter *this) {
     return this->battleSide;
 }
 
@@ -392,12 +394,12 @@ FighterParams *Fighter_getParams(Fighter *this) {
     return this->params;
 }
 
-extern s8 D_80067AD4[][10];
+extern s8 FIGHTER_PART_MAPS[][10];
 
-/* The character's row of D_80067AD4: which model part each attack bit is (Fighter_getPartMask reads it). */
+/* The character's row of FIGHTER_PART_MAPS: which model part each attack bit is (Fighter_getPartMask reads it). */
 s8 *Fighter_getPartMap(Fighter *this) {
     /* The match depends on the table taken into a local first (the game computes its address before the load). */
-    s8 (*rows)[10] = D_80067AD4;
+    s8 (*rows)[10] = FIGHTER_PART_MAPS;
 
     return rows[this->character];
 }
@@ -443,9 +445,9 @@ s32 Fighter_canEvolve(Fighter *this) {
     return !(Fighter_getParams(this)->flags & FIGHTER_PARAM_EVOLVED);
 }
 
-/* Returns the fighter's flag unk1. */
-s32 func_800777BC(Fighter *this) {
-    return this->flags.bits.unk1;
+/* Whether the fighter's side has one form: its gauge does not drain and feeds special 3 (flags.singleForm). */
+s32 Fighter_isSingleForm(Fighter *this) {
+    return this->flags.bits.singleForm;
 }
 
 /* Adds the fighter's model to group. */
@@ -461,11 +463,11 @@ void Fighter_removeModel(Fighter *this) {
     listRemove(&this->model->group.object.link);
 }
 
-/* Returns the flag bit func_80079AE4 sets, and clears it. */
-s32 func_8007782C(Fighter *this) {
-    s32 set = this->flags.bits.unk80079AE4;
+/* Whether Fighter_lockSteering locked the air control for this frame; clears the lock. */
+s32 Fighter_takeSteeringLock(Fighter *this) {
+    s32 set = this->flags.bits.steeringLocked;
 
-    this->flags.bits.unk80079AE4 = 0;
+    this->flags.bits.steeringLocked = 0;
     return set;
 }
 
@@ -528,10 +530,10 @@ void Fighter_updateTransform(Fighter *this, Vec3 *offset);
 
 /* The fighter's frame, unless its side's tick takes it (BattleSide_tick): drops a holder that is gone, and while held
  * only updates the model. Else reads the input, moves unless frozen, applies the pose, counts down the invulnerable
- * frames, unk48C and unk494 (whose end clears the combo), runs both states' tick slot, goes back to the clip when the
- * action clip is done, runs the timed effects, the physics (or holds a frozen fighter on the ground), the rotation
- * and the transform. The match depends on the void prototypes above (implicit int declarations give 7 diffs) and
- * on unk494's end kept in a flag. */
+ * frames, dropThroughFrames and comboResetFrames (whose end clears the combo), runs both states' tick slot, goes back
+ * to the clip when the action clip is done, runs the timed effects, the physics (or holds a frozen fighter on the
+ * ground), the rotation and the transform. The match depends on the void prototypes above (implicit int declarations
+ * give 7 diffs) and on comboResetFrames's end kept in a flag. */
 void Fighter_tick(Fighter *this, s32 arg) {
     Vec3 position;
     s32 done;
@@ -547,7 +549,7 @@ void Fighter_tick(Fighter *this, s32 arg) {
         return;
     }
     Fighter_setInput(this, Fight_getInput(this->fight, this->side));
-    this->flags.bits.unk80079AF8 = 0;
+    this->flags.bits.cancelable = 0;
     if (!this->flags.bits.frozen) {
         Fighter_move(this);
     }
@@ -555,13 +557,13 @@ void Fighter_tick(Fighter *this, s32 arg) {
     if (this->invulnerableFrames > 0) {
         this->invulnerableFrames--;
     }
-    if (this->unk48C > 0) {
-        this->unk48C--;
+    if (this->dropThroughFrames > 0) {
+        this->dropThroughFrames--;
     }
     done = 0;
-    if (this->unk494 > 0) {
-        this->unk494--;
-        done = this->unk494 == 0;
+    if (this->comboResetFrames > 0) {
+        this->comboResetFrames--;
+        done = this->comboResetFrames == 0;
     }
     if (done) {
         this->comboHits = 0;
@@ -573,7 +575,7 @@ void Fighter_tick(Fighter *this, s32 arg) {
         Fighter_setClip(this, this->clip, this->clipBlendFrames, 0);
     }
     ((void (*)(Fighter *, s32))Fighter_tickItemEffect)(this, arg);
-    ((void (*)(Fighter *, s32))func_80077538)(this, arg);
+    ((void (*)(Fighter *, s32))Fighter_tickTypeEffect)(this, arg);
     if (this->flags.bits.frozen) {
         this->flags.bits.onGround = 1;
         this->flags.bits.landed = 1;
@@ -625,8 +627,8 @@ static inline void Fighter_placeCollider(Fighter *this, MATRIX *matrix) {
 void Fighter_updateModel(Fighter *this) {
     Model *model;
 
-    if (!func_8007AEA8(this)) {
-        func_8007A12C(this, 1);
+    if (!Fighter_isFlinching(this)) {
+        Fighter_startComboReset(this, 1);
     }
     if (this->battleSide->life <= 0 && this->position.vy > (0x1E00 << 8)) {
         this->force.vx = 0;
@@ -665,7 +667,8 @@ void Fighter_updateFace(Fighter *this) {
 }
 
 /* Once the round asked for a pose (pendingPose): a dizzy body stands up again (stun cleared, FighterStateGround_init);
- * an idle one starts the end pose (func_80080730) or the win pose (func_800807AC) and turns as its params say. */
+ * an idle one starts the end pose (FighterStatePose_initEndPose) or the win pose (FighterStatePose_initWinPose) and
+ * turns as its params say. */
 void Fighter_applyPose(Fighter *this) {
     FighterParams *params;
 
@@ -674,28 +677,28 @@ void Fighter_applyPose(Fighter *this) {
     }
     switch (this->bodyState->state) {
     case FIGHTER_STATE_DIZZY:
-        func_8007F1B8(func_8007758C(this));
+        BattleSide_clearStun(Fighter_getBattleSide(this));
         FighterStateGround_init(this->bodyState, 1);
         break;
     case FIGHTER_STATE_IDLE:
         params = Fighter_getParams(this);
         if (this->pendingPose != FIGHTER_STATE_END_POSE) {
-            func_800807AC(this->bodyState);
+            FighterStatePose_initWinPose(this->bodyState);
             if (params->flags & FIGHTER_PARAM_WIN_POSE_BACK) {
-                func_80078834(this);
+                Fighter_faceAway(this);
             } else if (params->flags & FIGHTER_PARAM_WIN_POSE_FRONT) {
-                func_80078840(this);
+                Fighter_faceCamera(this);
             } else if (params->flags & FIGHTER_PARAM_POSE_RIGHT) {
                 Fighter_faceRight(this, 0);
             } else if (params->flags & FIGHTER_PARAM_POSE_LEFT) {
                 Fighter_faceLeft(this, 0);
             }
         } else {
-            func_80080730(this->bodyState);
+            FighterStatePose_initEndPose(this->bodyState);
             if (params->flags & FIGHTER_PARAM_END_POSE_BACK) {
-                func_80078834(this);
+                Fighter_faceAway(this);
             } else if (params->flags & FIGHTER_PARAM_END_POSE_FRONT) {
-                func_80078840(this);
+                Fighter_faceCamera(this);
             } else if (params->flags & FIGHTER_PARAM_POSE_RIGHT) {
                 Fighter_faceRight(this, 0);
             } else if (params->flags & FIGHTER_PARAM_POSE_LEFT) {
@@ -713,10 +716,10 @@ static inline s32 Fighter_getUnk4(Fighter *this) {
 }
 #endif
 
-/* The physics step: gravity (0x71C, times the mass) into the force, func_80077F80, then the ground test; on the
- * ground a fighter not held by unk48C lands on the floor, and a landed fighter that is not dashing takes the
- * arena's friction; a crawl under 0x100 stops. The dash flag lasts one step. The USA release skips the ground
- * test while unk48C holds, and also runs the floor steps off the ground with unk4. The match depends on the
+/* The physics step: gravity (0x71C, times the mass) into the force, Fighter_keepOutOfWalls, then the ground test; on
+ * the ground a fighter not held by dropThroughFrames lands on the floor, and a landed fighter that is not dashing takes
+ * the arena's friction; a crawl under 0x100 stops. The dash flag lasts one step. The USA release skips the ground test
+ * while dropThroughFrames holds, and also runs the floor steps off the ground with unk4. The match depends on the
  * gravity in its own local (the product first in the add). */
 void Fighter_updatePhysics(Fighter *this) {
     s32 gravity = ((s64)this->mass * 0x71C) >> 16;
@@ -727,18 +730,18 @@ void Fighter_updatePhysics(Fighter *this) {
 
     this->force.vy += gravity;
 #if VERSION_JP
-    func_80077F80(this);
+    Fighter_keepOutOfWalls(this);
     this->flags.bits.onGround = Fighter_checkGround(this);
     this->flags.bits.landed = 0;
     if (this->flags.bits.onGround) {
         landed = 0;
-        if (this->unk48C <= 0) {
+        if (this->dropThroughFrames <= 0) {
             landed = Fighter_landOnFloor(this);
             this->flags.bits.landed = landed;
         }
 #else
-    free = this->unk48C <= 0;
-    func_80077F80(this);
+    free = this->dropThroughFrames <= 0;
+    Fighter_keepOutOfWalls(this);
     if (free) {
         this->flags.bits.onGround = Fighter_checkGround(this);
     } else {
@@ -776,7 +779,7 @@ void Fighter_updatePhysics(Fighter *this) {
 }
 
 #if VERSION_JP
-INCLUDE_ASM("game/nonmatchings/fighter", func_80077F80);
+INCLUDE_ASM("game/nonmatchings/fighter", Fighter_keepOutOfWalls);
 #else
 /* Keeps the fighter out of the walls, each physics step: clears unk4; when the last move was 0x80 or longer and
  * the floor probe finds a line between the last and the new position, moves back to the hit point pushed by the
@@ -785,7 +788,7 @@ INCLUDE_ASM("game/nonmatchings/fighter", func_80077F80);
  * by the overlap (the mean when both sides hit). The match depends on the difference worked out in a block of
  * locals, the pushes added first in the sums, the second hit or-ed in as `(hit | 1) != 0` and right.vx - 0x80
  * in its own local. */
-void func_80077F80(Fighter *this) {
+void Fighter_keepOutOfWalls(Fighter *this) {
     VECTOR pos;
     VECTOR cur;
     VECTOR diff;
@@ -922,7 +925,7 @@ s32 Fighter_checkGround(Fighter *this) {
     return TerrainProbe_cast(probe, &from, &to) != 0;
 }
 
-Vec3 *func_80078CE0(Fighter *this, Vec3 *out);
+Vec3 *Fighter_getMomentum(Fighter *this, Vec3 *out);
 void Fighter_applyImpulse(Fighter *this);
 
 /* Unless the fighter moves away from the floor its probe found (velocity . normal > 0), puts it on the hit point
@@ -938,7 +941,7 @@ s32 Fighter_landOnFloor(Fighter *this) {
         return 0;
     }
     Fighter_setPosition(this, TerrainProbe_getHitPoint(&this->floorProbe, (Vec3 *)&push));
-    func_80078CE0(this, (Vec3 *)&push);
+    Fighter_getMomentum(this, (Vec3 *)&push);
     dot = -vecDot12(&push, normal);
     push.vx = ((s64)dot * normal->vx) >> 12;
     push.vy = ((s64)dot * normal->vy) >> 12;
@@ -1054,10 +1057,10 @@ void Fighter_updateRotation(Fighter *this) {
     stepAngle(&this->rotation.vz, dz);
 }
 
-/* Rebuilds the model's local matrix: at unk3C8 + offset, turned by rotation.vz then vx about the point height above
- * it (the params'), then by rotation.vy; shows the model and passes the fighter to the fight's virtual method at 0x28. While
- * unk490 counts down its odd frames light the fighter white. The match depends on the position summed in locals,
- * stored, then read back through a pointer before the identity's words are written. */
+/* Rebuilds the model's local matrix: at unk3C8 + offset, turned by rotation.vz then vx about the point height above it
+ * (the params'), then by rotation.vy; shows the model and passes the fighter to the fight's virtual method at 0x28.
+ * While hitFlashFrames counts down its odd frames light the fighter white. The match depends on the position summed in
+ * locals, stored, then read back through a pointer before the identity's words are written. */
 void Fighter_updateTransform(Fighter *this, Vec3 *offset) {
     s16 height = Fighter_getParams(this)->height;
     Model *model = this->model;
@@ -1098,10 +1101,10 @@ void Fighter_updateTransform(Fighter *this, Vec3 *offset) {
     matrixRotateY(&local->m, this->rotation.vy);
     fight = this->fight;
     fight->vtable[5].func((u8 *)fight + fight->vtable[5].delta, this);
-    if (this->unk490 > 0) {
-        this->unk490--;
+    if (this->hitFlashFrames > 0) {
+        this->hitFlashFrames--;
     }
-    if (this->unk490 & 1) {
+    if (this->hitFlashFrames & 1) {
         lights = &this->lights;
         white.vx = 0x1000;
         white.vy = 0x1000;
@@ -1115,33 +1118,33 @@ void Fighter_updateTransform(Fighter *this, Vec3 *offset) {
 
 /* Turns the fighter to face left (facing -1); at once when `now` is set. */
 void Fighter_faceLeft(Fighter *this, s32 now) {
-    this->targetRotation.vy = -0x401;
+    this->targetRotation.vy = FIGHTER_YAW_LEFT;
     if (now) {
-        this->rotation.vy = -0x401;
+        this->rotation.vy = FIGHTER_YAW_LEFT;
     }
 }
 
 /* Turns the fighter to face right (facing 1); at once when `now` is set. */
 void Fighter_faceRight(Fighter *this, s32 now) {
-    this->targetRotation.vy = 0x401;
+    this->targetRotation.vy = FIGHTER_YAW_RIGHT;
     if (now) {
-        this->rotation.vy = 0x401;
+        this->rotation.vy = FIGHTER_YAW_RIGHT;
     }
 }
 
-/* Turns the fighter to face the camera's way (0x800). */
-void func_80078834(Fighter *this) {
-    this->targetRotation.vy = 0x800;
+/* Turns the fighter's back to the camera. */
+void Fighter_faceAway(Fighter *this) {
+    this->targetRotation.vy = FIGHTER_YAW_AWAY;
 }
 
-/* Turns the fighter to face the camera (0). */
-void func_80078840(Fighter *this) {
-    this->targetRotation.vy = 0;
+/* Turns the fighter to face the camera. */
+void Fighter_faceCamera(Fighter *this) {
+    this->targetRotation.vy = FIGHTER_YAW_CAMERA;
 }
 
 /* Mirrors the input's left and right while the fighter faces left (InputHistory_setMirrored). */
 void Fighter_mirrorInput(Fighter *this, void *input) {
-    InputHistory_setMirrored(input, this->targetRotation.vy == -0x401);
+    InputHistory_setMirrored(input, this->targetRotation.vy == FIGHTER_YAW_LEFT);
 }
 
 /* The entity a collider's hit came from when it is a fighter (ENTITY_KIND_FIGHTER), else NULL. */
@@ -1163,10 +1166,11 @@ void Fighter_setMoveReward(Fighter *this, s32 move, s32 score) {
 
 /* The input step of every fighter (the handleInput slot): reads the held and pressed buttons (unmirrored), counts
  * down the cooldowns at 0x334, 0x338 and 0x33C and, outside the bonus fight, takes the first button that acts: R1
- * (cooldown 0x33C over) requests the evolution when the side can evolve, else action 3 when func_8007F674 allows it;
- * circle spawns the item's projectiles for item effects 4 to 6, else action 1 (cooldown 0x334 over); triangle action
- * 2 (cooldown 0x338 over); square action 0 (the actions go to both states' slot 4). Else, holding cross, it hands
- * cross pressed with down held to slot 3, or whether cross was just pressed to slot 2. */
+ * (cooldown 0x33C over) requests the evolution when the side can evolve, else action 3 when
+ * BattleSide_canUseSpecial3 allows it; circle spawns the item's projectiles for item effects 4 to 6, else action 1
+ * (cooldown 0x334 over); triangle action 2 (cooldown 0x338 over); square action 0 (the actions go to both states'
+ * slot 4). Else, holding cross, it hands cross pressed with down held to slot 3, or whether cross was just pressed
+ * to slot 2. */
 void Fighter_handleInput(void *arg0, void *arg1) {
     Fighter *this = arg0;
     InputHistory *input = arg1;
@@ -1176,14 +1180,14 @@ void Fighter_handleInput(void *arg0, void *arg1) {
     InputHistory_setMirrored(input, 0);
     held = InputHistory_getHeld(input);
     pressed = InputHistory_getPressed(input);
-    if (this->unk334 > 0) {
-        this->unk334--;
+    if (this->special1Cooldown > 0) {
+        this->special1Cooldown--;
     }
-    if (this->unk338 > 0) {
-        this->unk338--;
+    if (this->special2Cooldown > 0) {
+        this->special2Cooldown--;
     }
-    if (this->unk33C > 0) {
-        this->unk33C--;
+    if (this->special3Cooldown > 0) {
+        this->special3Cooldown--;
     }
     /* The match depends on the do/while (0) block the bonus fight's test breaks out of (a plain if around the
      * buttons fills the branch's delay slot with the action's argument instead of the next test). */
@@ -1191,12 +1195,12 @@ void Fighter_handleInput(void *arg0, void *arg1) {
         if (this->fight->modeFlags & FIGHT_MODE_BONUS) {
             break;
         }
-        if (this->unk33C <= 0 && (pressed & PADR1)) {
+        if (this->special3Cooldown <= 0 && (pressed & PADR1)) {
             if (BattleSide_canEvolve(this->battleSide)) {
                 Fighter_requestEvolution(this);
                 return;
             }
-            if (func_8007F674(this->battleSide)) {
+            if (BattleSide_canUseSpecial3(this->battleSide)) {
                 this->bodyState->vtable[4].func((u8 *)this->bodyState + this->bodyState->vtable[4].delta, 3);
                 this->attackState->vtable[4].func((u8 *)this->attackState + this->attackState->vtable[4].delta, 3);
                 return;
@@ -1209,13 +1213,13 @@ void Fighter_handleInput(void *arg0, void *arg1) {
                 spawnItemProjectiles(this, index);
                 return;
             }
-            if (this->unk334 <= 0) {
+            if (this->special1Cooldown <= 0) {
                 this->bodyState->vtable[4].func((u8 *)this->bodyState + this->bodyState->vtable[4].delta, 1);
                 this->attackState->vtable[4].func((u8 *)this->attackState + this->attackState->vtable[4].delta, 1);
                 return;
             }
         }
-        if (this->unk338 <= 0 && (pressed & PADRup)) {
+        if (this->special2Cooldown <= 0 && (pressed & PADRup)) {
             this->bodyState->vtable[4].func((u8 *)this->bodyState + this->bodyState->vtable[4].delta, 2);
             this->attackState->vtable[4].func((u8 *)this->attackState + this->attackState->vtable[4].delta, 2);
             return;
@@ -1268,7 +1272,7 @@ void Fighter_vibratePad(Fighter *this, s32 mode, u8 power0, u8 power1, s32 durat
 }
 
 /* The fighter's momentum: its velocity scaled by its mass (16.16); returns out. */
-Vec3 *func_80078CE0(Fighter *this, Vec3 *out) {
+Vec3 *Fighter_getMomentum(Fighter *this, Vec3 *out) {
     s32 scale = this->mass;
 
     out->vx = ((s64)this->velocity.vx * scale) >> 16;
@@ -1331,29 +1335,30 @@ u32 Fighter_scaleDamage(Fighter *this, u32 hit) {
 }
 
 /* percentages (-5, 0 or 5) by two indexes of 0 to 3 */
-extern s8 D_8006520C[4][4];
+extern s8 TYPE_MATCHUP_PERCENTS[4][4];
 
-INCLUDE_RODATA("game/nonmatchings/fighter", D_8006520C);
+INCLUDE_RODATA("game/nonmatchings/fighter", TYPE_MATCHUP_PERCENTS);
 
-/* value with the percentage D_8006520C[row][column] added. */
-s32 func_80078EB0(s32 row, s32 column, s32 value) {
-    return value * (D_8006520C[row][column] + 100) / 100;
+/* value with the percentage of hitType against fighterType added (TYPE_MATCHUP_PERCENTS). */
+s32 applyTypeMatchup(s32 hitType, s32 fighterType, s32 value) {
+    return value * (TYPE_MATCHUP_PERCENTS[hitType][fighterType] + 100) / 100;
 }
 
 /* Applies a hit (its word, the knockback and the stun) to the fighter: detaches the opponent, vibrates the pad, stops
- * the voice and scales the damage by the opponent's item effect and the percentage table (by the hit's kind, bits 24
- * and 25, and the params' row); kinds 1 to 3 also start the second timed effect for 60 frames. Adds the knockback to
- * the force and turns towards it, takes the params' unk16/256 off the damage and, when it blocks (Fighter_blocks),
- * takes the knockback's vy back, gives the gauge of gaugeGains[14] and, for chip hits (0x4000000), the damage (a
- * quarter of it from 5 up), and pays the opponent the gauge of the move's reward (bits 18 to 21). Else it gives the
- * gauge of gaugeGains[13], sets unk490 to 10, pays a combo hit's (0x800000) whole reward scaled by the combo count,
- * adds the stun and takes the damage, then hands the hit to the body and attack states (slot 5). The match depends
- * on the hit copied to one damage variable at the top (worked on in place) and the force added through locals. */
+ * the voice and scales the damage by the opponent's item effect and by the type matchup (applyTypeMatchup: the hit's
+ * type, bits 24 and 25, against the params' type); types 1 to 3 also start the type effect for 60 frames. Adds the
+ * knockback to the force and turns towards it, takes the params' defense/256 off the damage and, when it blocks
+ * (Fighter_blocks), takes the knockback's vy back, gives the gauge of gaugeGains[14] and, for chip hits
+ * (HIT_FLAG_CHIP), the damage (a quarter of it from 5 up), and pays the opponent the gauge of the move's reward (bits
+ * 18 to 21). Else it gives the gauge of gaugeGains[13], sets hitFlashFrames to 10, pays a combo hit's (HIT_FLAG_COMBO)
+ * whole reward scaled by the combo count, adds the stun and takes the damage, then hands the hit to the body and attack
+ * states (slot 5). The match depends on the hit copied to one damage variable at the top (worked on in place) and the
+ * force added through locals. */
 void Fighter_takeHit(Fighter *this, u32 hit, Vec3 *velocity, s32 stun) {
     s32 damage = hit;
     Fighter *opponent = Fighter_getOpponent(this);
     u32 flags;
-    s32 kind;
+    s32 type;
     FighterParams *params;
     MoveReward *reward;
 
@@ -1364,19 +1369,19 @@ void Fighter_takeHit(Fighter *this, u32 hit, Vec3 *velocity, s32 stun) {
     damage = Fighter_scaleDamage(opponent, damage);
     flags = damage & ~HIT_DAMAGE_MASK;
     damage &= HIT_DAMAGE_MASK;
-    kind = (flags >> 24) & 3;
-    damage = func_80078EB0(kind, (Fighter_getParams(this)->flags >> 8) & 3, damage);
-    switch (kind) {
+    type = (flags >> HIT_TYPE_SHIFT) & 3;
+    damage = applyTypeMatchup(type, (Fighter_getParams(this)->flags >> 8) & 3, damage);
+    switch (type) {
     case 0:
         break;
     case 1:
-        func_80077520(this, 1, 60, 0);
+        Fighter_startTypeEffect(this, 1, 60, 0);
         break;
     case 2:
-        func_80077520(this, 2, 60, 0);
+        Fighter_startTypeEffect(this, 2, 60, 0);
         break;
     case 3:
-        func_80077520(this, 3, 60, 0);
+        Fighter_startTypeEffect(this, 3, 60, 0);
         break;
     }
     {
@@ -1396,14 +1401,14 @@ void Fighter_takeHit(Fighter *this, u32 hit, Vec3 *velocity, s32 stun) {
         }
     }
     params = Fighter_getParams(this);
-    reward = &opponent->rewards[(flags >> 18) & 0xF];
-    damage -= damage * params->unk16 / 256;
+    reward = &opponent->rewards[(flags >> HIT_MOVE_SHIFT) & 0xF];
+    damage -= damage * params->defense / 256;
     if (Fighter_blocks(this, flags)) {
         this->force.vy -= velocity->vy;
-        if (damage > 0 && (Fighter_canEvolve(this) || func_800777BC(this))) {
+        if (damage > 0 && (Fighter_canEvolve(this) || Fighter_isSingleForm(this))) {
             BattleSide_addGauge(this->battleSide, params->gaugeGains[14]);
         }
-        if (flags & 0x4000000) {
+        if (flags & HIT_FLAG_CHIP) {
             if (damage >= 5) {
                 damage /= 4;
             }
@@ -1412,15 +1417,15 @@ void Fighter_takeHit(Fighter *this, u32 hit, Vec3 *velocity, s32 stun) {
         MoveReward_giveGauge(reward, opponent);
         return;
     }
-    if (damage > 0 && (Fighter_canEvolve(this) || func_800777BC(this))) {
+    if (damage > 0 && (Fighter_canEvolve(this) || Fighter_isSingleForm(this))) {
         BattleSide_addGauge(this->battleSide, params->gaugeGains[13]);
     }
-    this->unk490 = 10;
-    if (flags & 0x800000) {
+    this->hitFlashFrames = 10;
+    if (flags & HIT_FLAG_COMBO) {
         MoveReward_scale(reward, Fighter_countComboHit(this));
         MoveReward_give(reward, opponent);
     }
-    func_8007F124(this->battleSide, stun);
+    BattleSide_addStun(this->battleSide, stun);
     BattleSide_takeDamage(this->battleSide, damage);
     this->bodyState->vtable[5].func((u8 *)this->bodyState + this->bodyState->vtable[5].delta, flags);
     this->attackState->vtable[5].func((u8 *)this->attackState + this->attackState->vtable[5].delta, flags);
@@ -1432,7 +1437,7 @@ void Fighter_requestWinPose(Fighter *this) {
 }
 
 /* Asks for the end pose once the round ends. */
-void func_80079268(Fighter *this) {
+void Fighter_requestEndPose(Fighter *this) {
     this->pendingPose = FIGHTER_STATE_END_POSE;
 }
 
@@ -1464,7 +1469,7 @@ s32 Fighter_getAttackStateId(Fighter *this) {
     return Fighter_getAttackState(this)->state;
 }
 
-/* Clears what the hits added into the fighter's collider and returns it (func_800708F4 hands it to
+/* Clears what the hits added into the fighter's collider and returns it (Fight_checkHits hands it to
  * shapeListCollide). */
 CollisionSphere *Fighter_resetCollider(Fighter *this) {
     this->collider.hitDamage = 0;
@@ -1481,35 +1486,34 @@ void Fighter_stopActionClip(Fighter *this) {
     Fighter_playActionClip(this, -1, 0, 0, -1);
 }
 
-/* While the side has life left: ends both timed effects and asks the side to evolve (func_8007F6FC, which sets
- * its 0x30). */
+/* While the side has life left: ends both timed effects and asks the side to evolve (BattleSide_requestEvolution). */
 void Fighter_requestEvolution(Fighter *this) {
     if (this->battleSide->life > 0) {
         Fighter_clearItemEffect(this);
-        func_80077508(this);
-        func_8007F6FC(this->battleSide);
+        Fighter_clearTypeEffect(this);
+        BattleSide_requestEvolution(this->battleSide);
     }
 }
 
-void func_80079420(Fighter *this);
+void Fighter_spawnEvolutionCutIn(Fighter *this);
 
-/* Starts the evolution scene: moves the fighter to the fight's group that holds the fight while it is not
- * empty (func_8006F0E4), makes the scene's entity (func_80079420) and points the camera at its side
+/* Starts the evolution scene: moves the fighter to the fight's group that holds the fight while it is not empty
+ * (Fight_addEvolutionEntity), makes the scene's entity (Fighter_spawnEvolutionCutIn) and points the camera at its side
  * (cameraFocus side + 1); returns whether that entity exists. */
 s32 Fighter_beginEvolutionScene(Fighter *this) {
     listRemove(&this->entity.link);
-    func_8006F0E4(this->fight, &this->entity);
-    func_80079420(this);
+    Fight_addEvolutionEntity(this->fight, &this->entity);
+    Fighter_spawnEvolutionCutIn(this);
     this->fight->cameraFocus = this->side + 1;
-    return getEntityByHandle(this->unk248) != NULL;
+    return getEntityByHandle(this->cutInHandle) != NULL;
 }
 
 /* Constructs, in place, the entity of class CUTIN_VTABLE for side (game_0g). */
 Entity *CutIn_init(void *place, s32 side);
 
-/* For characters 0, 2, 3, 11, 12 and 17 to 20: makes the CutIn_init entity of its side, keeps its handle
- * at 0x248 and plays the side's fighter sound. */
-void func_80079420(Fighter *this) {
+/* For the nine characters with a tamer (CHARACTER_TAMERS: 0, 2, 3, 11, 12 and 17 to 20): makes the evolution's
+ * CutIn_init entity of its side, keeps its handle and plays the side's fighter sound. */
+void Fighter_spawnEvolutionCutIn(Fighter *this) {
     Entity *entity;
 
     switch (this->character) {
@@ -1523,7 +1527,7 @@ void func_80079420(Fighter *this) {
     case 19:
     case 20:
         entity = CutIn_init(entityOperatorNew(0x40), this->side);
-        this->unk248 = entityGetHandle(entity);
+        this->cutInHandle = entityGetHandle(entity);
         entityAddSibling(&this->entity, entity);
         soundControlPlaySound(&SOUND_CONTROL, gameStateGetFighterSound(&GAME_STATE, this->side), 0);
         break;
@@ -1533,8 +1537,8 @@ void func_80079420(Fighter *this) {
 /* Ends the evolution scene: destroys the entity of 0x248, moves the fighter back to the fight's entities
  * (Fight_addEntity) and gives the camera back to both sides (cameraFocus 0). */
 void Fighter_endEvolutionScene(Fighter *this) {
-    destroyEntityByHandle(this->unk248);
-    this->unk248 = 0;
+    destroyEntityByHandle(this->cutInHandle);
+    this->cutInHandle = 0;
     listRemove(&this->entity.link);
     Fight_addEntity(this->fight, &this->entity);
     this->fight->cameraFocus = 0;
@@ -1613,7 +1617,7 @@ void Fighter_takeOverFrom(Fighter *this, Fighter *previous) {
     FighterAttackIdle_init(previous->attackState);
     Fighter_detach(previous);
     Fighter_detach(Fighter_getOpponent(previous));
-    previous->unk494 = 0;
+    previous->comboResetFrames = 0;
     previous->comboHits = 0;
     previous->collider.flags.bits.disabled = 1;
 #if !VERSION_JP
@@ -1640,8 +1644,8 @@ void Fighter_setClip(Fighter *this, s32 clip, s32 blendFrames, s32 frame) {
     }
 }
 
-/* Starts clip and runs the model's animation twice, then stops the model. */
-void func_800797B8(Fighter *this, s32 clip) {
+/* Puts the model in the first pose of clip: starts it, runs the animation twice, then stops the model. */
+void Fighter_poseAtClipStart(Fighter *this, s32 clip) {
     Model *model = this->model;
     s32 i;
 
@@ -1733,29 +1737,29 @@ void Fighter_freeze(Fighter *this) {
     FighterAttackIdle_init(this->attackState);
 }
 
-/* Sets the fighter's flag unk80079AE4. */
-void func_80079AE4(Fighter *this) {
-    this->flags.bits.unk80079AE4 = 1;
+/* Locks the fighter's air control for this frame (FighterStateJump_steer, Fighter_takeSteeringLock). */
+void Fighter_lockSteering(Fighter *this) {
+    this->flags.bits.steeringLocked = 1;
 }
 
-/* Sets the fighter's flag unk80079AF8. */
-void func_80079AF8(Fighter *this) {
-    this->flags.bits.unk80079AF8 = 1;
+/* Lets the attack be cancelled for this frame (Fighter_runAttack, past the attack's cancel frame). */
+void Fighter_setCancelable(Fighter *this) {
+    this->flags.bits.cancelable = 1;
 }
 
-/* Sets 0x334 to arg. */
-void func_80079B0C(Fighter *this, s32 arg) {
-    this->unk334 = arg;
+/* Keeps circle from starting special 1 for `frames` frames. */
+void Fighter_setSpecial1Cooldown(Fighter *this, s32 frames) {
+    this->special1Cooldown = frames;
 }
 
-/* Sets 0x338 to arg. */
-void func_80079B14(Fighter *this, s32 arg) {
-    this->unk338 = arg;
+/* Keeps triangle from starting special 2 for `frames` frames. */
+void Fighter_setSpecial2Cooldown(Fighter *this, s32 frames) {
+    this->special2Cooldown = frames;
 }
 
-/* Sets 0x33C to arg. */
-void func_80079B1C(Fighter *this, s32 arg) {
-    this->unk33C = arg;
+/* Keeps R1 from starting special 3 or the evolution for `frames` frames. */
+void Fighter_setSpecial3Cooldown(Fighter *this, s32 frames) {
+    this->special3Cooldown = frames;
 }
 
 /* Gives the fighter its faces. */
@@ -1773,7 +1777,7 @@ void Fighter_setFace(Fighter *this, s32 face) {
 }
 
 /* A step of the fighter's motion: keeps the position as the last one, adds force / mass to the velocity
- * (func_80079C1C), clears the force and moves the position by what func_80079C1C returns. */
+ * (integrateForce), clears the force and moves the position by what integrateForce returns. */
 void Fighter_move(Fighter *this) {
     Vec3 step;
     s32 x;
@@ -1781,7 +1785,7 @@ void Fighter_move(Fighter *this) {
     s32 z;
 
     this->lastPosition = this->position;
-    func_80079C1C(&step, &this->velocity, &this->force, this->mass);
+    integrateForce(&step, &this->velocity, &this->force, this->mass);
     this->force.vx = 0;
     this->force.vy = 0;
     this->force.vz = 0;
@@ -1798,11 +1802,11 @@ void Fighter_move(Fighter *this) {
     this->position.vz = z;
 }
 
-/* Adds force / mass to the velocity (func_80079C1C), then clears the force. */
+/* Adds force / mass to the velocity (integrateForce), then clears the force. */
 void Fighter_applyImpulse(Fighter *this) {
     Vec3 mid;
 
-    func_80079C1C(&mid, &this->velocity, &this->force, this->mass);
+    integrateForce(&mid, &this->velocity, &this->force, this->mass);
     this->force.vx = 0;
     this->force.vy = 0;
     this->force.vz = 0;
@@ -1811,7 +1815,7 @@ void Fighter_applyImpulse(Fighter *this) {
 
 /* Adds force / mass (divide16, 16.16) to velocity and sets move to the mean of the old and new velocity. The match
  * depends on the new velocity's z stored first and the sums with the old velocity kept in the locals. */
-void func_80079C1C(Vec3 *move, Vec3 *velocity, Vec3 *force, s32 mass) {
+void integrateForce(Vec3 *move, Vec3 *velocity, Vec3 *force, s32 mass) {
     s32 ax = divide16(force->vx, mass);
     s32 ay = divide16(force->vy, mass);
     s32 az = divide16(force->vz, mass);
@@ -1832,12 +1836,12 @@ void func_80079C1C(Vec3 *move, Vec3 *velocity, Vec3 *force, s32 mass) {
     move->vy = y / 2;
     move->vz = z / 2;
 }
-extern s16 D_80065270[]; /* distances added by Fighter_getOpponentInReach, by its index */
+extern s16 REACH_DISTANCES[]; /* distances added by Fighter_getOpponentInReach, by its index */
 
-INCLUDE_RODATA("game/nonmatchings/fighter", D_80065270);
+INCLUDE_RODATA("game/nonmatchings/fighter", REACH_DISTANCES);
 
-/* NULL unless the other character (Fight_getOpponent) passes Fighter_isThrowable; else func_80079E50 with AXIS_Z, the
- * square of both characters' func_80079DD8 plus D_80065270[index], and 0x155. */
+/* NULL unless the other character (Fight_getOpponent) passes Fighter_isThrowable; else Fighter_findOpponentInCone with
+ * AXIS_Z, the square of both characters' Fighter_getRadius plus REACH_DISTANCES[index], and 0x155. */
 Fighter *Fighter_getOpponentInReach(Fighter *this, s32 index) {
     Fighter *other = Fight_getOpponent(this->fight, this);
     s32 distance;
@@ -1845,8 +1849,8 @@ Fighter *Fighter_getOpponentInReach(Fighter *this, s32 index) {
     if (!Fighter_isThrowable(other)) {
         return 0;
     }
-    distance = func_80079DD8(this) + func_80079DD8(other) + D_80065270[index];
-    return func_80079E50(this, &AXIS_Z, distance * distance, 0x155);
+    distance = Fighter_getRadius(this) + Fighter_getRadius(other) + REACH_DISTANCES[index];
+    return Fighter_findOpponentInCone(this, &AXIS_Z, distance * distance, 0x155);
 }
 
 /* Whether the fighter can be thrown: landed, and not Fighter_isInvulnerable. */
@@ -1858,28 +1862,28 @@ s32 Fighter_isThrowable(Fighter *this) {
 }
 
 /* The fighter's radius: three quarters of its params' height. */
-s32 func_80079DD8(Fighter *this) {
+s32 Fighter_getRadius(Fighter *this) {
     s32 size = Fighter_getParams(this)->height;
 
     return size - size / 4;
 }
 
-/* The way the fighter faces: 1 (right) when its target rotation is 0x401, else -1. */
+/* The way the fighter faces: 1 (right) when its target rotation is FIGHTER_YAW_RIGHT, else -1. */
 s32 Fighter_getFacing(Fighter *this) {
     s32 side = -1;
 
-    if (this->targetRotation.vy == 0x401) {
+    if (this->targetRotation.vy == FIGHTER_YAW_RIGHT) {
         side = 1;
     }
     return side;
 }
 
 /* FighterState_getClip on the fighter's body state. */
-s32 func_80079E2C(Fighter *this) {
+s32 Fighter_getClip(Fighter *this) {
     return FighterState_getClip(this->bodyState);
 }
 
-INCLUDE_ASM("game/nonmatchings/fighter", func_80079E50);
+INCLUDE_ASM("game/nonmatchings/fighter", Fighter_findOpponentInCone);
 
 /* The model part of the highest of attack bits `parts`, or -1 when there is none. */
 s32 Fighter_getPart(Fighter *this, s32 parts) {
@@ -1929,25 +1933,25 @@ s32 Fighter_countComboHit(Fighter *this) {
     return ++this->comboHits;
 }
 
-/* With on, sets 0x494 to 5 unless it is above 0 already; else clears it. */
-void func_8007A12C(Fighter *this, s32 on) {
+/* With on, starts the 5 frames after which the combo count resets (unless they run already); else stops them. */
+void Fighter_startComboReset(Fighter *this, s32 on) {
     if (on) {
-        if (this->unk494 <= 0) {
-            this->unk494 = 5;
+        if (this->comboResetFrames <= 0) {
+            this->comboResetFrames = 5;
         }
     } else {
-        this->unk494 = 0;
+        this->comboResetFrames = 0;
     }
 }
 
-s32 func_8007A3EC(Vec3 *point, s32 dy, s32 width);
+s32 getWallSide(Vec3 *point, s32 dy, s32 width);
 
-/* Pushes two overlapping fighters apart (unless either is invulnerable): when their distance on x/y is under the sum
- * of their func_80079DD8 radii, each moves half the overlap along the normalized direction between them (x only, at
+/* Pushes two overlapping fighters apart (unless either is invulnerable): when their distance on x/y is under the sum of
+ * their Fighter_getRadius radii, each moves half the overlap along the normalized direction between them (x only, at
  * least sum if it is too steep; away from a's velocity when they are at the same point), except a side whose wall
- * (func_8007A3EC) blocks it; then func_80077F80 for both. The match depends on the direction subtracted in locals,
- * the side results reused for the pushes and the moves applied on all three axes, each in its own block. */
-void func_8007A158(Fighter *a, Fighter *b) {
+ * (getWallSide) blocks it; then Fighter_keepOutOfWalls for both. The match depends on the direction subtracted in
+ * locals, the side results reused for the pushes and the moves applied on all three axes, each in its own block. */
+void pushFightersApart(Fighter *a, Fighter *b) {
     Vec3 posA;
     Vec3 posB;
     VECTOR diff;
@@ -1971,7 +1975,7 @@ void func_8007A158(Fighter *a, Fighter *b) {
         diff.vx = bx;
         diff.vy = by;
     }
-    sum = func_80079DD8(a) + func_80079DD8(b);
+    sum = Fighter_getRadius(a) + Fighter_getRadius(b);
     len = vecGetLength(&diff);
     if (len >= sum) {
         return;
@@ -1986,8 +1990,8 @@ void func_8007A158(Fighter *a, Fighter *b) {
             diff.vx = sum;
         }
     }
-    sideA = func_8007A3EC(&posA, -0x33, Fighter_getParams(a)->height);
-    sideB = func_8007A3EC(&posB, -0x33, Fighter_getParams(b)->height);
+    sideA = getWallSide(&posA, -0x33, Fighter_getParams(a)->height);
+    sideB = getWallSide(&posB, -0x33, Fighter_getParams(b)->height);
     len = (sum - len) / 2;
     if (diff.vx > 0) {
         sideA = sideA < 0 ? 0 : len;
@@ -2022,13 +2026,13 @@ void func_8007A158(Fighter *a, Fighter *b) {
     }
     Fighter_setPosition(a, &posA);
     Fighter_setPosition(b, &posB);
-    func_80077F80(a);
-    func_80077F80(b);
+    Fighter_keepOutOfWalls(a);
+    Fighter_keepOutOfWalls(b);
 }
 
 /* Tests castMapRay toward point (raised by dy) from both sides, a third more than width away: -1 for the left
  * one only, 1 for the right one only, else 0. */
-s32 func_8007A3EC(Vec3 *point, s32 dy, s32 width) {
+s32 getWallSide(Vec3 *point, s32 dy, s32 width) {
     Vec3 left;
     Vec3 center;
     Vec3 right;
@@ -2054,9 +2058,10 @@ s32 func_8007A3EC(Vec3 *point, s32 dy, s32 width) {
 }
 
 #if VERSION_US
-/* Sets 0x48C to 8 (the JP build stores it in FighterStateGround_drop itself). */
-void func_8007A718(Fighter *this) {
-    this->unk48C = 8;
+/* Lets the fighter fall through the floor for 8 frames (dropThroughFrames; the JP build stores it in
+ * FighterStateGround_drop itself). */
+void Fighter_startDropThrough(Fighter *this) {
+    this->dropThroughFrames = 8;
 }
 #endif
 
@@ -2079,7 +2084,7 @@ VECTOR *Fighter_getNodesMidpoint(Fighter *this, VECTOR *out, s32 node0, VECTOR *
 }
 
 /* Writes the top of the fighter (its position raised by its params' height) to out and returns it. */
-Vec3 *func_8007A650(Fighter *this, Vec3 *out) {
+Vec3 *Fighter_getTopPosition(Fighter *this, Vec3 *out) {
     Fighter_getPosition(this, out);
     out->vy -= Fighter_getParams(this)->height;
     return out;
@@ -2090,9 +2095,9 @@ Vec3 *Fighter_getOpponentPosition(Fighter *this, Vec3 *out) {
     return Fighter_getPosition(Fighter_getOpponent(this), out);
 }
 
-/* As Fighter_getOpponentPosition, through func_8007A650. */
-Vec3 *func_8007A6CC(Fighter *this, Vec3 *out) {
-    return func_8007A650(Fighter_getOpponent(this), out);
+/* As Fighter_getOpponentPosition, through Fighter_getTopPosition. */
+Vec3 *Fighter_getOpponentTopPosition(Fighter *this, Vec3 *out) {
+    return Fighter_getTopPosition(Fighter_getOpponent(this), out);
 }
 
 /* With a count above 0 (at most 8), spawns a dust cloud (ParticleSpray_init, kind 6, color 0xFFFFFF) at the
@@ -2121,22 +2126,23 @@ void Fighter_spawnDust(Fighter *this, s32 dir, s32 arg2, s32 count) {
     }
 }
 
-Vec3 *func_8007A920(Fighter *this, Vec3 *out);
+Vec3 *Fighter_getContactPoint(Fighter *this, Vec3 *out);
 
-/* Spawns a hit spark (HitSpark_init, color 0x808080) of size between the two fighters (func_8007A920), and
+/* Spawns a hit spark (HitSpark_init, color 0x808080) of size between the two fighters (Fighter_getContactPoint), and
  * hands it to Fighter_addEntity. */
 void Fighter_spawnHitSpark(Fighter *this, s32 size) {
     Vec3 position;
     Entity *child = allocEntityMemory(0x48);
 
     if (child != NULL) {
-        HitSpark_init(entityOperatorNewAt(0x48, child), func_8007A920(this, &position), &ZERO_VECTOR, size, 0x808080);
+        HitSpark_init(entityOperatorNewAt(0x48, child), Fighter_getContactPoint(this, &position), &ZERO_VECTOR, size,
+                      0x808080);
     }
     Fighter_addEntity(this, child);
 }
 
-/* Spawns a guard flash (vtable D_8006D4D4 on Particle_initById with frame 8, no velocity, the size given, color
- * 0xA0A0A0) between the two fighters (func_8007A920), and hands it to Fighter_addEntity. */
+/* Spawns a guard flash (vtable GUARD_FLASH_VTABLE on Particle_initById with frame 8, no velocity, the size given, color
+ * 0xA0A0A0) between the two fighters (Fighter_getContactPoint), and hands it to Fighter_addEntity. */
 void Fighter_spawnGuardFlash(Fighter *this, s32 size) {
     Vec3 position;
     Entity *entity;
@@ -2144,20 +2150,20 @@ void Fighter_spawnGuardFlash(Fighter *this, s32 size) {
 
     if (child != NULL) {
         entity = entityOperatorNewAt(0x58, child);
-        Particle_initById((Particle *)entity, 8, (VECTOR *)func_8007A920(this, &position), &ZERO_VECTOR,
+        Particle_initById((Particle *)entity, 8, (VECTOR *)Fighter_getContactPoint(this, &position), &ZERO_VECTOR,
                       size, 0xA0A0A0, 0);
-        entity->vtable = &D_8006D4D4;
+        entity->vtable = &GUARD_FLASH_VTABLE;
     }
     Fighter_addEntity(this, child);
 }
 
-/* Writes the point a quarter of the way from the opponent's top (func_8007A6CC) toward this fighter's
- * (func_8007A650), in x and y, to out and returns it: where their hit lands. */
-Vec3 *func_8007A920(Fighter *this, Vec3 *out) {
+/* Writes the point a quarter of the way from the opponent's top (Fighter_getOpponentTopPosition) toward this fighter's
+ * (Fighter_getTopPosition), in x and y, to out and returns it: where their hit lands. */
+Vec3 *Fighter_getContactPoint(Fighter *this, Vec3 *out) {
     Vec3 own;
 
-    func_8007A650(this, &own);
-    func_8007A6CC(this, out);
+    Fighter_getTopPosition(this, &own);
+    Fighter_getOpponentTopPosition(this, out);
     out->vx += (own.vx - out->vx) / 4;
     out->vy += (own.vy - out->vy) / 4;
     return out;
@@ -2239,7 +2245,7 @@ s32 Fighter_getAttackBoxCount(Fighter *this) {
 
 /* Adds a collision shape to its side's list of the fight (Fight_addSide0Shape / Fight_addSide1Shape). node is
  * passed on untouched in $a1. */
-void func_8007ACF4(Fighter *this, ListNode *node) {
+void Fighter_addShape(Fighter *this, ListNode *node) {
     switch (this->side) {
     case 0:
         Fight_addSide0Shape(this->fight, node);
@@ -2278,7 +2284,7 @@ void Fighter_attachToPart(Fighter *this, MeshPart *part, u32 handle) {
 
 
 /* Undoes Fighter_attachToPart: detaches the model and takes its local translation (x, y, in 1/256ths, z 0) as the
- * position, then calls func_80077F80. */
+ * position, then calls Fighter_keepOutOfWalls. */
 void Fighter_detach(Fighter *this) {
     Model *model;
     s32 y;
@@ -2293,12 +2299,12 @@ void Fighter_detach(Fighter *this) {
         y = model->group.object.transform.local.m.t[1];
         this->position.vz = 0;
         this->position.vy = y << 8;
-        func_80077F80(this);
+        Fighter_keepOutOfWalls(this);
     }
 }
 
 /* Whether the fighter flinches, on the ground or in the air. */
-s32 func_8007AEA8(Fighter *this) {
+s32 Fighter_isFlinching(Fighter *this) {
     s32 state = Fighter_getBodyState(this)->state;
 
     return state >= FIGHTER_STATE_FLINCH && state <= FIGHTER_STATE_AIR_FLINCH;
@@ -2343,7 +2349,7 @@ void Fighter_walkRight(Fighter *this, s32 frame) {
     Fighter_accelerateTo(this, Fighter_getParams(this)->walkSpeed);
 }
 
-/* Which side of the fighter func_8007A3EC finds blocked (-1 left, 1 right, 0 none); the JP release
+/* Which side of the fighter getWallSide finds blocked (-1 left, 1 right, 0 none); the JP release
  * does not test it, so there it is always 0. */
 static inline s32 dashBlockedSide(Fighter *this) {
 #if VERSION_JP
@@ -2352,7 +2358,7 @@ static inline s32 dashBlockedSide(Fighter *this) {
     Vec3 position;
 
     Fighter_getPosition(this, &position);
-    return func_8007A3EC(&position, -0x33, Fighter_getParams(this)->height);
+    return getWallSide(&position, -0x33, Fighter_getParams(this)->height);
 #endif
 }
 
@@ -2373,8 +2379,8 @@ void Fighter_dashLeft(Fighter *this, s32 frame) {
     this->flags.bits.dashing = 1;
 }
 
-/* The dashRight slot: on its first frame, plays the dash clip, pushes right by the params' dash speed (times
- * the mass, 16.16) unless the right side is blocked, faces right and raises dust; every frame sets flags.bits.dashing. */
+/* The dashRight slot: on its first frame, plays the dash clip, pushes right by the params' dash speed (times the mass,
+ * 16.16) unless the right side is blocked, faces right and raises dust; every frame sets flags.bits.dashing. */
 void Fighter_dashRight(Fighter *this, s32 frame) {
     if (frame == 0) {
         s32 delta;
@@ -2434,13 +2440,13 @@ void Fighter_crouchGuard(Fighter *this, s32 frame) {
     }
 }
 
-struct Unk800C3960 *func_800C3960(struct Unk800C3960 *this, Fighter *fighter);
+struct DizzyRing *DizzyRing_init(struct DizzyRing *this, Fighter *fighter);
 
 /* The buttons that count as mashing out of a dizzy spell: the directions, L1, R1 and the four face buttons. */
 #define DIZZY_MASH_BUTTONS                                                                                       \
     (PAD_UP | PAD_RIGHT | PAD_DOWN | PAD_LEFT | PADL1 | PADR1 | PADRup | PADRright | PADRdown | PADRleft)
 
-/* The dizzy slot: on its first frame, spawns the ring of stars over the head (func_800C3960) and plays the dizzy
+/* The dizzy slot: on its first frame, spawns the ring of stars over the head (DizzyRing_init) and plays the dizzy
  * clip; every frame, each button mashed this frame runs the model's animation one more step. */
 void Fighter_dizzy(Fighter *this, s32 frame) {
     Entity *child;
@@ -2449,7 +2455,7 @@ void Fighter_dizzy(Fighter *this, s32 frame) {
     if (frame == 0) {
         child = allocEntityMemory(0xE4);
         if (child != NULL) {
-            func_800C3960(entityOperatorNewAt(0xE4, child), this);
+            DizzyRing_init(entityOperatorNewAt(0xE4, child), this);
         }
         Fighter_addEntity(this, child);
         Fighter_setClip(this, FIGHTER_CLIP_DIZZY, 6, 0);
@@ -2481,10 +2487,10 @@ extern s16 FIGHTER_ATTACK_VOICES[]; /* the first of the two voices of a characte
 
 INCLUDE_RODATA("game/nonmatchings/fighter", FIGHTER_ATTACK_VOICES);
 
-/* Runs attack's frame: at frame 0 one of the character's two attack voices, the hit the attack lands, the lunge
- * (scaled by the mass, x by the facing) added to the force, the knockback (x by the facing) and, on the ground, dust
- * for a strong lunge; after it, the drag (velocity.vx * drag >> 12) added to the force. The parts hit in the active
- * frames, and after the cancel frame the next attack may chain (func_80079AF8). The match depends on the voice summed
+/* Runs attack's frame: at frame 0 one of the character's two attack voices, the hit the attack lands, the lunge (scaled
+ * by the mass, x by the facing) added to the force, the knockback (x by the facing) and, on the ground, dust for a
+ * strong lunge; after it, the drag (velocity.vx * drag >> 12) added to the force. The parts hit in the active frames,
+ * and after the cancel frame the next attack may chain (Fighter_setCancelable). The match depends on the voice summed
  * in a local, the lunge's x product kept in an s64, the knockback's x stored last and the drag taken into a local. */
 void Fighter_runAttack(Fighter *this, s32 frame, Attack *attack, s32 kind) {
     s32 damage = attack->hitDamage;
@@ -2526,13 +2532,13 @@ void Fighter_runAttack(Fighter *this, s32 frame, Attack *attack, s32 kind) {
         this->attackParts = 0;
     }
     if (frame > lunge[3]) {
-        func_80079AF8(this);
+        Fighter_setCancelable(this);
     }
 }
 
 /* The attack1 slot: plays the attack 1 clip on its first frame, then runs the params' attack 1. */
 void Fighter_attack1(Fighter *this, s32 frame) {
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     if (frame == 0) {
         Fighter_playActionClip(this, FIGHTER_CLIP_ATTACK1, 0, 0, -1);
     }
@@ -2541,7 +2547,7 @@ void Fighter_attack1(Fighter *this, s32 frame) {
 
 /* The attack2 slot: on its first frame, plays the attack 2 clip and stops; then runs the params' attack 2. */
 void Fighter_attack2(Fighter *this, s32 frame) {
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     if (frame == 0) {
         Fighter_playActionClip(this, FIGHTER_CLIP_ATTACK2, 0, 0, -1);
         Fighter_accelerateTo(this, 0);
@@ -2552,7 +2558,7 @@ void Fighter_attack2(Fighter *this, s32 frame) {
 /* The attack3 slot: on its first frame, plays the attack 3 clip and halves the x speed; then runs the params'
  * attack 3. */
 void Fighter_attack3(Fighter *this, s32 frame) {
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     if (frame == 0) {
         Fighter_playActionClip(this, FIGHTER_CLIP_ATTACK3, 0, 0, -1);
         this->velocity.vx -= this->velocity.vx / 2;
@@ -2563,7 +2569,7 @@ void Fighter_attack3(Fighter *this, s32 frame) {
 /* The upAttack slot: on its first frame, plays the up attack clip and stops; then runs the params' up
  * attack. */
 void Fighter_upAttack(Fighter *this, s32 frame) {
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     if (frame == 0) {
         Fighter_playActionClip(this, FIGHTER_CLIP_UP_ATTACK, 0, 0, -1);
         Fighter_accelerateTo(this, 0);
@@ -2574,7 +2580,7 @@ void Fighter_upAttack(Fighter *this, s32 frame) {
 /* The dashAttack slot: on its first frame, stops the movement clip, plays the dash attack clip and stops along
  * x; then runs the params' dash attack. */
 void Fighter_dashAttack(Fighter *this, s32 frame) {
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     if (frame == 0) {
         Fighter_setClip(this, -1, 0, 0);
         Fighter_playActionClip(this, FIGHTER_CLIP_DASH_ATTACK, 2, 0, -1);
@@ -2587,7 +2593,7 @@ void Fighter_dashAttack(Fighter *this, s32 frame) {
 /* The crouchAttack slot: plays the crouch attack clip on its first frame, then runs the params' crouch
  * attack. */
 void Fighter_crouchAttack(Fighter *this, s32 frame) {
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     if (frame == 0) {
         Fighter_playActionClip(this, FIGHTER_CLIP_CROUCH_ATTACK, 0, 0, -1);
     }
@@ -2596,7 +2602,7 @@ void Fighter_crouchAttack(Fighter *this, s32 frame) {
 
 /* The throw slot: plays the throw clip on its first frame. */
 void Fighter_throw(Fighter *this, s32 frame) {
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     if (frame == 0) {
         Fighter_playActionClip(this, FIGHTER_CLIP_THROW, 0, 0, -1);
     }
@@ -2676,50 +2682,46 @@ void Fighter_airSpecial2(Fighter *this, s32 frame) {
     }
 }
 
-/* The 0x20 bytes that func_800708F4 copies from the object at 0x20 of boxesFindOverlap's result and passes to
- * the hitOpponent slot (Fighter_hitOpponent): where the boxes met, at 0x14. */
-typedef struct Unk800708F4 {
-    /* 0x00 */ u8 unk0[0x14];
-    /* 0x14 */ Vec3 position;
-} Unk800708F4;
 s32 Fighter_blocks(Fighter *this, u32 hit);
 
-/* g++'s new of the entity class of vtable D_8006D4D4 (0x58 bytes: Particle_initById with frame 8, no velocity,
- * size 0x60, color 0xA0A0A0) at hit's position: NULL when the allocation fails. */
-static inline Entity *func_8007BC50_newFlash(Unk800708F4 *hit) {
+/* g++'s new of the guard flash (GUARD_FLASH_VTABLE, 0x58 bytes: Particle_initById with frame 8, no velocity,
+ * size 0x60, color 0xA0A0A0) at the contact (the translation of the matrix of the box met): NULL when the allocation
+ * fails. */
+static inline Entity *newGuardFlash(MATRIX *contact) {
     Entity *child = allocEntityMemory(0x58);
 
     if (child != NULL) {
         Particle *flash = entityOperatorNewAt(0x58, child);
 
-        Particle_initById(flash, 8, (VECTOR *)&hit->position, &ZERO_VECTOR, 0x60, 0xA0A0A0, 0);
-        flash->entity.vtable = &D_8006D4D4;
+        Particle_initById(flash, 8, (VECTOR *)contact->t, &ZERO_VECTOR, 0x60, 0xA0A0A0, 0);
+        flash->entity.vtable = &GUARD_FLASH_VTABLE;
     }
     return child;
 }
 
-/* g++'s new of a hit spark (HitSpark_init, 0x48 bytes) at hit's position with velocity: NULL when the
- * allocation fails. */
-static inline Entity *func_8007BC50_newC32E0(Unk800708F4 *hit, Vec3 *velocity) {
+/* g++'s new of a hit spark (HitSpark_init, 0x48 bytes) at the contact with velocity: NULL when the allocation
+ * fails. */
+static inline Entity *newHitSpark(MATRIX *contact, Vec3 *velocity) {
     Entity *child = allocEntityMemory(0x48);
 
     if (child != NULL) {
-        HitSpark_init(entityOperatorNewAt(0x48, child), &hit->position, (VECTOR *)velocity, 0xC0, 0x808080);
+        HitSpark_init(entityOperatorNewAt(0x48, child), (Vec3 *)contact->t, (VECTOR *)velocity, 0xC0, 0x808080);
     }
     return child;
 }
 
-/* The hitOpponent slot (the fight calls it when this fighter's attack box meets other): lands the pending hit
- * of the attack on other (Fighter_takeHit, with its knockback and kind), spawns at hit's position a guard flash
- * when other blocks it (Fighter_blocks), else a hit spark, and clears the pending hit. */
-void Fighter_hitOpponent(Fighter *this, Fighter *other, Unk800708F4 *hit) {
+/* The hitOpponent slot (the fight calls it when this fighter's attack box meets other, with a copy of that box's
+ * matrix): lands the pending hit of the attack on other (Fighter_takeHit, with its knockback and kind), spawns at the
+ * matrix's translation a guard flash when other blocks it (Fighter_blocks), else a hit spark, and clears the pending
+ * hit. */
+void Fighter_hitOpponent(Fighter *this, Fighter *other, MATRIX *contact) {
     if (this->hitDamage != 0) {
         Vec3 *velocity = &this->hitKnockback;
 
         Fighter_takeHit(other, this->hitDamage, velocity, this->hitKind);
         /* The match depends on the two news as inlines (a ternary of their results). */
-        Fighter_addEntity(this, Fighter_blocks(other, this->hitDamage) ? func_8007BC50_newFlash(hit)
-                                                              : func_8007BC50_newC32E0(hit, velocity));
+        Fighter_addEntity(this, Fighter_blocks(other, this->hitDamage) ? newGuardFlash(contact)
+                                                                       : newHitSpark(contact, velocity));
         this->hitKnockback.vx = 0;
         this->hitKnockback.vy = 0;
         this->hitKnockback.vz = 0;
@@ -2815,7 +2817,7 @@ s32 TrackedHit_hitFighter(TrackedHit *this) {
 }
 
 /* Whether the hit struck a fighter's object; no caller found. */
-s32 func_8007BF0C(TrackedHit *this) {
+s32 TrackedHit_hitFighterObject(TrackedHit *this) {
     return (this->flags >> 1) & 1;
 }
 
@@ -2855,10 +2857,10 @@ void MoveReward_give(MoveReward *this, Fighter *fighter) {
     this->score = 0;
 }
 
-/* Pays the gauge to fighter (Fighter_addGauge) when it can evolve (Fighter_canEvolve or func_800777BC), then
+/* Pays the gauge to fighter (Fighter_addGauge) when it can evolve (Fighter_canEvolve or Fighter_isSingleForm), then
  * clears it. */
 void MoveReward_giveGauge(MoveReward *this, Fighter *fighter) {
-    if (Fighter_canEvolve(fighter) || func_800777BC(fighter)) {
+    if (Fighter_canEvolve(fighter) || Fighter_isSingleForm(fighter)) {
         Fighter_addGauge(fighter, this->gauge);
     }
     this->gauge = 0;

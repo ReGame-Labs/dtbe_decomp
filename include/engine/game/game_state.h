@@ -217,9 +217,9 @@ extern s32 CHARACTER_EVOLUTIONS[CHARACTER_COUNT];
 extern u8 CHARACTER_HOMES[CHARACTER_COUNT];
 /* by character: the first of the FIGHTER_SOUND_COUNT sounds of a side whose
  * FighterSetup.tamer is 1, 0 for none */
-extern s16 D_800102D4[CHARACTER_COUNT];
+extern s16 FIGHTER_SOUNDS_TAMER_1[CHARACTER_COUNT];
 /* the same, for a side whose tamer is 0 */
-extern s16 D_80010304[CHARACTER_COUNT];
+extern s16 FIGHTER_SOUNDS_TAMER_0[CHARACTER_COUNT];
 /* by character: its group (0 to 3), by whose preferences (ARENA_PREFERENCES)
  * a run orders its arenas and opponents */
 extern s8 CHARACTER_GROUPS[CHARACTER_COUNT];
@@ -268,7 +268,7 @@ void gameStatePickOpponents(GameState *gameState);
 s32 gameStateAddContinue(GameState *gameState);
 void gameStateStartNextFight(GameState *gameState);
 s32 gameStateSetSecretOpponent(GameState *gameState);
-s32 func_8001DECC(GameState *gameState);
+s32 gameStateHasNoTimeLimit(GameState *gameState);
 s32 gameStateHasUnsavedProgress(GameState *gameState);
 s32 gameStateIsBonusStep(GameState *gameState);
 s32 gameStateIsLastStep(GameState *gameState);

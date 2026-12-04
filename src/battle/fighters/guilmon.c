@@ -113,12 +113,12 @@ void Guilmon_throw(Fighter *this, s32 frame) {
 
 void Guilmon_spawnSpecial1Hitbox(Fighter *this, s32 air);
 
-/* Special move 1: its clip, the voice and func_80079B0C(27) at frame 0; the hitbox at frame 14. */
+/* Special move 1: its clip, the voice and Fighter_setSpecial1Cooldown(27) at frame 0; the hitbox at frame 14. */
 void Guilmon_special1(Fighter *this, s32 frame) {
     switch (frame) {
     case 0:
         Fighter_playActionClip(this, FIGHTER_CLIP_SPECIAL1, 0, 0, -1);
-        func_80079B0C(this, 27);
+        Fighter_setSpecial1Cooldown(this, 27);
         Fighter_playVoice(this, 0x8B);
         break;
     case 14:
@@ -134,7 +134,7 @@ void Guilmon_special2(Fighter *this, s32 frame) {
     s32 push;
     s32 opponentPush;
 
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     opponent = Fighter_getOpponent(this);
     switch (frame) {
     case 0:
@@ -152,7 +152,7 @@ void Guilmon_special2(Fighter *this, s32 frame) {
         this->hitKnockback.vz = 0;
         this->hitKnockback.vx = opponentPush;
         Fighter_playVoice(this, 0x8C);
-        func_80079B14(this, 31);
+        Fighter_setSpecial2Cooldown(this, 31);
         break;
     case 20:
         this->attackParts = 0;
@@ -172,16 +172,16 @@ void Guilmon_special2(Fighter *this, s32 frame) {
     }
 }
 
-/* Special move 1 in the air: at frame 0 its clip, a stop, func_80079B0C(27) and the voice; at frame 5 a push back
- * and the hitbox; from frame 6 a rise is braked and the horizontal velocity loses 1/128 a frame. */
+/* Special move 1 in the air: at frame 0 its clip, a stop, Fighter_setSpecial1Cooldown(27) and the voice; at frame 5 a
+ * push back and the hitbox; from frame 6 a rise is braked and the horizontal velocity loses 1/128 a frame. */
 void Guilmon_airSpecial1(Fighter *this, s32 frame) {
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     switch (frame) {
     case 0:
         Fighter_playActionClip(this, FIGHTER_CLIP_AIR_SPECIAL1, 0, 0, -1);
         this->velocity.vx = 0;
         this->velocity.vy = 0;
-        func_80079B0C(this, 27);
+        Fighter_setSpecial1Cooldown(this, 27);
         Fighter_playVoice(this, 0x8B);
         break;
     case 5: {
@@ -205,7 +205,7 @@ void Guilmon_airSpecial2(Fighter *this, s32 frame) {
     s32 push;
     s32 opponentPush;
 
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     opponent = Fighter_getOpponent(this);
     switch (frame) {
     case 0:
@@ -220,7 +220,7 @@ void Guilmon_airSpecial2(Fighter *this, s32 frame) {
         this->hitKnockback.vz = 0;
         this->hitKnockback.vx = opponentPush;
         Fighter_playVoice(this, 0x8C);
-        func_80079B14(this, 31);
+        Fighter_setSpecial2Cooldown(this, 31);
         break;
     case 2:
         Guilmon_spawnSpecial2Hitbox(this, 1);
@@ -314,7 +314,7 @@ void Guilmon_spawnSpecial2Hitbox(Fighter *this, s32 air) {
     Entity *child;
 
     list = Fighter_getScene(this);
-    func_8007A650(this, &position);
+    Fighter_getTopPosition(this, &position);
     position.vx += Fighter_getFacing(this) * 64;
     Fighter_getNodePosition(this, (VECTOR *)&position, 16, &offset);
     velocity.vx = Fighter_getFacing(this) * 80;
@@ -550,7 +550,8 @@ void GuilmonSpecial1Hitbox_hit(GuilmonSpecial1Hitbox *this, CollisionSphere *sum
     }
     child = allocEntityMemory(0x3C);
     if (child != NULL) {
-        ParticleBurst_init(entityOperatorNewAt(0x3C, child), 3, (Vec3 *)&this->positions[0], this->length >> 2, 0x60, 6, 0x808080);
+        ParticleBurst_init(entityOperatorNewAt(0x3C, child), 3, (Vec3 *)&this->positions[0], this->length >> 2, 0x60, 6,
+                           0x808080);
     }
     entityAddSibling(&this->base.entity, child);
     entityDelete(&this->base.entity);
@@ -689,7 +690,7 @@ GuilmonSpecial2Hitbox *GuilmonSpecial2Hitbox_init(GuilmonSpecial2Hitbox *this, F
     }
 
     Fighter_getNodePosition(this->fighter, (VECTOR *)&this->unkE4, 16, &offset);
-    func_8007A650(this->fighter, (Vec3 *)&this->unkD4);
+    Fighter_getTopPosition(this->fighter, (Vec3 *)&this->unkD4);
 
     pBA = this->unkBA;
     pA6 = this->unkA6;
@@ -749,7 +750,7 @@ void GuilmonSpecial2Hitbox_tick(GuilmonSpecial2Hitbox *this) {
 
     offset_vec = GUILMON_SPECIAL2_HITBOX_OFFSET;
     Fighter_getNodePosition(this->fighter, (VECTOR *)&this->unkE4, 16, &offset_vec);
-    func_8007A650(this->fighter, (Vec3 *)&this->unkD4);
+    Fighter_getTopPosition(this->fighter, (Vec3 *)&this->unkD4);
     unk8E = this->unk8E;
     this->unkD4 += (s32)this->unk84 << 6;
 

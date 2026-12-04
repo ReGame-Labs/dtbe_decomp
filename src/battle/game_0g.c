@@ -17,7 +17,7 @@
 extern EntityVtable D_8006D54C;
 extern EntityVtable PARTICLE_IMPLOSION_VTABLE;
 extern EntityVtable PARTICLE_BURST_VTABLE;
-extern EntityVtable D_8006D2EC;
+extern EntityVtable PARTICLE_CLOUD_VTABLE;
 extern EntityVtable D_8006D45C;
 extern EntityVtable D_8006D484;
 extern EntityVtable SPARKLE_VTABLE;
@@ -54,8 +54,9 @@ Entity *func_800C38D8(Entity *this, Vec3 *arg1, Vec3 *arg2, s32 arg3, s32 arg4);
 
 /* Creates a particle entity of a kind (0 to 11) at pos moving by vel, with size and color: 0 to 6 and 8 are
  * Particle_initById's sprites on that frame (0 to 5 grey, 8 still) with the inlined constructors of
- * SPIN_PARTICLE_VTABLE, D_8006D54C, D_8006D524 and D_8006D4D4, 7 HitSpark_init's, 9 to 11 Sparkle_init's. NULL for any
- * other kind. pos and vel are VECTORs as Particle_initById takes them; the constructors that take a Vec3 get them cast.
+ * SPIN_PARTICLE_VTABLE, D_8006D54C, D_8006D524 and GUARD_FLASH_VTABLE, 7 HitSpark_init's, 9 to 11 Sparkle_init's.
+ * NULL for any other kind. pos and vel are VECTORs as Particle_initById takes them; the constructors that take a
+ * Vec3 get them cast.
  * The match depends on a child per case (a new-expression each): the inlined-constructor cases keep it in s1 and the
  * others in s0, so they are not one variable. */
 Entity *createParticle(s32 kind, VECTOR *pos, VECTOR *vel, s32 size, u32 color) {
@@ -64,7 +65,7 @@ Entity *createParticle(s32 kind, VECTOR *pos, VECTOR *vel, s32 size, u32 color) 
         Entity *child = allocEntityMemory(0x58);
 
         if (child != NULL) {
-            func_8006D574_init(entityOperatorNewAt(0x58, child), pos, vel, size, 0);
+            SpinParticle_initGreyInline(entityOperatorNewAt(0x58, child), pos, vel, size, 0);
         }
         return child;
     }
@@ -72,7 +73,7 @@ Entity *createParticle(s32 kind, VECTOR *pos, VECTOR *vel, s32 size, u32 color) 
         Entity *child = allocEntityMemory(0x58);
 
         if (child != NULL) {
-            func_8006D574_init(entityOperatorNewAt(0x58, child), pos, vel, size, 1);
+            SpinParticle_initGreyInline(entityOperatorNewAt(0x58, child), pos, vel, size, 1);
         }
         return child;
     }
@@ -80,7 +81,7 @@ Entity *createParticle(s32 kind, VECTOR *pos, VECTOR *vel, s32 size, u32 color) 
         Entity *child = allocEntityMemory(0x58);
 
         if (child != NULL) {
-            func_8006D574_init(entityOperatorNewAt(0x58, child), pos, vel, size, 2);
+            SpinParticle_initGreyInline(entityOperatorNewAt(0x58, child), pos, vel, size, 2);
         }
         return child;
     }
@@ -128,7 +129,7 @@ Entity *createParticle(s32 kind, VECTOR *pos, VECTOR *vel, s32 size, u32 color) 
         Entity *child = allocEntityMemory(0x58);
 
         if (child != NULL) {
-            func_8006D4D4_initSized(entityOperatorNewAt(0x58, child), pos, size, color);
+            GuardFlash_initInline(entityOperatorNewAt(0x58, child), pos, size, color);
         }
         return child;
     }
@@ -417,14 +418,14 @@ INCLUDE_RODATA("game/nonmatchings/game_0g", HIT_SPARK_CORNERS);
 extern SVECTOR HIT_SPARK_CORNERS[4];
 
 /* The draw method of HitSpark: a model matrix at the spark's position, turned by its angle and scaled by its size,
- * then the spark's quad twice: in its color (flags 9, one OT slot further while func_8006F104 of CURRENT_FIGHT
- * gives 0), and again with clut 0x7F20 and tpage 0x58 (flags 0xA). */
+ * then the spark's quad twice: in its color (flags 9, one OT slot further while no evolution scene plays,
+ * Fight_isEvolutionPlaying), and again with clut 0x7F20 and tpage 0x58 (flags 0xA). */
 void HitSpark_draw(HitSpark *this, Camera *camera) {
     u_long *ot = camera->ot.slots;
     s32 shift = camera->zShift;
     u8 *prim = PRIM_BUFFER_FREE;
     /* The match depends on further being declared before sprite (their saved registers). */
-    s32 further = func_8006F104(CURRENT_FIGHT) == 0;
+    s32 further = Fight_isEvolutionPlaying(CURRENT_FIGHT) == 0;
     SpriteAnim *sprite = &this->sprite;
     MatrixWords m;
     PolyFT4Shape shape;
@@ -458,12 +459,12 @@ void HitSpark_draw(HitSpark *this, Camera *camera) {
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, prim, ot, shift);
 }
 
-/* The draw method of D_8006D4D4: like Particle_draw, without bit 3, one OT slot further while func_8006F104 of
+/* The guard flash's draw: like Particle_draw, without bit 3, one OT slot further while Fight_isEvolutionPlaying of
  * CURRENT_FIGHT gives 0. */
-void func_800C35D4(Particle *this, Camera *camera) {
+void GuardFlash_draw(Particle *this, Camera *camera) {
     PolyFT4Shape buffer;
     PolyFT4Shape *shape;
-    s32 further = func_8006F104(CURRENT_FIGHT) == 0;
+    s32 further = Fight_isEvolutionPlaying(CURRENT_FIGHT) == 0;
 
     shape = &buffer;
     shape->flags = 0;
@@ -574,78 +575,80 @@ Entity *func_800C391C(Entity *this, Vec3 *arg1, Vec3 *arg2, s32 arg3, s32 arg4) 
     return this;
 }
 
-extern EntityVtable D_8006D434;
+extern EntityVtable DIZZY_RING_VTABLE;
 
-/* The entity of func_800C3960 (vtable D_8006D434, 0xE4 bytes) for a fighter, by its handle: a ring of 12 points
- * turning above its head while it is dizzy (func_800C39C8). */
-typedef struct Unk800C3960 {
+/* The ring over a dizzy fighter's head (DizzyRing_init, virtual table DIZZY_RING_VTABLE, 0xE4 bytes), by the fighter's
+ * handle: 12 points on a tilted circle of radius 0xC0 turning above its head, each drawn as the sprite of row 10 of
+ * PARTICLE_ANIMS (DizzyRing_draw); deleted once the fighter's body state is no longer FIGHTER_STATE_DIZZY
+ * (DizzyRing_tick). */
+typedef struct DizzyRing {
     /* 0x00 */ Entity entity;
     /* 0x18 */ u32 fighterHandle; /* the fighter's (entityGetHandle) */
     /* 0x1C */ VECTOR points[12]; /* the ring's, in world space */
-    /* 0xDC */ s32 unkDC; /* whether the character's func_80079E2C is 15 */
+    /* 0xDC */ s32 unkDC; /* whether its body clip (Fighter_getClip) was already FIGHTER_CLIP_DIZZY; nothing reads it */
     /* 0xE0 */ s32 angle; /* the ring's turn: the fighter's facing * 0x40 a tick */
-} Unk800C3960; /* size 0xE4 */
+} DizzyRing; /* size 0xE4 */
 
-/* Constructs the character's entity of vtable D_8006D434. */
-Unk800C3960 *func_800C3960(Unk800C3960 *this, Fighter *fighter) {
+/* Constructs the dizzy ring over fighter (Fighter_dizzy), keeping its handle. */
+DizzyRing *DizzyRing_init(DizzyRing *this, Fighter *fighter) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_8006D434;
+    this->entity.vtable = &DIZZY_RING_VTABLE;
     this->fighterHandle = entityGetHandle(&fighter->entity);
     this->angle = 0;
-    this->unkDC = func_80079E2C(fighter) == 15;
+    this->unkDC = Fighter_getClip(fighter) == FIGHTER_CLIP_DIZZY;
     return this;
 }
 
-INCLUDE_ASM("game/nonmatchings/game_0g", func_800C39C8);
+INCLUDE_ASM("game/nonmatchings/game_0g", DizzyRing_tick);
 
-INCLUDE_RODATA("game/nonmatchings/game_0g", D_8006D1CC);
+INCLUDE_RODATA("game/nonmatchings/game_0g", DIZZY_RING_CORNERS);
 
-INCLUDE_ASM("game/nonmatchings/game_0g", func_800C3B40);
+INCLUDE_ASM("game/nonmatchings/game_0g", DizzyRing_draw);
 
-extern EntityVtable D_8006D40C;
+extern EntityVtable FLARE_VTABLE;
 
-/* Constructs an Unk800C3CFC at pos: a random normalized direction, size and color, a random angle and turn, a
- * random span from size / 32 + 1 and a random life of 16 to 47 frames. */
-Unk800C3CFC *func_800C3CFC(Unk800C3CFC *this, Vec3 *pos, s32 size, s32 color) {
+/* Constructs a flare at pos with size and color: a random axis, angle and spin, a random width from size / 32 + 1
+ * to twice that and a random life of 16 to 47 frames. */
+Flare *Flare_init(Flare *this, Vec3 *pos, s32 size, s32 color) {
     s32 span;
     s32 dx, dy, dz;
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_8006D40C;
+    this->entity.vtable = &FLARE_VTABLE;
     span = (size >> 5) + 1;
     dx = (s32)mersenneTwisterGenerate(&RANDOM) >> 1;
     dy = mersenneTwisterGenerate(&RANDOM);
     dz = mersenneTwisterGenerate(&RANDOM);
-    this->unk18.vx = dx;
-    this->unk18.vy = dy;
-    this->unk18.vz = dz;
-    vecNormalize(&this->unk18, &this->unk18);
+    this->axis.vx = dx;
+    this->axis.vy = dy;
+    this->axis.vz = dz;
+    vecNormalize(&this->axis, &this->axis);
     x = pos->vx;
     y = pos->vy;
     z = pos->vz;
-    this->unk38 = size;
-    this->unk28.vx = x;
-    this->unk28.vy = y;
-    this->unk28.vz = z;
-    this->unk3C = mersenneTwisterGenerate(&RANDOM) & 0xFFF;
-    this->unk40 = (s32)mersenneTwisterGenerate(&RANDOM) % 48;
-    this->unk44 = mersenneTwisterGenerate(&RANDOM) % span + span;
-    this->unk48 = color;
-    this->unk4C = 0;
-    this->unk50 = (mersenneTwisterGenerate(&RANDOM) & 0x1F) + 0x10;
+    this->size = size;
+    this->position.vx = x;
+    this->position.vy = y;
+    this->position.vz = z;
+    this->angle = mersenneTwisterGenerate(&RANDOM) & 0xFFF;
+    this->spin = (s32)mersenneTwisterGenerate(&RANDOM) % 48;
+    this->width = mersenneTwisterGenerate(&RANDOM) % span + span;
+    this->color = color;
+    this->age = 0;
+    this->life = (mersenneTwisterGenerate(&RANDOM) & 0x1F) + 0x10;
     return this;
 }
 
-/* The first method of Unk800C3CFC: turns the angle, and deletes the entity once it has lived longer than 0x50. */
-void func_800C3E64(Unk800C3CFC *this) {
-    this->unk3C += this->unk40;
-    if (++this->unk4C > this->unk50) {
+/* The flare's tick: turns it by its spin, and deletes it once it has lived longer than its life. */
+void Flare_tick(Flare *this) {
+    this->angle += this->spin;
+    if (++this->age > this->life) {
         entityDelete(&this->entity);
     }
 }
 
-INCLUDE_ASM("game/nonmatchings/game_0g", func_800C3ED0);
+INCLUDE_ASM("game/nonmatchings/game_0g", Flare_draw);
 
 INCLUDE_RODATA("game/nonmatchings/game_0g", CUTIN_CLUT_RECTS);
 INCLUDE_RODATA("game/nonmatchings/game_0g", CUTIN_IMAGE_RECTS);
@@ -774,15 +777,15 @@ extern EntityVtable TRANSFORM_FLASH_VTABLE;
 /* each character's other form (its evolution, or the form it evolved from), by CHARACTER_* */
 extern s32 CHARA_OTHER_FORM[];
 
-/* Sets *target to the height of fighter's other form, or to *ownHeight when func_800777BC holds.
+/* Sets *target to the height of fighter's other form, or to *ownHeight when Fighter_isSingleForm holds.
  * The match depends on the store through target: its address is taken before the call and kept in a register. */
 static inline void TransformFlash_setFormHeight(s32 *target, Fighter *fighter, s32 *ownHeight) {
-    *target = func_800777BC(fighter) ? *ownHeight
+    *target = Fighter_isSingleForm(fighter) ? *ownHeight
                                      : FIGHTER_PARAMS[CHARA_OTHER_FORM[Fighter_getCharacter(fighter)]].height;
 }
 
 /* Constructs the flash of owner's evolution at its fighter's position: from the fighter's height to the other
- * form's (unless func_800777BC holds: then the fighter's own), radius 0 out to twice that height, opaque. */
+ * form's (unless Fighter_isSingleForm holds: then the fighter's own), radius 0 out to twice that height, opaque. */
 TransformFlash *TransformFlash_init(TransformFlash *this, BattleSide *owner) {
     Fighter *fighter;
 
@@ -804,7 +807,7 @@ TransformFlash *TransformFlash_init(TransformFlash *this, BattleSide *owner) {
 void TransformFlash_spawnFlare(TransformFlash *this);
 void TransformFlash_spawnBurst(TransformFlash *this, s32 arg1, s32 count);
 
-/* The flash's tick, at its side's fighter. Phase 0, 16 frames: at frame 8 adds the side's func_800C4F74 entity as a
+/* The flash's tick, at its side's fighter. Phase 0, 16 frames: at frame 8 adds the side's TransformSphere as a
  * sibling; the height eases a sixteenth of the frame towards the other form's, a flare is spawned each frame, and
  * the radius swells and shrinks back on a half sine of maxRadius. Phase 1: after 40 frames a burst, and maxRadius
  * doubles. Phase 2: the radius eases an eighth towards maxRadius while alpha falls by 0x18; deleted at 0. The flash
@@ -818,7 +821,7 @@ void TransformFlash_tick(TransformFlash *this) {
         if (this->frame == 8) {
             child = allocEntityMemory(0x4A8);
             if (child != NULL) {
-                func_800C4F74(entityOperatorNewAt(0x4A8, child), this->side);
+                TransformSphere_init(entityOperatorNewAt(0x4A8, child), this->side);
             }
             entityAddSibling(&this->entity, child);
         }
@@ -852,12 +855,12 @@ void TransformFlash_tick(TransformFlash *this) {
     this->position.vy -= this->height;
 }
 
-/* Spawns the entity of func_800C3CFC at the position, as a sibling. */
+/* Spawns the entity of Flare_init at the position, as a sibling. */
 void TransformFlash_spawnFlare(TransformFlash *this) {
     Entity *child = allocEntityMemory(0x54);
 
     if (child != NULL) {
-        func_800C3CFC(entityOperatorNewAt(0x54, child), &this->position, 0x280, 0x403020);
+        Flare_init(entityOperatorNewAt(0x54, child), &this->position, 0x280, 0x403020);
     }
     entityAddSibling(&this->entity, child);
 }
@@ -930,7 +933,7 @@ void TransformFlash_draw(TransformFlash *this, Camera *camera) {
     PRIM_BUFFER_FREE = packet;
 }
 
-extern EntityVtable D_8006D36C;
+extern EntityVtable TRANSFORM_SPHERE_VTABLE;
 
 /* Sets v to (x, y, z). */
 static inline void setSVector(SVECTOR *v, s16 x, s16 y, s16 z) {
@@ -940,12 +943,12 @@ static inline void setSVector(SVECTOR *v, s16 x, s16 y, s16 z) {
 }
 
 /* each character's clut row, added to 0x1F1 */
-extern s8 D_8006D728[];
+extern s8 TRANSFORM_SPHERE_CLUT_ROWS[];
 
 /* Constructs the sphere of owner's evolution around its fighter: 16 rings of 6 vertices from pole to pole (every
  * other ring turned half a step), joined by 84 four-cornered faces, each from a ring's vertex to the next but one
  * ring's; heights as TransformFlash_init, radius 1.5 times them, clut row by the character. */
-Unk800C4F74 *func_800C4F74(Unk800C4F74 *this, BattleSide *owner) {
+TransformSphere *TransformSphere_init(TransformSphere *this, BattleSide *owner) {
     Fighter *fighter;
     s32 ring;
     s32 j;
@@ -954,21 +957,21 @@ Unk800C4F74 *func_800C4F74(Unk800C4F74 *this, BattleSide *owner) {
     s32 previous;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_8006D36C;
+    this->entity.vtable = &TRANSFORM_SPHERE_VTABLE;
     fighter = owner->current;
     this->canEvolve = Fighter_canEvolve(fighter);
     this->owner = owner;
     Fighter_getPosition(fighter, &this->position);
     this->height = Fighter_getParams(fighter)->height;
     TransformFlash_setFormHeight(&this->otherHeight, fighter, &this->height);
-    this->unk490 = 0;
-    this->unk494 = 0x80;
-    this->unk498 = 0;
-    this->unk49C = 0;
-    this->unk4A0 = 0;
-    this->unk488 = this->height * 3 >> 1;
-    this->unk48C = this->otherHeight * 3 >> 1;
-    this->clut = getClut(0x200, 0x1F1 + D_8006D728[Fighter_getCharacter(fighter)]);
+    this->cell = 0;
+    this->grey = 0x80;
+    this->phase = 0;
+    this->age = 0;
+    this->faceCount = 0;
+    this->width = this->height * 3 >> 1;
+    this->targetWidth = this->otherHeight * 3 >> 1;
+    this->clut = getClut(0x200, 0x1F1 + TRANSFORM_SPHERE_CLUT_ROWS[Fighter_getCharacter(fighter)]);
     for (ring = 0; ring < 16; ring++) {
         s32 latitude = (ring << 11) / 15;
         s32 sin = COS_SIN_TABLE[latitude & 0xFFF].sin;
@@ -1008,38 +1011,41 @@ Unk800C4F74 *func_800C4F74(Unk800C4F74 *this, BattleSide *owner) {
     return this;
 }
 
-/* Updates the transformed ring effect state (0: grow & rise, 1: ease scale, 2/3: fade out & delete). */
-void func_800C52C4(Unk800C4F74 *this) {
+/* The sphere's tick, at its side's fighter: phase 0 eases the height towards the other form's and widens it by 8 a
+ * frame; phase 1 eases the width a quarter towards targetWidth, then (after 51 frames, when the fighter can evolve)
+ * doubles targetWidth for phase 2, else (after 21) fades in phase 3; phase 2 eases an eighth and fades like phase 3,
+ * the grey falling by 8 a frame until it is deleted at 0. Each frame steps the cell and draws 6 more faces. */
+void TransformSphere_tick(TransformSphere *this) {
     BattleSide *side = this->owner;
     Fighter *fighter = side->current;
 
-    switch (this->unk498) {
+    switch (this->phase) {
     case 0:
-        this->height += ((this->otherHeight - this->height) * this->unk49C) / 16;
-        this->unk488 += 8;
-        if (this->unk49C >= 17) {
-            this->unk498 = 1;
+        this->height += ((this->otherHeight - this->height) * this->age) / 16;
+        this->width += 8;
+        if (this->age >= 17) {
+            this->phase = 1;
         }
         break;
     case 1:
-        this->unk488 += (this->unk48C - this->unk488) >> 2;
+        this->width += (this->targetWidth - this->width) >> 2;
         if (this->canEvolve != 0) {
-            if (this->unk49C >= 51) {
-                this->unk48C <<= 1;
-                this->unk498 = 2;
+            if (this->age >= 51) {
+                this->targetWidth <<= 1;
+                this->phase = 2;
             }
             goto update_pos;
         } else {
-            if (this->unk49C >= 21) {
-                this->unk498 = 3;
+            if (this->age >= 21) {
+                this->phase = 3;
             }
             goto update_pos;
         }
     case 2:
-        this->unk488 += (this->unk48C - this->unk488) >> 3;
+        this->width += (this->targetWidth - this->width) >> 3;
     case 3:
-        this->unk494 -= 8;
-        if (this->unk494 <= 0) {
+        this->grey -= 8;
+        if (this->grey <= 0) {
             entityDelete(&this->entity);
             return;
         }
@@ -1048,15 +1054,15 @@ void func_800C52C4(Unk800C4F74 *this) {
 update_pos:
     Fighter_getPosition(fighter, &this->position);
     this->position.vy -= this->height;
-    this->unk490 = (this->unk490 + 1) & 7;
-    this->unk4A0 += 6;
-    this->unk49C++;
+    this->cell = (this->cell + 1) & 7;
+    this->faceCount += 6;
+    this->age++;
 }
 
-/* Draws the evolution sphere at its position as textured quads: the first unk4A0 faces (all 84 at most), turned
- * by its age, unk488 wide and an eighth more in height, in animation frame unk490 (16 x 16 pictures from
- * (0x80, 0xB0)), grey at unk494 and semi-transparent once that is under 0x80. */
-void func_800C5480(Unk800C4F74 *this, Camera *camera) {
+/* Draws the evolution sphere at its position as textured quads: the first faceCount faces (all 84 at most), turned
+ * by its age, width wide and an eighth more in height, in animation cell `cell` (16 x 16 pictures from
+ * (0x80, 0xB0)), in its grey, semi-transparent once that is under 0x80. */
+void TransformSphere_draw(TransformSphere *this, Camera *camera) {
     MatrixWords m;
     PolyFT4Shape shape;
     MATRIX *mat = &m.m;
@@ -1073,7 +1079,7 @@ void func_800C5480(Unk800C4F74 *this, Camera *camera) {
     u8 u;
     u8 v;
 
-    width = this->unk488;
+    width = this->width;
     setTranslation(m.m.t, &this->position);
     m.words[0] = ONE;
     m.words[1] = 0;
@@ -1083,13 +1089,13 @@ void func_800C5480(Unk800C4F74 *this, Camera *camera) {
     height = width + (width >> 3);
     ot = camera->ot.slots;
     zShift = camera->zShift;
-    matrixRotateY(mat, this->unk49C << 5);
+    matrixRotateY(mat, this->age << 5);
     matrixScale(mat, width, height, width);
     setModelMatrix(mat);
     shape.flags = 0;
-    grey = this->unk494;
+    grey = this->grey;
     shape.tpage = 0x18;
-    frame = this->unk490;
+    frame = this->cell;
     shape.color = grey | (grey << 8) | (grey << 16);
     u = ((frame & 3) << 4) | 0x80;
     v = ((frame & ~3) << 2) + 0xB0;
@@ -1106,7 +1112,7 @@ void func_800C5480(Unk800C4F74 *this, Camera *camera) {
         shape.flags = 8;
     }
     face = this->faces;
-    count = this->unk4A0;
+    count = this->faceCount;
     if (count >= 85) {
         count = 84;
     }
@@ -1468,24 +1474,26 @@ void ParticleSpray_tick(ParticleSpray *this) {
     }
 }
 
-/* Constructs an ParticleEmitter (vtable D_8006D2EC): count particles around pos. */
-ParticleEmitter *func_800C6088(ParticleEmitter *this, s32 arg1, Vec3 *pos, s32 radius, s32 arg4, s32 count, s32 arg6) {
+/* Constructs a particle cloud (vtable PARTICLE_CLOUD_VTABLE): count particles of kind, size and color within spread
+ * of pos. */
+ParticleEmitter *ParticleCloud_init(ParticleEmitter *this, s32 kind, Vec3 *pos, s32 spread, s32 size, s32 count,
+                                    s32 color) {
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_8006D2EC;
-    this->kind = arg1;
-    /* The match depends on reading pos into x, y and z first, and on storing radius before them. */
+    this->entity.vtable = &PARTICLE_CLOUD_VTABLE;
+    this->kind = kind;
+    /* The match depends on reading pos into x, y and z first, and on storing spread before them. */
     x = pos->vx;
     y = pos->vy;
     z = pos->vz;
-    this->spread = radius;
+    this->spread = spread;
     this->position.vx = x;
     this->position.vy = y;
     this->position.vz = z;
-    this->size = arg4;
+    this->size = size;
     this->count = count;
-    this->color = arg6;
+    this->color = color;
     return this;
 }
 
@@ -1500,7 +1508,7 @@ static inline void emitParticle(ParticleEmitter *this, VECTOR *position, VECTOR 
  * kept in one local, on the particle added through emitParticle (&position stays in a saved register), and on the
  * position read into locals before the offset is added to them (sched1 does not sink a register set twice, so the
  * game reads all six words before the sums). */
-void func_800C6134(ParticleEmitter *this) {
+void ParticleCloud_tick(ParticleEmitter *this) {
     MersenneTwister *random = &RANDOM;
     VECTOR position;
     VECTOR offset;
@@ -1650,7 +1658,7 @@ ParticleEmitter *ParticleImplosion_init(ParticleEmitter *this, s32 kind, Vec3 *p
 
 /* Emits the implosion's particles: each at a random offset below spread + 1 turned by random angles about z and y
  * from its position, moving back towards it by 1/16 of that offset; one a frame while count is positive, all at once
- * while it is negative; deletes the emitter at 0. The match depends on the same forms as func_800C6134 (RANDOM's
+ * while it is negative; deletes the emitter at 0. The match depends on the same forms as ParticleCloud_tick (RANDOM's
  * address in a local, emitParticle, the position read into locals before the sums). */
 void ParticleImplosion_tick(ParticleEmitter *this) {
     MersenneTwister *random = &RANDOM;
@@ -1794,7 +1802,7 @@ void HitSpark_destroy(Entity *this, s32 flags) {
 
 /* A copy of the destructor of the entity class of vtable PARTICLE_VTABLE, which Particle_init,
  * Particle_initById and Particle_initStill install: game has 15 identical ones. */
-void func_800C6B1C(Entity *this, s32 flags) {
+void GuardFlash_destroy(Entity *this, s32 flags) {
     this->vtable = &PARTICLE_VTABLE;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
@@ -1802,10 +1810,11 @@ void func_800C6B1C(Entity *this, s32 flags) {
     }
 }
 
-/* Constructs an entity of D_8006D4D4: Particle_initById with frame 8, the velocity ZERO_VECTOR and no flags. */
-Particle *func_800C6B70(Particle *this, VECTOR *pos, s32 size, u32 color) {
+/* Constructs a guard flash at pos with size and color: Particle_initById with frame 8, the velocity ZERO_VECTOR and no
+ * flags (createHitSpark and Fighter_spawnGuardFlash build the same inline). */
+Particle *GuardFlash_init(Particle *this, VECTOR *pos, s32 size, u32 color) {
     Particle_initById(this, 8, pos, &ZERO_VECTOR, size, color, 0);
-    this->entity.vtable = &D_8006D4D4;
+    this->entity.vtable = &GUARD_FLASH_VTABLE;
     return this;
 }
 
@@ -1839,16 +1848,16 @@ void func_800C6C68(Entity *this, s32 flags) {
     }
 }
 
-/* The destructor of the entity class of vtable D_8006D434, which func_800C3960 installs. */
-void func_800C6CBC(Entity *this, s32 flags) {
+/* The destructor of the entity class of vtable DIZZY_RING_VTABLE, which DizzyRing_init installs. */
+void DizzyRing_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* The destructor of the entity class of vtable D_8006D40C, which func_800C3CFC installs. */
-void func_800C6D04(Entity *this, s32 flags) {
+/* The destructor of the entity class of vtable FLARE_VTABLE, which Flare_init installs. */
+void Flare_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1881,8 +1890,8 @@ void TransformFlash_destroy(Entity *this, s32 flags) {
     }
 }
 
-/* The destructor of the entity class of vtable D_8006D36C, which func_800C4F74 installs. */
-void func_800C6E34(Entity *this, s32 flags) {
+/* The destructor of the entity class of vtable TRANSFORM_SPHERE_VTABLE, which TransformSphere_init installs. */
+void TransformSphere_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1913,8 +1922,8 @@ void ParticleSpray_destroy(Entity *this, s32 flags) {
     }
 }
 
-/* The destructor of the entity class of vtable D_8006D2EC, which func_800C6088 installs. */
-void func_800C6F4C(Entity *this, s32 flags) {
+/* The destructor of the entity class of vtable PARTICLE_CLOUD_VTABLE, which ParticleCloud_init installs. */
+void ParticleCloud_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1939,19 +1948,19 @@ void ParticleImplosion_destroy(Entity *this, s32 flags) {
 
 INCLUDE_RODATA("game/nonmatchings/game_0g", PARTICLE_IMPLOSION_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/game_0g", PARTICLE_BURST_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0g", D_8006D2EC);
+INCLUDE_RODATA("game/nonmatchings/game_0g", PARTICLE_CLOUD_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/game_0g", PARTICLE_SPRAY_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/game_0g", TRAIL_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0g", D_8006D36C);
+INCLUDE_RODATA("game/nonmatchings/game_0g", TRANSFORM_SPHERE_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/game_0g", TRANSFORM_FLASH_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/game_0g", SPEED_LINE_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/game_0g", CUTIN_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0g", D_8006D40C);
-INCLUDE_RODATA("game/nonmatchings/game_0g", D_8006D434);
+INCLUDE_RODATA("game/nonmatchings/game_0g", FLARE_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/game_0g", DIZZY_RING_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/game_0g", D_8006D45C);
 INCLUDE_RODATA("game/nonmatchings/game_0g", D_8006D484);
 INCLUDE_RODATA("game/nonmatchings/game_0g", SPARKLE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0g", D_8006D4D4);
+INCLUDE_RODATA("game/nonmatchings/game_0g", GUARD_FLASH_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/game_0g", HIT_SPARK_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/game_0g", D_8006D524);
 INCLUDE_RODATA("game/nonmatchings/game_0g", D_8006D54C);
@@ -1959,4 +1968,4 @@ INCLUDE_RODATA("game/nonmatchings/game_0g", SPIN_PARTICLE_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/game_0g", PARTICLE_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/game_0g", PARTICLE_ANIMS);
 INCLUDE_RODATA("game/nonmatchings/game_0g", CHARA_OTHER_FORM);
-INCLUDE_RODATA("game/nonmatchings/game_0g", D_8006D728);
+INCLUDE_RODATA("game/nonmatchings/game_0g", TRANSFORM_SPHERE_CLUT_ROWS);

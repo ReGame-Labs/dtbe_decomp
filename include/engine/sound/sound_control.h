@@ -88,6 +88,9 @@ typedef struct SoundControl {
 /* the sound effect of the pause */
 #define SOUND_PAUSE 0x14
 
+/* something bursting apart in the battle: the GAME OVER letters into glyph shards (hud.c), st02's boxes */
+#define SOUND_BURST 0x4D
+
 /* the virtual tables of the VAB, the .sep and the base SoundFile */
 extern struct SoundFileVtable VAB_FILE_VTABLE;
 extern struct SoundFileVtable SEP_FILE_VTABLE;

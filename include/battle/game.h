@@ -33,7 +33,8 @@ typedef struct Fight {
     /* 0x034 */ struct Controller *controllers[2]; /* the computer players (slot 0x18), NULL for a pad */
     /* 0x03C */ EntityGroup stageEntities; /* the map nodes' entities */
     /* 0x04C */ EntityGroup entities; /* the fighters, their effects and the battle messages */
-    /* 0x05C */ EntityGroup unk5C; /* while it holds an entity, the fight waits (the evolution scene) */
+    /* 0x05C */ EntityGroup evolutionEntities; /* the evolving fighter (and its cut-in): while it holds one, the
+                                               * fight waits (Fighter_beginEvolutionScene) */
     /* 0x06C */ Group fighterGroup; /* the fighters' models */
     /* 0x0CC */ Group unkCC;
     /* 0x12C */ LookAt lookAt;
@@ -48,9 +49,9 @@ typedef struct Fight {
                                * Fight_createSides gives them back) */
     /* 0x250 */ s32 winsNeeded;
     /* 0x254 */ s32 roundsLeft;
-    /* 0x258 */ s32 unk258; /* Fight_setUpAngle's argument */
-    /* 0x25C */ u8 unk25C[0x2A4 - 0x25C];
-    /* 0x2A4 */ VECTOR unk2A4; /* (0, -0x1000, 0) through setTerrainUp (func_8006F1C4) */
+    /* 0x258 */ s32 mapAngle; /* the map's turn about z (Fight_setMapAngle; st02 turns it, the items read it) */
+    /* 0x25C */ Transform mapTransform; /* the map's parent (meshSceneSetParent), turned by Fight_setMapAngle */
+    /* 0x2A4 */ VECTOR up; /* (0, -0x1000, 0), given to setTerrainUp (Fight_setMapAngle) */
     /* 0x2B4 */ u8 unk2B4[0x2B8 - 0x2B4];
     /* 0x2B8 */ s32 wipe; /* the screen wipe: from 0x20 down to -6 (Fight_wipeIn), from 0 up to 0x26 (Fight_wipeOut) */
 #if VERSION_JP
@@ -82,7 +83,8 @@ typedef struct Fight {
     /* 0x350 */ s32 boundBottom; /* the floor: a fighter more than 0x1000 below it has fallen (Fight_isFallen) */
     /* 0x354 */ s32 boundDepth;
     /* 0x358 */ u8 unk358[0x35C - 0x358];
-    /* 0x35C */ s32 unk35C; /* half the smaller span of the bounds */
+    /* 0x35C */ s32 maxViewHalfWidth; /* half the smaller of the bounds' width and 4/3 of their height: the most
+                                       * Fight_updateCamera frames on either side of the target */
     /* 0x360 */ MersenneTwister random;
     /* 0xD24 */ s32 steps; /* the round's frames, Fight_finishStep counts one per call */
     /* 0xD28 */ s32 timeLeft; /* the round's frames left: 3000 at its start, 1 with no time limit; 1 sends st08's
@@ -96,6 +98,7 @@ typedef struct Fight {
 /* Fight.flags */
 #define FIGHT_FLAG_OVER 0x1         /* Fight_end: the main loop stops */
 #define FIGHT_FLAG_SLOW 0x2         /* slow motion after a knock-out: odd frames are skipped */
+#define FIGHT_FLAG_ROUND_ENDING 0x4 /* Fight_setRoundEnding: from the round's result to the next round's start */
 #define FIGHT_FLAG_STOP_ROUND 0x8   /* Fight_stopRound: the round ends with ROUND_STOPPED */
 #define FIGHT_FLAG_ROUND_OVER 0x10  /* set after the round's messages */
 #define FIGHT_FLAG_FREEZE 0x20      /* the sides are not updated */
@@ -160,7 +163,8 @@ typedef struct BonusFight {
     /* 0xD38 */ s32 nodes[8]; /* mesh scene nodes the stage's constructor picks (BonusFight_startRound's effects) */
     /* 0xD58 */ VECTOR startPos[2]; /* by side: where the round starts */
     /* 0xD78 */ VECTOR holdPos[2];  /* by side: where BonusFight_holdFighter keeps the fighter */
-    /* 0xD98 */ s16 holding[2]; /* by side: held until its clip ends (BonusFight_tick); stops st09's BonusThrower_throw */
+    /* 0xD98 */ s16 holding[2]; /* by side: held until its clip ends (BonusFight_tick); stops st09's
+                                 * BonusThrower_throw */
     /* 0xD9C */ u16 result;        /* BONUS_RESULT_* */
     /* 0xD9E */ u16 resultFrames;  /* counted up to resultDelay before the result runs */
     /* 0xDA0 */ u32 messageHandle; /* the handle of the result's battle message */
@@ -201,11 +205,11 @@ void Fight_addStageShape(Fight *fight, ListNode *node);
 Entity *Fight_addStageEntity(Fight *fight, Entity *entity);
 Entity *Fight_addEntity(Fight *fight, Entity *entity);
 
-EntityGroup *func_8006F0E4(Fight *fight, Entity *entity);
-s32 func_8006F104(Fight *fight);
-s32 func_8006F144(Fight *fight);
+EntityGroup *Fight_addEvolutionEntity(Fight *fight, Entity *entity);
+s32 Fight_isEvolutionPlaying(Fight *fight);
+s32 Fight_isPlayHeld(Fight *fight);
 s32 Fight_isRoundOver(Fight *fight);
-void func_8006F1C4(Fight *fight, s32 angle);
+void Fight_setMapAngle(Fight *fight, s32 angle);
 void Fight_respawnFighter(Fight *fight, s32 side);
 s32 Fight_getScore(Fight *fight, s32 side);
 s32 Fight_getBonus(Fight *fight, s32 side, s32 kind);
@@ -232,10 +236,10 @@ void Fight_drawWorld(void *object);
 
 /* whether the segment from from to to hits the map, moving to to the hit */
 s32 castMapRay(Vec3 *to, Vec3 *from);
-s32 func_80072FE0(Vec3 *start, Vec3 *end);
+s32 testMapRay(Vec3 *start, Vec3 *end);
 
 /* integrates velocity by force over mass (divide16), setting move to the mean of the old and new velocity */
-void func_80079C1C(Vec3 *move, Vec3 *velocity, Vec3 *force, s32 mass);
+void integrateForce(Vec3 *move, Vec3 *velocity, Vec3 *force, s32 mass);
 
 BonusFight *BonusFight_init(BonusFight *fight);
 void BonusFight_destroy(BonusFight *fight, s32 flags);

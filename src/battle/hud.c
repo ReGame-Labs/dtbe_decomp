@@ -164,10 +164,10 @@ void BattleMessage_drawTyped(BattleMessage *this, u_long *ot);
 void drawShadeBands(u_long *ot, s32 brightness);
 
 void drawGlyphAtCursor(u_long *ot, RECT *cursor, RECT *metrics, u8 c, s32 palette);
-void func_800D008C(u_long *ot);
+void addFontTpage(u_long *ot);
 
 /* A draw of BATTLE_MESSAGE_DRAWS: draws the first shownChars characters of the text (drawGlyphAtCursor) from the
- * cursor, then the font's tpage (func_800D008C). */
+ * cursor, then the font's tpage (addFontTpage). */
 void BattleMessage_drawTyped(BattleMessage *this, u_long *ot) {
     s32 count = this->shownChars;
     u8 *c = this->layout.text;
@@ -178,7 +178,7 @@ void BattleMessage_drawTyped(BattleMessage *this, u_long *ot) {
         c++;
         count--;
     }
-    func_800D008C(ot);
+    addFontTpage(ot);
 }
 
 void hudTextDraw(HudText *this, u_long *ot, s32 x, s32 y);
@@ -401,7 +401,7 @@ void BattleMessage_tickKo(BattleMessage *arg) {
 
 /* Not matched yet. Draws the KO message's two letters as slanted POLY_FT4s (the top 8 to the right and the bottom 8
  * to the left of the box), each at its HudText character's offset around (0x7C + 0x48 * i, 0x50), in the
- * character's color and its glyph (getFontGlyphUv) 0x20 square, clut 0x7ABB, tpage 0x3E, then func_800D008C. A draft
+ * character's color and its glyph (getFontGlyphUv) 0x20 square, clut 0x7ABB, tpage 0x3E, then addFontTpage. A draft
  * is 42 differences off (one instruction too few): the game keeps the glyph word in the register of u and takes v
  * from it first, which no order of the u and v locals (s32 or u8) gives, and decomp-permuter got to 970 from 1320. */
 INCLUDE_ASM("game/nonmatchings/hud", BattleMessage_drawKo);
@@ -647,7 +647,8 @@ void BattleMessage_tickDrawGame(BattleMessage *arg) {
         this->state++;
         break;
     case 1:
-        /* The match depends on the character pointer taken from the index in the loop, and on state 2 having its own. */
+        /* The match depends on the character pointer taken from the index in the loop, and on state 2 having its
+         * own. */
         for (i = 0; i < *length; i++) {
             c = &text->chars[i];
             c->dy += c->unk10;
@@ -691,8 +692,8 @@ s32 spawnGlyphShards(EntityGroup *group, s32 x, s32 y, u8 c);
 
 /* The GAME OVER tick (BATTLE_MESSAGE_TICKS): copies the text into the hud text at a scale of 0x8200, brings the
  * scale down to 0x200 and back to 0x1000 along a cosine over 96 frames, waits 61 frames, breaks the 9 characters
- * into glyph shards in the message's group (spawnGlyphShards, 16 or 32 apart from x 0x18, at y 0x40) with sound
- * 0x4D, and deletes the message 61 frames later. */
+ * into glyph shards in the message's group (spawnGlyphShards, 16 or 32 apart from x 0x18, at y 0x40) with
+ * SOUND_BURST, and deletes the message 61 frames later. */
 void BattleMessage_tickGameOver(BattleMessage *this) {
     HudText *text = &this->hudText;
     s32 angle;
@@ -744,7 +745,7 @@ void BattleMessage_tickGameOver(BattleMessage *this) {
             }
             c++;
         } while (c != end);
-        soundControlPlaySound(&SOUND_CONTROL, 0x4D, 0);
+        soundControlPlaySound(&SOUND_CONTROL, SOUND_BURST, 0);
         this->frame = 0;
         this->state++;
         break;
@@ -970,7 +971,7 @@ void func_800CD534(HudText *this, s32 unk10, s32 step) {
 void drawGlyph(u_long *ot, RECT *rect, s32 palette, CVECTOR *color, u8 c);
 
 /* Draws the text from (x, y): every character's glyph (drawGlyph) at its place plus its offset, with its size,
- * offset and step scaled by the scale, then the font's tpage (func_800D008C). The step goes through
+ * offset and step scaled by the scale, then the font's tpage (addFontTpage). The step goes through
  * step * length * scale / length. The match depends on place set before step. */
 void hudTextDraw(HudText *this, u_long *ot, s32 x, s32 y) {
     s32 place = x << 12;
@@ -988,7 +989,7 @@ void hudTextDraw(HudText *this, u_long *ot, s32 x, s32 y) {
         drawGlyph(ot, &rect, c->palette, &c->color, this->text[i]);
         place += step;
     }
-    func_800D008C(ot);
+    addFontTpage(ot);
 }
 
 extern EntityVtable CONTINUE_PROMPT_VTABLE;
@@ -1068,7 +1069,7 @@ void ContinuePrompt_draw(ContinuePrompt *this, Camera *camera) {
         cursor.x = 0xA0;
         cursor.y = 0xC0;
         drawGlyphAtCursor(ot, &cursor, &cursor, this->framesLeft / 30 + '0', 0);
-        func_800D008C(ot);
+        addFontTpage(ot);
     }
 }
 
@@ -1082,7 +1083,7 @@ typedef struct ScoreTally {
     /* 0x24 */ s32 bonusIndex; /* the bonus being counted */
     /* 0x28 */ s32 bonuses[3]; /* Fight_getBonus with 0 to 2 (or 3, 4) */
     /* 0x34 */ s32 score;      /* Fight_getScore */
-    /* 0x38 */ s32 unk38;
+    /* 0x38 */ s32 barLength; /* ScoreTally_drawBars' length, eased to 0xF2 */
     /* 0x3C */ s32 unk3C;
     /* 0x40 */ s32 unk40;
     /* 0x44 */ s32 unk44;
@@ -1115,9 +1116,9 @@ void ScoreTally_destroy(Entity *this, s32 flags) {
 
 void ScoreTally_skipOnPress(ScoreTally *this);
 
-/* Runs the score tally: fades in while the fields from 0x38 ease to their final values, opens the panel (when unk20)
- * and shrinks it into place, then takes up to 100 a frame from each bonus into the score, and fades out and
- * deletes the tally. Waits `wait` frames between states, and in states 1 to 6 the player can skip
+/* Runs the score tally: fades in while barLength and the fields after it ease to their final values, opens the
+ * panel (when unk20) and shrinks it into place, then takes up to 100 a frame from each bonus into the score, and
+ * fades out and deletes the tally. Waits `wait` frames between states, and in states 1 to 6 the player can skip
  * (ScoreTally_skipOnPress) unless unk1C. */
 void ScoreTally_tick(ScoreTally *this) {
     s32 step;
@@ -1133,16 +1134,16 @@ void ScoreTally_tick(ScoreTally *this) {
         if (this->brightness > 0x80) {
             this->brightness = 0x80;
         }
-        step = (0xEA - this->unk38) >> 1;
+        step = (0xEA - this->barLength) >> 1;
         if (step <= 0) {
             step = 1;
         }
-        this->unk38 += step;
+        this->barLength += step;
         this->unk3C -= this->unk3C >> 1;
         this->unk40 -= this->unk40 >> 1;
         this->unk44 += (0xE8 - this->unk44) >> 1;
         this->unk48 += (0xC5 - this->unk48) >> 1;
-        if (this->unk38 >= 0xF2) {
+        if (this->barLength >= 0xF2) {
             if (this->unk20) {
                 this->panel.x = 0xA0;
                 this->panel.y = 0x60;
@@ -1225,7 +1226,7 @@ void ScoreTally_tick(ScoreTally *this) {
 void ScoreTally_skipOnPress(ScoreTally *this) {
     if (padManagerGetPressed(PAD_MANAGER_INSTANCE, this->player) & SCORE_TALLY_SKIP_BUTTONS) {
         ScoreTally_addAll(this);
-        this->unk38 = 0xF2;
+        this->barLength = 0xF2;
         this->unk3C = 0;
         this->unk40 = 0;
         this->unk44 = 0xE8;
@@ -1256,24 +1257,24 @@ void ScoreTally_addAll(ScoreTally *this) {
  * instructions off: its frame is 0x70 bytes against the game's 0x68, one saved register too many. */
 INCLUDE_ASM("game/nonmatchings/hud", ScoreTally_draw);
 
-void func_800CED10(u_long *ot, RECT *rect);
+void drawSemiTransRect(u_long *ot, RECT *rect);
 void func_800CEEDC(u_long *ot, s32 arg);
 
-/* Draws the tally's frame from unk38 (which eases to 0xF2): two bars of up to 0xEA by 8 sliding in from the right
+/* Draws the tally's bars from barLength (which eases to 0xF2): two bars of up to 0xEA by 8 sliding in from the right
  * at y 16 and from the left at y 40; past 0xEA, func_800CEEDC with 16 times the excess and two 0xAC-wide bands
  * growing from the bars towards each other. One draw mode (tpage 30) goes in last, so it applies first.
  * The match depends on the first excess left as an expression (a local keeps it in a saved register). */
-void func_800CE240(ScoreTally *this, u_long *ot) {
+void ScoreTally_drawBars(ScoreTally *this, u_long *ot) {
     RECT rect;
     DR_TPAGE *mode;
     s32 length;
     s32 extra;
 
-    if (this->unk38 - 0xEA > 0) {
-        func_800CEEDC(ot, (this->unk38 - 0xEA) << 4);
+    if (this->barLength - 0xEA > 0) {
+        func_800CEEDC(ot, (this->barLength - 0xEA) << 4);
     }
     mode = allocDrTpageMode(0, 0, 30);
-    length = this->unk38;
+    length = this->barLength;
     if (length > 0xEA) {
         length = 0xEA;
     }
@@ -1282,20 +1283,20 @@ void func_800CE240(ScoreTally *this, u_long *ot) {
     rect.y = 16;
     rect.w = length;
     rect.h = 8;
-    func_800CED10(ot, &rect);
+    drawSemiTransRect(ot, &rect);
     rect.x = 0;
     rect.y += 24;
-    func_800CED10(ot, &rect);
-    extra = this->unk38 - 0xEA;
+    drawSemiTransRect(ot, &rect);
+    extra = this->barLength - 0xEA;
     if (extra > 0) {
         rect.x = 0x4E;
         rect.y = 24;
         rect.w = 0xAC;
         rect.h = extra;
-        func_800CED10(ot, &rect);
+        drawSemiTransRect(ot, &rect);
         rect.y = 40 - extra;
         rect.x -= 8;
-        func_800CED10(ot, &rect);
+        drawSemiTransRect(ot, &rect);
     }
     AddPrim(ot, mode);
 }
@@ -1334,14 +1335,14 @@ void ScoreTally_drawPanel(ScoreTally *this, u_long *ot) {
 
 INCLUDE_RODATA("game/nonmatchings/hud", SCORE_TALLY_DECIMAL_PLACES);
 
-/* 100000 down to 1, then 0: the decimal places of the tally's numbers (func_800CEB0C). */
+/* 100000 down to 1, then 0: the decimal places of the tally's numbers (ScoreTally_drawNumber). */
 extern s32 SCORE_TALLY_DECIMAL_PLACES[];
 
-/* Draws value (at most 999999) from rect's x and y, a digit after the other and rect->w further right each: one
- * POLY_FT4 per digit of the HUD texture, leading zeros skipped. Digits are 8 x 10 at v 0x6B for a rect narrower than
- * 9, else 12 x 16 at v 0x58. The match depends on the (s16) cast of the right edge, on the clamp starting from
- * 999999, and on the color stored as one word. */
-void func_800CEB0C(ScoreTally *this, u_long *ot, RECT *rect, s32 value) {
+/* Draws a number of the tally, value (at most 999999), from rect's x and y, a digit after the other and rect->w
+ * further right each: one POLY_FT4 per digit of the HUD texture, leading zeros skipped. Digits are 8 x 10 at v 0x6B
+ * for a rect narrower than 9, else 12 x 16 at v 0x58. The match depends on the (s16) cast of the right edge, on the
+ * clamp starting from 999999, and on the color stored as one word. */
+void ScoreTally_drawNumber(ScoreTally *this, u_long *ot, RECT *rect, s32 value) {
     s32 clamp = 999999;
     s32 number;
     s32 started;
@@ -1409,7 +1410,8 @@ void func_800CEB0C(ScoreTally *this, u_long *ot, RECT *rect, s32 value) {
 
 INCLUDE_RODATA("game/nonmatchings/hud", D_8006DCDC);
 
-INCLUDE_ASM("game/nonmatchings/hud", func_800CED10);
+/* Draws rect as a semi-transparent flat quad (POLY_F4) of D_8006DCDC's color, red (0xF0, 0, 0x28). */
+INCLUDE_ASM("game/nonmatchings/hud", drawSemiTransRect);
 
 INCLUDE_RODATA("game/nonmatchings/hud", D_8006DCE0);
 INCLUDE_RODATA("game/nonmatchings/hud", D_8006DCE4);
@@ -1757,7 +1759,7 @@ void GlyphShard_destroy(Entity *this, s32 flags) {
 }
 
 /* Adds the font's DR_TPAGE (tpage 30) to the ordering table slot, after its glyphs. */
-void func_800D008C(u_long *ot) {
+void addFontTpage(u_long *ot) {
     AddPrim(ot, allocDrTpageMode(0, 0, 30));
 }
 

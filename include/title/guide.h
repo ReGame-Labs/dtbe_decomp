@@ -25,7 +25,7 @@ public:
     /* 0x038 */ u32 sound; /* a sound's handle (stopSound) */
     /* 0x03C */ Camera camera;
     /* 0x078 */ MatrixWords view; /* GuideLogoTask_tick looks at the guide through it */
-    /* 0x098 */ VECTOR unk98;
+    /* 0x098 */ VECTOR unk98; /* (0xC00, 0xC00, 0xC00) from GuideLogoTask_createModel; nothing reads it */
     /* 0x0A8 */ MersenneTwister random;
     /* 0xA6C */ u16 frame; /* counted every tick: the strips and the page mark follow it */
     /* 0xA6E */ s16 leaving; /* -1 once the guide fades out to leave */

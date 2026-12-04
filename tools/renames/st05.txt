@@ -62,3 +62,46 @@ D_800D3CA4 ST05_ITEM_SPAWN_POINTS
 # r21 agent B: the grid of func_800D53E4 (its draw func_800D5690)
 D_800D3AC4 ST05_GRID_CLUT_RECT
 D_800D3ACC ST05_GRID_CLUT_RAMP
+
+# r2: the burn's damage (st05_burnFighter's BattleSide_takeDamage), the camera shake by riseBoost while it erupts,
+# the backdrop's draw and its swaying sprites (StageVolcano_tickScenery)
+func_800D4768 st05_getBurnDamage
+func_800D4A74 st05_shakeCamera
+func_800D4B10 st05_swaySprites
+func_800D4D3C st05_drawBackdrop
+St05OffsetSpriteB St05SwayingSprite
+# r2: StageVolcano_init's data: the arena's collision lines and the backdrop's pictures and places
+D_800D3824 ST05_TERRAIN_LINE_ENDS
+D_800D6C24 ST05_TERRAIN_LINES
+D_800D3834 ST05_BACKDROP_CLUT_RECTS
+D_800D3844 ST05_BACKDROP_IMAGE_RECTS
+D_800D3854 ST05_BACKDROP_SPRITE_RECTS
+D_800D38A4 ST05_BACKDROP_SPRITE_OFFSETS
+D_800D38F4 ST05_SWAYING_SPRITE_RECTS
+D_800D3924 ST05_SWAYING_SPRITE_HOMES
+D_800D3954 ST05_SWAYING_SPRITE_SWAYS
+D_800D39B4 ST05_ERUPTION_POINTS
+# St05Lava: the waving 14x10 grid at y 0xC0 under the arena (st05_burnFighter burns below 0x80), its CLUT cycling a
+# red-to-yellow ramp, with the looped sound 0x66
+Unk800D53E4 St05Lava
+D_800D3BE4 ST05_LAVA_VTABLE
+func_800D53E4 St05Lava_init
+func_800D5518 St05Lava_tick
+func_800D5690 St05Lava_draw
+func_800D54B8 St05Lava_destroy
+ST05_GRID_CLUT_RECT ST05_LAVA_CLUT_RECT
+ST05_GRID_CLUT_RAMP ST05_LAVA_CLUT_RAMP
+# St05EruptionHit: the two hits StageVolcano_tickScenery makes at ST05_ERUPTION_POINTS during an eruption (sound 0x69);
+# its tick throws St05Debris, St05Fade and St05Shard
+Unk800D5D54 St05EruptionHit
+D_800D3B94 ST05_ERUPTION_HIT_VTABLE
+func_800D5D54 St05EruptionHit_init
+func_800D5E3C St05EruptionHit_tick
+func_800D6AC4 St05EruptionHit_destroy
+# St05Debris: a sprite of two kinds thrown by St05EruptionHit_tick, falling (gravity 2) and spinning by its x speed
+Unk800D6740 St05Debris
+D_800D3B1C ST05_DEBRIS_VTABLE
+func_800D6740 St05Debris_init
+func_800D6814 St05Debris_tick
+func_800D68A4 St05Debris_draw
+func_800D6BDC St05Debris_destroy

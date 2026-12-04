@@ -57,7 +57,7 @@ typedef struct TitleChara {
     /* 0x26 */ s16 nextAction; /* TITLE_CHARA_*: the action TitleChara_setAction asks for */
     /* 0x28 */ s16 action;     /* the action playing (TitleChara_getAction) */
     /* 0x2A */ u8 unk2A[0x2C - 0x2A];
-    /* 0x2C */ s32 unk2C;
+    /* 0x2C */ s32 unk2C; /* cleared by TitleChara_init; no C reads it */
     /* 0x30 */ u16 eyes;       /* the eye picture (TITLE_CHARA_EYES) */
     /* 0x32 */ u16 blinkState; /* 0 while blinking, 1 while waiting for the next blink */
     /* 0x34 */ u16 blinkWait;  /* frames until the next blink, random */
@@ -218,8 +218,12 @@ typedef struct TickTaskVtable {
 } TickTaskVtable;
 
 typedef struct TickTask {
-    /* 0x00 */ ListNode link;
-    /* 0x08 */ u8 unk8[0x1C - 0x8];
+    /* 0x00 */ ListNode link; /* Task's fields (engine/task/task.h), with this virtual table type */
+    /* 0x08 */ char *name;
+    /* 0x0C */ u32 handle;
+    /* 0x10 */ s32 priority;
+    /* 0x14 */ struct Scheduler *scheduler;
+    /* 0x18 */ s32 killed;
     /* 0x1C */ TickTaskVtable *vtable;
     /* 0x20 */ s32 updateArg; /* the argument of the last update */
 } TickTask;

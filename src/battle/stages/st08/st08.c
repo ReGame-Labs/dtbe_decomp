@@ -11,9 +11,9 @@
  * once every random period. */
 typedef struct EvolutionController {
     /* 0x00 */ Controller base;
-    /* 0x08 */ s32 unk8;
-    /* 0x0C */ s32 unkC;
-    /* 0x10 */ s32 unk10;
+    /* 0x08 */ s32 periodStarted; /* 0 when a new period is to be drawn; one more once it is */
+    /* 0x0C */ s32 frames;        /* of the period */
+    /* 0x10 */ s32 period;        /* the period's length */
 } EvolutionController;
 
 /* Bonus game 1's stage (StageEvolution_init, virtual table STAGE_EVOLUTION_VTABLE), derived from BonusFight: a
@@ -27,11 +27,11 @@ typedef struct StageEvolution {
     /* 0xFBA */ s16 endFrames; /* the frames since the race ended, from -1 (StageEvolution_tick) */
     /* 0xFBC */ s16 winner; /* the side whose meter reached 0, -1 for none (st08_checkWinner) */
     /* 0xFBE */ s16 evolutions; /* the evolutions st08_checkWinner requested: 180 frames to wait each */
-    /* 0xFC0 */ u8 unkFC0[0xFC8 - 0xFC0];
-    /* 0xFC8 */ u16 pressFrames; /* frames of the current press count, up to 31 (func_800D40DC) */
+    /* 0xFC0 */ s32 nodeAngles[2]; /* by side: the turn of its ST08_TURN_NODES (st08_turnSideNodes) */
+    /* 0xFC8 */ u16 pressFrames; /* frames of the current press count, up to 31 (st08_countPresses) */
     /* 0xFCA */ u16 bestPresses[2]; /* by side: the highest presses of a 31-frame window */
     /* 0xFCE */ u8 unkFCE[0xFD0 - 0xFCE];
-    /* 0xFD0 */ u32 sounds[2]; /* by side: the sound func_800D40DC plays while holding the fighter */
+    /* 0xFD0 */ u32 sounds[2]; /* by side: the sound st08_countPresses plays while holding the fighter */
     /* 0xFD8 */ MeshScene *meshScene; /* Fight_getMeshScene's, at the round's start */
     /* 0xFDC */ u16 presses[2]; /* by side: button 0x80 presses in the current 31 frames, shown in the gauge */
     /* 0xFE0 */ s16 meters[2]; /* by side: ST08_METER_START at the round's start, copied to BonusFight.counts */
@@ -52,48 +52,48 @@ EvolutionController *EvolutionController_init(EvolutionController *this, BattleS
 EvolutionController *EvolutionController_init(EvolutionController *this, BattleSide *side) {
     Controller_init(&this->base, side);
     this->base.vtable = EVOLUTION_CONTROLLER_VTABLE;
-    this->unk8 = 0;
-    this->unkC = 0;
-    this->unk10 = 0;
+    this->periodStarted = 0;
+    this->frames = 0;
+    this->period = 0;
     return this;
 }
 
-/* EvolutionController's getButtons: returns 0x80 once every unk10 calls (counted at unkC), and draws a new random
+/* EvolutionController's getButtons: returns 0x80 once every period calls (counted in frames), and draws a new random
  * period at the start of each one, from the level's range (1-10, 2-7 or 3-6); returns 0 otherwise.
  * The match depends on the roll taking the random value before its own "%=" (an initializer with the
  * "%" keeps the remainder out of $v0), and on the count read into a local before the increment. */
 s32 EvolutionController_getButtons(EvolutionController *this) {
     s32 count;
 
-    if (this->unk8 == 0) {
+    if (this->periodStarted == 0) {
         switch (GAME_STATE.level) {
         case LEVEL_EASY: {
             s32 roll = mersenneTwisterGenerate(&RANDOM);
 
             roll %= 10;
-            this->unk10 = (roll < 0 ? -roll : roll) + 1;
+            this->period = (roll < 0 ? -roll : roll) + 1;
             break;
         }
         case LEVEL_NORMAL: {
             s32 roll = mersenneTwisterGenerate(&RANDOM);
 
             roll %= 6;
-            this->unk10 = (roll < 0 ? -roll : roll) + 2;
+            this->period = (roll < 0 ? -roll : roll) + 2;
             break;
         }
         case LEVEL_HARD:
-            this->unk10 = (mersenneTwisterGenerate(&RANDOM) & 3) + 3;
+            this->period = (mersenneTwisterGenerate(&RANDOM) & 3) + 3;
             break;
         }
-        this->unkC = 0;
-        this->unk8++;
+        this->frames = 0;
+        this->periodStarted++;
     }
-    count = this->unkC;
-    this->unkC = count + 1;
-    if ((count + 2) % this->unk10 != 0) {
+    count = this->frames;
+    this->frames = count + 1;
+    if ((count + 2) % this->period != 0) {
         return 0;
     }
-    this->unk8 = 0;
+    this->periodStarted = 0;
     return 0x80;
 }
 
@@ -226,15 +226,15 @@ void StageEvolution_tick(StageEvolution *this) {
 /* the stage's own steps */
 void st08_checkWinner(StageEvolution *this);
 void st08_cycleClut(StageEvolution *this);
-void func_800D40DC(StageEvolution *this);
-void func_800D4590(StageEvolution *this);
+void st08_countPresses(StageEvolution *this);
+void st08_turnSideNodes(StageEvolution *this);
 void st08_copyMeters(StageEvolution *this);
 
 /* The stage's override of Fight_tickScenery: BonusFight's, then its own five steps, and counts the frame. */
 void StageEvolution_tickScenery(StageEvolution *this) {
     BonusFight_tickScenery(&this->base);
-    func_800D40DC(this);
-    func_800D4590(this);
+    st08_countPresses(this);
+    st08_turnSideNodes(this);
     st08_cycleClut(this);
     st08_copyMeters(this);
     st08_checkWinner(this);
@@ -322,9 +322,14 @@ void st08_resetCounts(StageEvolution *this) {
     this->base.gaugeMax = ST08_GAUGE_MAX;
 }
 
-INCLUDE_RODATA("st08/nonmatchings/st08", D_800D3844);
+INCLUDE_RODATA("st08/nonmatchings/st08", ST08_SPARK_NODES);
 
-INCLUDE_ASM("st08/nonmatchings/st08", func_800D40DC);
+/* Not matched yet. Unless hudHidden, counts pressFrames and, for each side whose input has button 0x80 pressed, one
+ * more press and one less on its meter (down to 0); unless the side is holding, holds its fighter
+ * (BonusFight_holdFighter), plays sound 1 and 0x70 (kept in sounds) and adds a HitSpark 0x40 above its node
+ * (ST08_SPARK_NODES). Once pressFrames reaches 31, each side's presses go to bestPresses when higher and start
+ * again. */
+INCLUDE_ASM("st08/nonmatchings/st08", st08_countPresses);
 
 INCLUDE_RODATA("st08/nonmatchings/st08", D_800D384C);
 INCLUDE_RODATA("st08/nonmatchings/st08", D_800D3854);
@@ -332,9 +337,11 @@ INCLUDE_RODATA("st08/nonmatchings/st08", D_800D385C);
 
 INCLUDE_ASM("st08/nonmatchings/st08", func_800D4390);
 
-INCLUDE_RODATA("st08/nonmatchings/st08", D_800D3864);
+INCLUDE_RODATA("st08/nonmatchings/st08", ST08_TURN_NODES);
 
-INCLUDE_ASM("st08/nonmatchings/st08", func_800D4590);
+/* Not matched yet. For each side: nodeAngles grows by its presses (32 each) and eases back by a quarter, 0 while the
+ * HUD is hidden; its two ST08_TURN_NODES turn about z by half of it and by all of it, the other way for side 1. */
+INCLUDE_ASM("st08/nonmatchings/st08", st08_turnSideNodes);
 
 /* Sets both sides' meters and BonusFight.countMax to ST08_METER_START (StageEvolution_startRound calls it).
  * The match depends on the sides' value in a local set before the loop (its 120 is loaded first). */

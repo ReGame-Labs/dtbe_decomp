@@ -26,7 +26,7 @@ extern EntityVtable ST07_BOARD_VTABLE;
 extern EntityVtable BONUS_LANDING_MARK_VTABLE;
 extern EntityVtable BONUS_THROWER_VTABLE;
 extern EntityVtable ST07_BALL_VTABLE;
-extern EntityVtable D_800D3914;
+extern EntityVtable ST07_GOAL_MARK_VTABLE;
 
 /* The stage's computer player (StageBallShoot_createController), derived from Controller: it holds the button, or
  * lets it go, for random lengths. */
@@ -53,9 +53,11 @@ typedef struct StageBallShoot {
     /* 0xF82 */ s16 unkF82;
     /* 0xF84 */ u16 holdFrames[2]; /* by side: frames button 0x80 has been held, up to BONUS_CHARGE_FRAMES */
     /* 0xF88 */ u16 heldCharge[2]; /* by side: how long it was held, when let go (st07_updateCharge) */
-    /* 0xF8C */ s16 unkF8C;    /* set to 1 by St07Ball_testGoal */
-    /* 0xF8E */ u8 unkF8E[0xF94 - 0xF8E];
-    /* 0xF94 */ VECTOR goalPoints[3]; /* St07Ball_testGoal tests against [1] */
+    /* 0xF8C */ s16 goalFlash;       /* set to 1 by St07Ball_testGoal: the board's colours cycle (St07Board_draw) */
+    /* 0xF8E */ u16 goalFlashFrames; /* counted up to 16 by st07_moveGoal, which then clears goalFlash */
+    /* 0xF90 */ u8 unkF90[0xF94 - 0xF90];
+    /* 0xF94 */ VECTOR goalPoints[3]; /* the goal's home, its target this frame (St07Ball_testGoal tests against it)
+                                       * and where it is drawn, eased to the target (st07_moveGoal) */
 } StageBallShoot;
 
 extern VtableEntry BALL_SHOOT_CONTROLLER_VTABLE[];
@@ -145,7 +147,7 @@ void st07_createThrowers(Fight *this);
 void st07_createBoard(StageBallShoot *this);
 void st07_checkEnd(StageBallShoot *this);
 void st07_updateCharge(StageBallShoot *this);
-void func_800D4140(StageBallShoot *this);
+void st07_moveGoal(StageBallShoot *this);
 
 /* The stage's override of Fight_startRound: BonusFight's, then its own state and objects; the result waits 90
  * frames. */
@@ -228,7 +230,7 @@ void StageBallShoot_tick(StageBallShoot *this) {
 void StageBallShoot_tickScenery(StageBallShoot *this) {
     BonusFight_tickScenery(&this->base);
     st07_updateCharge(this);
-    func_800D4140(this);
+    st07_moveGoal(this);
     st07_checkEnd(this);
     this->frames++;
 }
@@ -301,7 +303,7 @@ void st07_createThrowers(Fight *this) {
 INCLUDE_ASM("st07/nonmatchings/st07", st07_createBoard);
 
 
-/* Sets a side's gauge: BonusFight's setter, out of line in game.bin as func_800D3284. The match
+/* Sets a side's gauge: BonusFight's setter, out of line in game.bin as BonusFight_setGauge. The match
  * depends on its s16 value parameter: promoted to int, it loads the u16 count with lh before the store. */
 static inline void setGauge(StageBallShoot *this, s32 index, s16 value) {
     this->base.gauges[index] = value;
@@ -330,18 +332,25 @@ void st07_updateCharge(StageBallShoot *this) {
     }
 }
 
-INCLUDE_ASM("st07/nonmatchings/st07", func_800D4140);
+/* Not matched yet. Moves the goal: counts goalFlashFrames while goalFlash is set (clearing it at 16), swings
+ * goalPoints[1] about goalPoints[0] on sines, wider as the two sides' hits add up (under 5, under 11, then more),
+ * eases goalPoints[2] an eighth of the way to it and puts it on mesh node 0's local matrix, and turns node 5 with
+ * the frames. */
+INCLUDE_ASM("st07/nonmatchings/st07", st07_moveGoal);
 
-/* Unk800D449C's states (func_800D45E0). */
+/* The sound of a goal mark reaching the side's hit counter (St07GoalMark_tick). */
+#define ST07_SOUND_MARK 0x6E
+
+/* St07GoalMark's states (St07GoalMark_tick). */
 enum {
     GOAL_MARK_FLYING, /* to the target */
     GOAL_MARK_GROWING, /* at the target, after its mark is added */
     GOAL_MARK_DONE
 };
 
-/* The class func_800D449C constructs (virtual table D_800D3914, 0x58 bytes; st07_spawnGoalEffect makes one at a
- * goal): a sprite that flies on the screen from the goal to the side's hit counter, which then gets a mark. */
-typedef struct Unk800D449C {
+/* A goal mark (St07GoalMark_init, virtual table ST07_GOAL_MARK_VTABLE, 0x58 bytes; st07_spawnGoalMark makes one at
+ * a goal): a sprite that flies on the screen from the goal to the side's hit counter, which then gets a mark. */
+typedef struct St07GoalMark {
     /* 0x00 */ Entity entity;
     /* 0x18 */ StageBallShoot *stage;
     /* 0x1C */ s16 side;
@@ -353,12 +362,12 @@ typedef struct Unk800D449C {
     /* 0x44 */ VECTOR target;   /* in 16ths */
     /* 0x54 */ u16 state;       /* GOAL_MARK_FLYING, _GROWING, then _DONE */
     /* 0x56 */ s16 size;
-} Unk800D449C;
+} St07GoalMark;
 
-/* Unk800D449C's constructor: from a screen point to another (x, y and z of each, in pixels) for a side. */
-Unk800D449C *func_800D449C(Unk800D449C *this, StageBallShoot *stage, SVECTOR *from, SVECTOR *to, s16 side) {
+/* St07GoalMark's constructor: from a screen point to another (x, y and z of each, in pixels) for a side. */
+St07GoalMark *St07GoalMark_init(St07GoalMark *this, StageBallShoot *stage, SVECTOR *from, SVECTOR *to, s16 side) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_800D3914;
+    this->entity.vtable = &ST07_GOAL_MARK_VTABLE;
     this->stage = stage;
     /* The match depends on reading each point's three halves before storing any, each copy in its own block. */
     {
@@ -389,18 +398,18 @@ Unk800D449C *func_800D449C(Unk800D449C *this, StageBallShoot *stage, SVECTOR *fr
     return this;
 }
 
-/* The destructor of the entity class of vtable D_800D3914, which func_800D449C installs. */
-void func_800D458C(Entity *this, s32 flags) {
-    this->vtable = &D_800D3914;
+/* St07GoalMark's destructor. */
+void St07GoalMark_destroy(Entity *this, s32 flags) {
+    this->vtable = &ST07_GOAL_MARK_VTABLE;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* Unk800D449C's tick: flies a sixteenth of the way a frame, growing up to size 8; within 3 pixels of the target
- * it gives its side a mark and grows faster for 10 frames, then plays sound 0x6E and is done. */
-void func_800D45E0(Unk800D449C *this) {
+/* St07GoalMark's tick: flies a sixteenth of the way a frame, growing up to size 8; within 3 pixels of the target
+ * it gives its side a mark and grows faster for 10 frames, then plays ST07_SOUND_MARK and is done. */
+void St07GoalMark_tick(St07GoalMark *this) {
     VECTOR offset;
     s32 x, y;
 
@@ -426,7 +435,7 @@ void func_800D45E0(Unk800D449C *this) {
     case GOAL_MARK_GROWING:
         this->size += this->stateFrames;
         if (++this->stateFrames >= 10) {
-            soundControlPlaySound(&SOUND_CONTROL, 0x6E, 0);
+            soundControlPlaySound(&SOUND_CONTROL, ST07_SOUND_MARK, 0);
             this->state++;
         }
         break;
@@ -436,7 +445,9 @@ void func_800D45E0(Unk800D449C *this) {
     this->frames++;
 }
 
-INCLUDE_ASM("st07/nonmatchings/st07", func_800D4718);
+/* Not matched yet. St07GoalMark's draw: PolyFT4s on the screen of its size, at its position and (by its state) at
+ * its target. */
+INCLUDE_ASM("st07/nonmatchings/st07", St07GoalMark_draw);
 
 /* The ball a BonusThrower throws (St07Ball_init, virtual table ST07_BALL_VTABLE, 0x80 bytes). */
 typedef struct St07Ball {
@@ -447,7 +458,7 @@ typedef struct St07Ball {
     /* 0x20 */ u16 unk20; /* counts the ticks spent above the ground (St07Ball_tick) */
     /* 0x22 */ u8 unk22[0x24 - 0x22];
     /* 0x24 */ SVECTOR corners[4]; /* a 128 by 128 square */
-    /* 0x44 */ Vec3 force;         /* func_80079C1C's force, cleared after each tick */
+    /* 0x44 */ Vec3 force;         /* integrateForce's force, cleared after each tick */
     /* 0x50 */ s32 unk50;
     /* 0x54 */ Vec3 velocity;
     /* 0x60 */ s32 unk60;
@@ -514,9 +525,9 @@ void St07Ball_destroy(Entity *this, s32 flags) {
 }
 
 s32 St07Ball_testGoal(St07Ball *this, s32 arg);
-void st07_spawnGoalEffect(St07Ball *this, s32 side, s32 arg);
+void st07_spawnGoalMark(St07Ball *this, s32 side, s32 arg);
 
-/* St07Ball's tick: falls (0x71C added to the force) and moves by func_80079C1C's step (in 1/256ths); it deletes
+/* St07Ball's tick: falls (0x71C added to the force) and moves by integrateForce's step (in 1/256ths); it deletes
  * itself once St07Ball_testGoal says so, or once it is below the ground (y > 0), leaving a BonusLandingMark at
  * its position in the latter case. */
 void St07Ball_tick(St07Ball *this, s32 arg) {
@@ -525,7 +536,7 @@ void St07Ball_tick(St07Ball *this, s32 arg) {
 
     this->angle += this->spin;
     this->force.vy += 0x71C;
-    func_80079C1C(&move, &this->velocity, &this->force, 0x10000);
+    integrateForce(&move, &this->velocity, &this->force, 0x10000);
     /* The match depends on taking &this->position here, after the step: the game keeps it in a saved register from
      * this point for the constructor, while the updates below still address the fields from this. */
     pos = &this->position;
@@ -564,7 +575,7 @@ enum {
 /* The ball's test against the stage's goal point goalPoints[1]: BALL_GOAL_MISS when the side has 10 hits or
  * more, when the ball goes up (velocity.vy < 0) or when it is 0x80 or more away from the point in x or in y (0x180
  * off in y); otherwise BALL_GOAL_HIT when position.vy is less than the point's + 0x180 (the hits go up,
- * st07_spawnGoalEffect and ST07_SOUND_GOAL), or BALL_GOAL_OUT when it is not, with a BonusLandingMark left at its
+ * st07_spawnGoalMark and ST07_SOUND_GOAL), or BALL_GOAL_OUT when it is not, with a BonusLandingMark left at its
  * position. */
 s32 St07Ball_testGoal(St07Ball *this, s32 arg) {
     s32 y;
@@ -586,8 +597,8 @@ s32 St07Ball_testGoal(St07Ball *this, s32 arg) {
                                                  : this->stage->goalPoints[1].vy - y) < 0x80) {
             if (this->position.vy - (this->stage->goalPoints[1].vy + 0x180) < 0) {
                 this->stage->hits[this->side]++;
-                this->stage->unkF8C = 1;
-                st07_spawnGoalEffect(this, this->side, arg);
+                this->stage->goalFlash = 1;
+                st07_spawnGoalMark(this, this->side, arg);
                 soundControlPlaySound(&SOUND_CONTROL, ST07_SOUND_GOAL, 0);
                 return BALL_GOAL_HIT;
             }
@@ -602,10 +613,10 @@ s32 St07Ball_testGoal(St07Ball *this, s32 arg) {
 /* The goals in a row of a side's hit counter. */
 #define ST07_HITS_PER_ROW 5
 
-/* A goal of side (its hits already counted): the flying mark Unk800D449C from the goal point's projection on the
+/* A goal of side (its hits already counted): the flying mark St07GoalMark from the goal point's projection on the
  * screen to the new hit's place in the side's counter, two rows (y 0xB0, then 0xC2) filled from the left for side 0
  * and from the right for side 1. */
-void st07_spawnGoalEffect(St07Ball *this, s32 side, s32 arg) {
+void st07_spawnGoalMark(St07Ball *this, s32 side, s32 arg) {
     SVECTOR counter;
     SVECTOR screen; /* RotTransPers writes its x and y */
     SVECTOR goal;
@@ -639,7 +650,7 @@ void st07_spawnGoalEffect(St07Ball *this, s32 side, s32 arg) {
         goal.vz = z;
     }
     RotTransPers(&goal, (long *)&screen, &depth, &flag);
-    entityAddSibling(&this->entity, NEW_ENTITY(sizeof(Unk800D449C), func_800D449C, this->stage, &screen, &counter,
+    entityAddSibling(&this->entity, NEW_ENTITY(sizeof(St07GoalMark), St07GoalMark_init, this->stage, &screen, &counter,
                                                side));
 }
 
@@ -914,5 +925,5 @@ INCLUDE_RODATA("st07/nonmatchings/st07", ST07_BOARD_VTABLE);
 INCLUDE_RODATA("st07/nonmatchings/st07", BONUS_LANDING_MARK_VTABLE);
 INCLUDE_RODATA("st07/nonmatchings/st07", BONUS_THROWER_VTABLE);
 INCLUDE_RODATA("st07/nonmatchings/st07", ST07_BALL_VTABLE);
-INCLUDE_RODATA("st07/nonmatchings/st07", D_800D3914);
+INCLUDE_RODATA("st07/nonmatchings/st07", ST07_GOAL_MARK_VTABLE);
 INCLUDE_RODATA("st07/nonmatchings/st07", STAGE_BALL_SHOOT_VTABLE);

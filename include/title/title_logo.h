@@ -37,7 +37,7 @@ public:
     /* 0x0060 */ Sprite *sprites[3];
 #endif
     /* 0x0044 */ s32 startPressed; /* Start was pressed on the title */
-    /* 0x0048 */ s32 unk48;
+    /* 0x0048 */ s32 unk48; /* only cleared, by the constructor */
     /* 0x004C */ s32 stepFrame; /* frames since the step began */
     /* 0x0050 */ s32 spawnRate;      /* added to spawnCounter a frame: 2, up to 8 from the logo's exit */
     /* 0x0054 */ s32 logoBrightness; /* 0x80 up to 0xFF */
@@ -54,7 +54,7 @@ public:
     /* 0x06B6 */ s16 ringCount;  /* the rings TitleLogoTask_drawRingLines draws, plus one: one more each 64 frames */
     /* 0x06B8 */ s32 ringScales[16]; /* each drawn ring's scale, 0x1000 for 1 */
     /* 0x06F8 */ s16 copyrightLevel; /* the copyright's brightness, 80 for full */
-    /* 0x06FA */ s16 unk6FA; /* the US logo's phase (stepShowLogo) */
+    /* 0x06FA */ s16 logoPhase; /* the US logo's entrance (stepShowLogo): 0 grows, 1 shrinks back, 2 shakes */
 #if VERSION_US
     /* 0x06FC */ s16 shakeX; /* the US logo's shake: a damped sine added to its position */
     /* 0x06FE */ s16 shakeY;
@@ -67,7 +67,8 @@ public:
     /* 0x1106 */ u8 unk1106[0x1108 - 0x1106];
     /* 0x1108 */ u32 sound; /* a sound's handle (stopSound) */
 #if VERSION_US
-    /* 0x110C */ s16 unk110C; /* 0x1138 in the US object, which alone has it */
+    /* 0x110C */ s16 makeStreaks; /* 0x1138 in the US object, which alone has it: streaks are made (and drawn)
+                                 * instead of sparkles, from the tunnel's setup until a skip */
 #endif
 
     TitleLogoTask(struct SystemContext *context) __asm__("titleLogoTaskInit");

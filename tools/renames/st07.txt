@@ -56,3 +56,16 @@ func_800D5A08 St07Board_tick
 func_800D5AFC St07Board_draw
 # r14 agent D
 func_800D3D58 st07_checkEnd
+
+# r2: St07GoalMark: the sprite that flies on the screen from the goal to the side's hit counter, which then gets a
+# mark (BonusFight_addMark); its states are the GOAL_MARK_* of the C
+Unk800D449C St07GoalMark
+D_800D3914 ST07_GOAL_MARK_VTABLE
+func_800D449C St07GoalMark_init
+func_800D45E0 St07GoalMark_tick
+func_800D4718 St07GoalMark_draw
+func_800D458C St07GoalMark_destroy
+st07_spawnGoalEffect st07_spawnGoalMark
+# the goal's motion: goalPoints[1] swings about [0] more widely as the hits add up, [2] eases to it and is put on
+# mesh node 0's local matrix; node 5 turns with the frames
+func_800D4140 st07_moveGoal

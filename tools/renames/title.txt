@@ -587,3 +587,28 @@ D_80066660 OPTION_STRIP_WINDOW
 D_80066668 OPTION_HEADER_WINDOW
 func_80069A58 mainMenuDrawRail
 func_8007236C TitleLogoTask_pulseClut
+# the third option row's two pictures (OptionItem's value is SaveData.noTimeLimit)
+D_80066B48 OPTION_TIME_LIMIT_IMAGES
+
+# r2: the title screen's letters (Japan only, which nothing makes): 7 slices of one texture strip, (u, width)
+# 1/40, 44/12, 59/45, 44/12, 106/48, 157/45, 205/40, the second and the fourth one glyph: a 7-letter word
+# whose letters fly from an ellipse to the screen's centre, growing and fading (func_80068E0C sets the vtable)
+D_800645E4 TITLE_LETTER_VTABLE
+D_80064664 TITLE_LETTERS
+func_80068E0C TitleLetter_init
+func_80068F6C TitleLetter_destroy
+func_80068FC0 TitleLetter_tick
+func_80069064 TitleLetter_draw
+Unk800645E4 TitleLetter
+# draws the tunnel's walls (TitleLogoTask_drawPanels) and rings (TitleLogoTask_drawRingLines)
+func_80067CC4 TitleLogoTask_drawTunnel
+# r2: the round-ended dark band behind a side's cell plate (128x24 at y 100 or 16): 16 black semi-transparent
+# quads from the screen's edge to a half circle of radius 12 (half the plate's height) at the plate's end
+func_8006E1A0 drawLeftPlateShade
+func_8006E368 drawRightPlateShade
+# r2: the setters of DigifontCache.charRect (where and how big a character is drawn)
+func_8007AFB0 DigifontCache_setCharPosition
+func_8007AFBC DigifontCache_setCharSize
+func_8007AFE0 DigifontCache_setCharRect
+# the Japanese credits' first picture: it fades in at the top, then scrolls up off the screen from frame 0x5A
+func_80076B0C drawCreditsOpeningPicture

@@ -89,3 +89,35 @@ func_800D8470 St00LandingBurst_init
 func_800D85F4 St00LandingBurst_destroy
 func_800D8648 St00LandingBurst_tick
 func_800D875C St00LandingBurst_draw
+
+# r2: the scenery's frame (StageMachine_tickScenery's only callee: the scroll states, then every animation)
+func_800D4BB0 st00_tickAnimations
+# r2: st01_keepFightersInside's twin: clamps both fighters' positions to the arena's edges by their height
+func_800D4DC4 st00_keepFightersInside
+# r2: the falling objects roll: ST00_ROLL_DIRECTIONS[directionOrder[n]] is each released object's rollDirection
+# (func_800D70E4 moves x by -/+0xA and the roll angle by +/-0x20 with it); func_800D59CC starts the order at a
+# random entry, func_800D5A34 counts the objects released (func_800D5E30 sets releaseState)
+D_800DA214 ST00_ROLL_DIRECTIONS
+func_800D59CC st00_pickDirectionOrder
+func_800D5A34 st00_countReleased
+# r2: St00PulseStrip (its type named in round 1): constructor, vtable words tick / draw / destroy
+D_800D3A14 ST00_PULSE_STRIP_VTABLE
+func_800D7E90 St00PulseStrip_init
+func_800D7F34 St00PulseStrip_destroy
+func_800D7F88 St00PulseStrip_tick
+func_800D7FDC St00PulseStrip_draw
+# r2: the falling objects' hit spheres: StageMachine_startRound makes one per falling object at its position (index
+# 0-3); the tick follows the object while it is released and in the air, and sparks at the fighters it touches
+Unk800D99F0 St00FallingObjectHitbox
+D_800D3A8C ST00_FALLING_OBJECT_HITBOX_VTABLE
+func_800D99F0 St00FallingObjectHitbox_init
+func_800D9B08 St00FallingObjectHitbox_destroy
+func_800D9DBC St00FallingObjectHitbox_tick
+func_800D9B9C St00FallingObjectHitbox_track
+# r2: the hit sphere that follows the stage's mover (the point at 0xEE4 that func_800D5E30 moves by -0x40 a frame,
+# from mesh node 4's place) while it moves, pushing by 0xEF4 * 0x80 in x; sparks at the fighters it touches
+Unk800D9DDC St00MoverHitbox
+D_800D3A64 ST00_MOVER_HITBOX_VTABLE
+func_800D9DDC St00MoverHitbox_init
+func_800D9EDC St00MoverHitbox_destroy
+func_800D9F70 St00MoverHitbox_tick

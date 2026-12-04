@@ -38,7 +38,7 @@ s32 creditsCountLines(const u8 *text);
 void splitLines(u8 **lines, u8 *text);
 void setTimClutsStp(u32 *tims);
 #if VERSION_JP
-void func_80076B0C(u_long *ot, s32 x, s32 y, s32 brightness);
+void drawCreditsOpeningPicture(u_long *ot, s32 x, s32 y, s32 brightness);
 #endif
 void drawCreditsEndPicture(u_long *ot, s32 x, s32 y, s32 brightness);
 void drawCreditsSlide(u_long *ot, s32 x, s32 y, s32 slide, s32 brightness);
@@ -220,7 +220,7 @@ void CreditsTask::tick(s32 arg) {
         }
     }
     if (y > -0x56) {
-        func_80076B0C(ot, 0x100, y, brightness);
+        drawCreditsOpeningPicture(ot, 0x100, y, brightness);
     }
 #endif
     brightness = this->frame - 0x12C0;
@@ -242,9 +242,10 @@ void CreditsTask::tick(s32 arg) {
 }
 
 #if VERSION_JP
-/* Draws a 408 x 88 picture of texture page 0x9A, only in the Japanese release, as two 204 x 88 halves stacked
- * in the texture (v 0 and 88) side by side from x - 204, y, as bright as brightness; nothing at brightness 0. */
-void func_80076B0C(u_long *ot, s32 x, s32 y, s32 brightness) {
+/* Draws the credits' opening picture, only in the Japanese release: 408 x 88 of texture page 0x9A, as two 204 x 88
+ * halves stacked in the texture (v 0 and 88) side by side from x - 204, y, as bright as brightness; nothing at
+ * brightness 0. */
+void drawCreditsOpeningPicture(u_long *ot, s32 x, s32 y, s32 brightness) {
     if (brightness != 0) {
         DR_TPAGE *tpage = allocDrTpage(0x9A);
         SPRT *sprt = allocSprt();

@@ -52,7 +52,7 @@ extern TitleImage OPTION_ROW_IMAGES[9];
 /* the values of the options' menu's first four rows: the level (three), the sound, row 2's and the auto save */
 extern TitleImage *OPTION_LEVEL_IMAGES[3];
 extern TitleImage *OPTION_SOUND_IMAGES[2];
-extern TitleImage *D_80066B48[2];
+extern TitleImage *OPTION_TIME_LIMIT_IMAGES[2];
 extern TitleImage *OPTION_ON_OFF_IMAGES[2];
 /* the background picture */
 extern TIM_IMAGE OPTION_BACKGROUND_TIM;
@@ -138,10 +138,10 @@ void OptionItem::refresh(s32 arg) {
     case OPTION_ROW_SOUND:
         value = GAME_STATE.save.mono;
         return;
-    case 2:
-        value = GAME_STATE.save.unk8;
+    case OPTION_ROW_TIME_LIMIT:
+        value = GAME_STATE.save.noTimeLimit;
         return;
-    case 3:
+    case OPTION_ROW_AUTO_SAVE:
         value = GAME_STATE.save.autoSave == 0;
         return;
     case BUTTON_MENU_ROW_VIBRATION:
@@ -159,10 +159,10 @@ void OptionItem::apply() {
     case OPTION_ROW_SOUND:
         GAME_STATE.save.mono = value == 1;
         break;
-    case 2:
-        GAME_STATE.save.unk8 = value == 1;
+    case OPTION_ROW_TIME_LIMIT:
+        GAME_STATE.save.noTimeLimit = value == 1;
         break;
-    case 3:
+    case OPTION_ROW_AUTO_SAVE:
         GAME_STATE.save.autoSave = value == 0;
         break;
     case BUTTON_MENU_ROW_VIBRATION:
@@ -657,7 +657,7 @@ OptionTask::OptionTask() : Task(0x2000, "Option") {
         new OptionChoiceItem(&OPTION_ROW_IMAGES[0], OPTION_LEVEL_IMAGES, 3));
     ((StepperGroup *)this->menu)->stepperGroupAddChild(
         new OptionChoiceItem(&OPTION_ROW_IMAGES[1], OPTION_SOUND_IMAGES, 2));
-    ((StepperGroup *)this->menu)->stepperGroupAddChild(new OptionChoiceItem(&OPTION_ROW_IMAGES[2], D_80066B48, 2));
+    ((StepperGroup *)this->menu)->stepperGroupAddChild(new OptionChoiceItem(&OPTION_ROW_IMAGES[2], OPTION_TIME_LIMIT_IMAGES, 2));
     ((StepperGroup *)this->menu)->stepperGroupAddChild(
         new OptionChoiceItem(&OPTION_ROW_IMAGES[3], OPTION_ON_OFF_IMAGES, 2));
     ((StepperGroup *)this->menu)->stepperGroupAddChild(
@@ -837,6 +837,6 @@ INCLUDE_RODATA("title/nonmatchings/option", OPTION_BUTTON_MENU_TITLE);
 INCLUDE_RODATA("title/nonmatchings/option", OPTION_BUTTON_MENU_IMAGES);
 INCLUDE_RODATA("title/nonmatchings/option", OPTION_LEVEL_IMAGES);
 INCLUDE_RODATA("title/nonmatchings/option", OPTION_SOUND_IMAGES);
-INCLUDE_RODATA("title/nonmatchings/option", D_80066B48);
+INCLUDE_RODATA("title/nonmatchings/option", OPTION_TIME_LIMIT_IMAGES);
 INCLUDE_RODATA("title/nonmatchings/option", OPTION_ON_OFF_IMAGES);
 INCLUDE_RODATA("title/nonmatchings/option", OPTION_VIBRATION_IMAGES);

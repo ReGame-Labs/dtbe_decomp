@@ -13,7 +13,7 @@ typedef struct ComputerController {
     /* 0x0C */ u8 unkC[0x1C - 0xC];
     /* 0x1C */ Vec3 shapePosition; /* the position of the shape ComputerController_findNearestShape found */
     /* 0x28 */ u8 unk28[0x2C - 0x28];
-    /* 0x2C */ Vec3 unk2C; /* that shape's unk20 */
+    /* 0x2C */ Vec3 shapeKnockback; /* that shape's hitKnockback */
     /* 0x38 */ u8 unk38[0x3C - 0x38];
     /* 0x3C */ s32 shapeRadius; /* that shape's radius, in 1/256ths */
     /* 0x40 */ s32 hasShape; /* whether ComputerController_findNearestShape found one */
@@ -60,14 +60,14 @@ INCLUDE_RODATA("game/nonmatchings/cpu_input", D_80065434);
 
 INCLUDE_ASM("game/nonmatchings/cpu_input", ComputerController_getButtons);
 
-/* Looks for the opponent's collision shape nearest to fighter's func_8007A650 point: keeps its position, its
- * unk20 and its radius (in 1/256ths), and returns whether there was one. */
+/* Looks for the opponent's collision shape nearest to fighter's Fighter_getTopPosition point: keeps its position, its
+ * hitKnockback and its radius (in 1/256ths), and returns whether there was one. */
 s32 ComputerController_findNearestShape(ComputerController *this, Fighter *fighter) {
     Fight *fight = CURRENT_FIGHT;
     Vec3 point;
     CollisionSphere *shape;
 
-    func_8007A650(fighter, &point);
+    Fighter_getTopPosition(fighter, &point);
     this->hasShape = 0;
     /* The match depends on testing == 0: the game puts side 0's list in the branch's delay slot. */
     shape = shapeListFindNearest(Fighter_getSide(fighter) == 0 ? &fight->side1Shapes : &fight->side0Shapes, &point,
@@ -80,9 +80,9 @@ s32 ComputerController_findNearestShape(ComputerController *this, Fighter *fight
         x = shape->hitKnockback.vx;
         y = shape->hitKnockback.vy;
         z = shape->hitKnockback.vz;
-        this->unk2C.vx = x;
-        this->unk2C.vy = y;
-        this->unk2C.vz = z;
+        this->shapeKnockback.vx = x;
+        this->shapeKnockback.vy = y;
+        this->shapeKnockback.vz = z;
         this->shapeRadius = shape->radius << 8;
     }
     return this->hasShape;

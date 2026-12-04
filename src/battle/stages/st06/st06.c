@@ -56,7 +56,7 @@ extern EntityVtable D_800D3A4C;
 /* The entity class func_800D5040 constructs (virtual table D_800D3A74). */
 typedef struct Unk800D5040 {
     /* 0x00 */ Entity entity;
-    /* 0x18 */ s32 unk18;
+    /* 0x18 */ s32 level; /* St06LevelEntity_setLevel's (slot 0x20 of its virtual table) */
     /* 0x1C */ s32 unk1C;
     /* 0x20 */ s32 unk20;
     /* 0x24 */ s32 unk24;
@@ -77,27 +77,31 @@ typedef struct Unk800D557C {
 
 extern EntityVtable D_800D3A24;
 
-/* The entity class of virtual table D_800D3B5C. */
-typedef struct Unk800D58D8 {
+/* The base of the stage's level entities (St06LevelEntity_init, virtual table ST06_LEVEL_ENTITY_VTABLE, an
+ * St06LevelVtable): no tick or draw of its own; St06Rings and the class of D_800D3A74 take its setLevel. No code of
+ * the stage constructs one. */
+typedef struct St06LevelEntity {
     /* 0x00 */ Entity entity;
-    /* 0x18 */ s32 unk18;
-} Unk800D58D8;
+    /* 0x18 */ s32 level;
+} St06LevelEntity;
 
-extern EntityVtable D_800D3B5C;
+extern EntityVtable ST06_LEVEL_ENTITY_VTABLE;
 
-/* The entity class of virtual table D_800D3B2C (func_800D4468 constructs it). */
-typedef struct Unk800D4468 {
+/* The stage's background (St06Background_init, virtual table ST06_BACKGROUND_VTABLE; StageBoss_startRound clears the
+ * Fight's own and keeps this one as levels[0]): drawn into the camera's first-drawn slot, in the first round as the
+ * frozen frame under a subtracted colour, in later rounds as turned quads; the level sets the colour. */
+typedef struct St06Background {
     /* 0x00 */ Entity entity;
-    /* 0x18 */ s32 level; /* 0..0xFF (func_800D4520); drawn while above 0 */
+    /* 0x18 */ s32 level; /* 0..0xFF (St06Background_setLevel); drawn while above 0 */
     /* 0x1C */ s16 hue;
     /* 0x1E */ u8 saturation;
     /* 0x1F */ u8 value;
-    /* 0x20 */ s32 unk20; /* func_800D4468's second argument */
+    /* 0x20 */ s32 round; /* StageBoss's rounds at construction: 0 in the first round */
     /* 0x24 */ s32 frames;
-} Unk800D4468;
+} St06Background;
 
-void func_800D45BC(Unk800D4468 *this, s32 arg);
-void func_800D46C4(Unk800D4468 *this, s32 arg);
+void St06Background_drawFirstRound(St06Background *this, s32 arg);
+void St06Background_drawLaterRound(St06Background *this, s32 arg);
 
 extern VtableEntry STAGE_BOSS_VTABLE[];
 
@@ -148,17 +152,17 @@ void StageBoss_destroy(StageBoss *this, s32 flags) {
 }
 
 /* the spawn points of the stage's item spawner (createItemSpawner), in its .rodata */
-extern u8 ST06_ITEM_SPAWN_POINTS[];
+extern ItemSpawnPoint ST06_ITEM_SPAWN_POINTS[];
 
 /* The stage's sounds when its first round starts. */
 #define ST06_SOUND_START 0x6A
 #define ST06_SOUND_LOOP 0x6B
 
-Unk800D4468 *func_800D4468(Unk800D4468 *this, s32 arg);
+St06Background *St06Background_init(St06Background *this, s32 round);
 Unk800D557C *func_800D557C(Unk800D557C *this);
 Unk800D5040 *func_800D5040(Unk800D5040 *this);
 
-/* The stage's round start: Fight_startRound, the node entities, its bounds and scroll, a func_800D4468 entity kept as
+/* The stage's round start: Fight_startRound, the node entities, its bounds and scroll, an St06Background kept as
  * levels[0], then by round: the first plays ST06_SOUND_START and ST06_SOUND_LOOP (kept in sound) with every level 0;
  * the second gives levels[1] 0xFF; later ones give levels[0] 0x6E and add a func_800D557C sprite. Then it passes every
  * level on and makes the item spawner. */
@@ -173,7 +177,7 @@ void StageBoss_startRound(StageBoss *this) {
     this->scrollX = 0;
     this->frames = 0;
     this->freezeFrame = 1;
-    entity = &func_800D4468(entityOperatorNew(sizeof(Unk800D4468)), this->rounds)->entity;
+    entity = &St06Background_init(entityOperatorNew(sizeof(St06Background)), this->rounds)->entity;
     Fight_addStageEntity(&this->base, entity);
     this->levels[0].handle = entityGetHandle(entity);
     switch (++this->rounds) {
@@ -204,20 +208,21 @@ void StageBoss_startRound(StageBoss *this) {
     createItemSpawner(&this->base, ST06_ITEM_SPAWN_POINTS, 3);
 }
 
-/* The entity class func_800D4958 constructs (virtual table D_800D3AFC): 18 rings of 12 points each, x from -0x2000 by
+/* Rings (St06Rings_init, virtual table ST06_RINGS_VTABLE; StageBoss_createNodeEntity keeps it as levels[2]): 18 rings
+ * of 12 points each, drawn as Gouraud line strips turned about x, x from -0x2000 by
  * 0x3C3, z from -0x5D1 by 0x5D1, whose colors the tick sets from a hue that turns. */
 typedef struct St06RingPoint {
     /* 0x0 */ Vec3 position;
     /* 0xC */ CVECTOR color;
 } St06RingPoint;
 
-typedef struct Unk800D4958 {
+typedef struct St06Rings {
     /* 0x00 */ Entity entity;
-    /* 0x18 */ s32 level; /* func_800D5914 sets it; the tick's value is half of it */
+    /* 0x18 */ s32 level; /* St06LevelEntity_setLevel sets it; the tick's value is half of it */
     /* 0x1C */ HsvColor hsv;
     /* 0x20 */ s32 scrollX; /* the stage's, each tick */
     /* 0x24 */ St06RingPoint points[18][12];
-} Unk800D4958;
+} St06Rings;
 
 /* The four St06Spinners of the meshes of ST06_SPIN_NODES, by handle (St06SpinGroup_init, virtual table
  * ST06_SPIN_GROUP_VTABLE, 0x2C bytes). */
@@ -240,7 +245,7 @@ INCLUDE_ASM("st06/nonmatchings/st06", StageBoss_createNodeEntity);
 void StageBoss_tickScenery(StageBoss *this) {
     Fight_tickScenery(&this->base);
     this->freezeFrame = 1;
-    if (func_8006F104(&this->base)) {
+    if (Fight_isEvolutionPlaying(&this->base)) {
         return;
     }
     switch (this->rounds) {
@@ -367,18 +372,18 @@ void st06_setLevel(StageBoss *this, s32 index, s32 level) {
     st06_applyLevel(entry);
 }
 
-extern EntityVtable D_800D3B2C;
+extern EntityVtable ST06_BACKGROUND_VTABLE;
 
-/* Constructs the entity of virtual table D_800D3B2C with arg at 0x20, the rest cleared. */
-Unk800D4468 *func_800D4468(Unk800D4468 *this, s32 arg) {
+/* Constructs the background for round (StageBoss's rounds so far), the rest cleared. */
+St06Background *St06Background_init(St06Background *this, s32 round) {
     entityInit(&this->entity, 0);
     /* The match depends on clearing 0x18 before installing the virtual table. */
     this->level = 0;
-    this->entity.vtable = &D_800D3B2C;
+    this->entity.vtable = &ST06_BACKGROUND_VTABLE;
     this->hue = 0;
     this->saturation = 0;
     this->value = 0;
-    this->unk20 = arg;
+    this->round = round;
     this->frames = 0;
     return this;
 }
@@ -389,9 +394,9 @@ static inline s16 getCosInline(s32 angle) {
     return COS_SIN_TABLE[angle & 0xFFF].cos;
 }
 
-/* Unk800D4468's tick: the hue climbs by 8 when 0x20 is 0, else follows a cosine of the frame count. */
-void func_800D44C4(Unk800D4468 *this) {
-    if (this->unk20 == 0) {
+/* St06Background's tick: the hue climbs by 8 in the first round, else follows a cosine of the frame count. */
+void St06Background_tick(St06Background *this) {
+    if (this->round == 0) {
         this->hue += 8;
     } else {
         this->hue = -0x1C0 - (getCosInline(this->frames << 3) >> 5);
@@ -399,9 +404,9 @@ void func_800D44C4(Unk800D4468 *this) {
     this->frames++;
 }
 
-/* Unk800D4468's own method (0x20 of its virtual table): clamps the level to 0..0xFF and keeps it; when 0x20 is 0,
+/* St06Background's setLevel (0x20 of its virtual table): clamps the level to 0..0xFF and keeps it; in the first round,
  * the saturation gets half of it and the value the complement of three quarters, else both get it. */
-void func_800D4520(Unk800D4468 *this, s32 level) {
+void St06Background_setLevel(St06Background *this, s32 level) {
     if (level >= 0) {
         if (level >= 0x100) {
             level = 0xFF;
@@ -410,7 +415,7 @@ void func_800D4520(Unk800D4468 *this, s32 level) {
         level = 0;
     }
     this->level = level;
-    if (this->unk20 == 0) {
+    if (this->round == 0) {
         this->saturation = level >> 1;
         this->value = ~((level * 3 << 6) >> 8);
     } else {
@@ -421,21 +426,21 @@ void func_800D4520(Unk800D4468 *this, s32 level) {
 
 INCLUDE_RODATA("st06/nonmatchings/st06", ST06_FROZEN_FRAME_RECT);
 
-/* Unk800D4468's draw: func_800D45BC when 0x20 is 0, func_800D46C4 otherwise. */
-void func_800D457C(Unk800D4468 *this, s32 arg) {
-    if (this->unk20 == 0) {
-        func_800D45BC(this, arg);
+/* St06Background's draw: St06Background_drawFirstRound in the first round, St06Background_drawLaterRound after it. */
+void St06Background_draw(St06Background *this, s32 arg) {
+    if (this->round == 0) {
+        St06Background_drawFirstRound(this, arg);
     } else {
-        func_800D46C4(this, arg);
+        St06Background_drawLaterRound(this, arg);
     }
 }
 
 /* The frozen frame at x 0x200, from its second line (StageBoss_drawWorld copies the shown buffer there). */
 extern const RECT ST06_FROZEN_FRAME_RECT;
 
-/* Unk800D4468's draw when 0x20 is 0: while it has a level, copies the frozen frame one line up into the buffer being
- * drawn, then subtracts its color from the whole screen. */
-void func_800D45BC(Unk800D4468 *this, s32 arg) {
+/* St06Background's draw in the first round: while it has a level, copies the frozen frame one line up into the buffer
+ * being drawn, then subtracts its color from the whole screen. */
+void St06Background_drawFirstRound(St06Background *this, s32 arg) {
     Camera *camera = (Camera *)arg;
     CVECTOR rgb;
     RECT *shown;
@@ -471,12 +476,12 @@ void func_800D45BC(Unk800D4468 *this, s32 arg) {
 INCLUDE_RODATA("st06/nonmatchings/st06", D_800D3848);
 INCLUDE_RODATA("st06/nonmatchings/st06", D_800D385C);
 
-INCLUDE_ASM("st06/nonmatchings/st06", func_800D46C4);
+INCLUDE_ASM("st06/nonmatchings/st06", St06Background_drawLaterRound);
 
-extern EntityVtable D_800D3AFC;
+extern EntityVtable ST06_RINGS_VTABLE;
 
-/* Constructs an Unk800D4958 entity: 18 rings of 12 points each, x from -0x2000 by 0x3C3 and z from -0x5D1 by 0x5D1. */
-Unk800D4958 *func_800D4958(Unk800D4958 *this) {
+/* Constructs an St06Rings entity: 18 rings of 12 points each, x from -0x2000 by 0x3C3 and z from -0x5D1 by 0x5D1. */
+St06Rings *St06Rings_init(St06Rings *this) {
     s32 x;
     s32 i;
     u32 rowBase;
@@ -485,7 +490,7 @@ Unk800D4958 *func_800D4958(Unk800D4958 *this) {
     x = -0x2000;
     i = 0;
     rowBase = (u32)this->points[0];
-    this->entity.vtable = &D_800D3AFC;
+    this->entity.vtable = &ST06_RINGS_VTABLE;
     this->level = 0;
     this->scrollX = 0;
     this->hsv.hue = 0;
@@ -518,13 +523,13 @@ static inline u32 hsvToRgbWord(CVECTOR *rgb, s32 hue, s32 saturation, u8 value) 
 }
 
 /* The color of the ring point at (row, column). */
-static inline CVECTOR *ringPointColor(Unk800D4958 *this, s32 row, s32 column) {
+static inline CVECTOR *ringPointColor(St06Rings *this, s32 row, s32 column) {
     return &this->points[row][column].color;
 }
 
-/* Unk800D4958's tick: follows the stage's scroll, turns the hue by 8 and colors each ring point with the hue at half
+/* St06Rings's tick: follows the stage's scroll, turns the hue by 8 and colors each ring point with the hue at half
  * the level, darker by the row's sine and towards the last column. */
-void func_800D4A00(Unk800D4958 *this, StageBoss *stage) {
+void St06Rings_tick(St06Rings *this, StageBoss *stage) {
     s32 row;
     s32 column;
     s32 brightness;
@@ -549,7 +554,7 @@ void func_800D4A00(Unk800D4958 *this, StageBoss *stage) {
     }
 }
 
-INCLUDE_ASM("st06/nonmatchings/st06", func_800D4B78);
+INCLUDE_ASM("st06/nonmatchings/st06", St06Rings_draw);
 
 /* One mesh of the stage, scaled and spun about a random axis (St06Spinner_init, virtual table ST06_SPINNER_VTABLE,
  * 0x38 bytes). */
@@ -666,7 +671,7 @@ void St06Spinner_tick(St06Spinner *this, StageBoss *stage) {
 Unk800D5040 *func_800D5040(Unk800D5040 *this) {
     entityInit(&this->entity, 0);
     this->entity.vtable = &D_800D3A74;
-    this->unk18 = 0;
+    this->level = 0;
     this->unk1C = 0;
     this->unk20 = 0;
     this->unk24 = 0x100;
@@ -675,7 +680,8 @@ Unk800D5040 *func_800D5040(Unk800D5040 *this) {
 
 Unk800D5164 *func_800D5164(Unk800D5164 *this, s32 arg);
 
-/* Tick of Unk800D5040: spawns alternating Unk800D5164 entities as unk20 reaches 0x800 and deletes itself when unk24 expires. */
+/* Tick of Unk800D5040: spawns alternating Unk800D5164 entities as unk20 reaches 0x800 and deletes itself when unk24
+ * expires. */
 void func_800D508C(Unk800D5040 *this, Fight *stage) {
     this->unk20 += this->unk24;
     if (this->unk20 >= 0x800) {
@@ -742,7 +748,7 @@ Unk800D557C *func_800D557C(Unk800D557C *this) {
     return this;
 }
 
-Unk800C3CFC *func_800D57C4(Unk800C3CFC *this, s32 unk38, s32 color);
+Flare *func_800D57C4(Flare *this, s32 size, s32 color);
 
 /* The sprite's tick: follows the stage's scrollX, comes nearer (z - 3 down to 0x2000), grows (up to 0x480) and
  * turns, and every 16 frames adds a func_800D57C4 effect beside it. */
@@ -801,22 +807,22 @@ void func_800D5690(Unk800D557C *this, Camera *camera) {
 
 extern EntityVtable D_800D39FC;
 
-/* Constructs the entity of virtual table D_800D39FC, derived from func_800C3CFC's at the zero vector, with
- * 0x50 a random 0x60 to 0x7F. */
-Unk800C3CFC *func_800D57C4(Unk800C3CFC *this, s32 unk38, s32 color) {
-    func_800C3CFC(this, (Vec3 *)&ZERO_VECTOR, unk38, color);
+/* Constructs the entity of virtual table D_800D39FC, derived from Flare_init's at the zero vector, with
+ * a life of 0x60 to 0x7F frames at random. */
+Flare *func_800D57C4(Flare *this, s32 size, s32 color) {
+    Flare_init(this, (Vec3 *)&ZERO_VECTOR, size, color);
     this->entity.vtable = &D_800D39FC;
-    this->unk50 = (mersenneTwisterGenerate(&RANDOM) & 0x1F) + 0x60;
+    this->life = (mersenneTwisterGenerate(&RANDOM) & 0x1F) + 0x60;
     return this;
 }
 
-/* The tick of func_800D57C4's entity: func_800C3E64, then puts it at (the stage's scrollX, -0x200,
+/* The tick of func_800D57C4's entity: Flare_tick, then puts it at (the stage's scrollX, -0x200,
  * 0x4000). */
-void func_800D5824(Unk800C3CFC *this, StageBoss *stage) {
-    func_800C3E64(this);
-    this->unk28.vx = stage->scrollX;
-    this->unk28.vy = -0x200;
-    this->unk28.vz = 0x4000;
+void func_800D5824(Flare *this, StageBoss *stage) {
+    Flare_tick(this);
+    this->position.vx = stage->scrollX;
+    this->position.vy = -0x200;
+    this->position.vz = 0x4000;
 }
 
 /* Returns the stage's camera eye. */
@@ -829,8 +835,8 @@ s32 st06_getScrollX(StageBoss *this) {
     return this->scrollX;
 }
 
-/* The destructor of the entity class of vtable D_800D3B5C, which func_800D58D8 installs. */
-void func_800D5880(Entity *this, s32 flags) {
+/* St06LevelEntity's destructor. */
+void St06LevelEntity_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -845,29 +851,30 @@ void St06SpinGroup_tick(void) {
 void St06SpinGroup_draw(void) {
 }
 
-/* Constructs an entity of the class of virtual table D_800D3B5C. */
-Unk800D58D8 *func_800D58D8(Unk800D58D8 *this) {
+/* Constructs an St06LevelEntity, level 0. */
+St06LevelEntity *St06LevelEntity_init(St06LevelEntity *this) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_800D3B5C;
-    this->unk18 = 0;
+    this->entity.vtable = &ST06_LEVEL_ENTITY_VTABLE;
+    this->level = 0;
     return this;
 }
 
-/* The method at 0x20 of the virtual tables D_800D3A74, D_800D3AFC and D_800D3B5C: keeps arg at 0x18. */
-void func_800D5914(Unk800D58D8 *this, s32 arg) {
-    this->unk18 = arg;
+/* St06LevelEntity's setLevel (0x20 of the virtual tables D_800D3A74, ST06_RINGS_VTABLE and ST06_LEVEL_ENTITY_VTABLE):
+ * keeps the level at 0x18. */
+void St06LevelEntity_setLevel(St06LevelEntity *this, s32 level) {
+    this->level = level;
 }
 
-/* The destructor of the entity class of vtable D_800D3B2C, which func_800D4468 installs. */
-void func_800D591C(Entity *this, s32 flags) {
+/* St06Background's destructor. */
+void St06Background_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* The destructor of the entity class of vtable D_800D3AFC, which func_800D4958 installs. */
-void func_800D5964(Entity *this, s32 flags) {
+/* St06Rings's destructor. */
+void St06Rings_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -929,8 +936,8 @@ INCLUDE_RODATA("st06/nonmatchings/st06", D_800D3A4C);
 INCLUDE_RODATA("st06/nonmatchings/st06", D_800D3A74);
 INCLUDE_RODATA("st06/nonmatchings/st06", ST06_SPINNER_VTABLE);
 INCLUDE_RODATA("st06/nonmatchings/st06", ST06_SPIN_GROUP_VTABLE);
-INCLUDE_RODATA("st06/nonmatchings/st06", D_800D3AFC);
-INCLUDE_RODATA("st06/nonmatchings/st06", D_800D3B2C);
-INCLUDE_RODATA("st06/nonmatchings/st06", D_800D3B5C);
+INCLUDE_RODATA("st06/nonmatchings/st06", ST06_RINGS_VTABLE);
+INCLUDE_RODATA("st06/nonmatchings/st06", ST06_BACKGROUND_VTABLE);
+INCLUDE_RODATA("st06/nonmatchings/st06", ST06_LEVEL_ENTITY_VTABLE);
 INCLUDE_RODATA("st06/nonmatchings/st06", STAGE_BOSS_VTABLE);
 INCLUDE_RODATA("st06/nonmatchings/st06", ST06_ITEM_SPAWN_POINTS);

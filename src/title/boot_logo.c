@@ -13,7 +13,8 @@
 #include "title/title_classes.h"
 
 /* A key of the boot logo's fade in: the frames it takes to reach it from the previous key, and the two
- * values it brings the logo to (the first is the brightness drawBootLogo draws with). */
+ * values it brings the logo to. drawBootLogo draws with the first, the brightness; nothing draws the second,
+ * which only the last key raises (to 0x80, as the logo fades to 0). */
 typedef struct BootLogoKey {
     /* 0x0 */ s16 frames;
     /* 0x2 */ u8 level;

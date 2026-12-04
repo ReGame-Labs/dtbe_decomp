@@ -33,8 +33,8 @@ gets its entry. Two splat names may take one NEW when no
 version has both: a function or datum each version has in its own #if
 branch.
 
-A rename whose OLD is gone and whose NEW is there (or the name a later line
-of the lists gives NEW) is already done and changes nothing, so a branch
+A rename whose OLD is gone and whose NEW is there (or any name later lines
+of the lists chain onto NEW) is already done and changes nothing, so a branch
 that still has the old names (or gets new code with them in a rebase) runs
 the lists again to catch up; a splat name left in new code becomes the name
 whose symbol entry has its address. A NEW that is already a name of
@@ -309,12 +309,14 @@ def main():
             hits = []
         m = SPLAT_NAME.match(old)
         address = address_of(old, renames[:i])
-        # a NEW that a later line renames again is there under its last name
+        # a NEW that later lines rename again is there under any name of that chain
+        chain = {new}
         last = new
         for later_old, later_new in renames[i + 1:]:
             if later_old == last:
                 last = later_new
-        there = any(word(name).search(t) for name in {new, last}
+                chain.add(last)
+        there = any(word(name).search(t) for name in chain
                     for p, t in texts.items() if p in scope and p.suffix != ".md")
         # the assembly keeps OLD until make regenerate: once NEW is there, only
         # a twin looks at it again

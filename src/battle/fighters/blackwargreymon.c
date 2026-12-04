@@ -1,29 +1,29 @@
-#include <libgte.h>
-#include "engine/game/game_state.h"
-#include "engine/gfx/camera.h"
-#include "engine/gfx/prim/build_line_g2.h"
-#include "engine/gfx/prim_buffer.h"
-#include "engine/math/matrix.h"
 /* BlackWarGreymon (CHARACTER_BLACKWARGREYMON): the fighter createFighter builds for it, derived from WarGreymon (whose
  * methods it keeps but five), and the entities its own slots spawn: the slot 0x120 effect and the slot 0x128 hitbox. */
 
 #include "common.h"
 #include "battle/game_classes.h"
 #include "engine/sound/sound_control.h"
+#include <libgte.h>
+#include "engine/game/game_state.h"
+#include "engine/gfx/camera.h"
+#include "engine/gfx/prim/build_line_g2.h"
+#include "engine/gfx/prim_buffer.h"
+#include "engine/math/matrix.h"
 
-extern EntityVtable D_8006D01C;
+extern EntityVtable BLACKWARGREYMON_SPECIAL2_EFFECT_VTABLE;
 extern EntityVtable BLACKWARGREYMON_VTABLE;
 
 /* BlackWarGreymon's class (CHARACTER_BLACKWARGREYMON), derived from WarGreymon's. */
 typedef struct BlackWarGreymon {
     /* 0x000 */ WarGreymon base;
-    /* 0x4C4 */ s32 unk4C4;
+    /* 0x4C4 */ s32 throwBounce;
 } BlackWarGreymon;
 
 
-extern s32 D_8006C844[];
+extern s32 WARGREYMON_THROW_HELD_CLIPS[];
 void WarGreymon_holdOpponent(Fighter *this);
-s32 func_800C1DBC(Fighter *this);
+s32 BlackWarGreymon_isOpponentInReach(Fighter *this);
 
 typedef struct {
     s32 words[8];
@@ -41,52 +41,53 @@ static inline void setTranslation(long *t, Vec3 *v) {
     t[2] = z;
 }
 
-typedef struct Unk800BD490 {
+typedef struct WarGreymonSpecial2Effect {
     /* 0x00 */ Entity entity;
     /* 0x18 */ s32 unk18;
-    /* 0x1C */ MATRIX matrix;          /* func_800BD8DC's model matrix */
+    /* 0x1C */ MATRIX matrix;          /* WarGreymonSpecial2Effect_draw's model matrix */
     /* 0x3C */ SVECTOR band[8][2];     /* the band's points, two per step */
     /* 0xBC */ u8 unkBC[0x114 - 0xBC];
     /* 0x114 */ s32 shade;             /* red, and a quarter of it green */
     /* 0x118 */ s32 unk118;
     /* 0x11C */ s32 vramY;             /* the VRAM half of the clut and tpage */
-} Unk800BD490;
+} WarGreymonSpecial2Effect;
 
-Unk800BDA50 *func_800C2264(Unk800BDA50 *this, Fighter *owner, Vec3 *pos, s32 arg3, s32 arg4);
-extern CVECTOR D_8006CFA8;
-extern CVECTOR D_8006CF84; /* the intro hitbox's colour */
-extern VECTOR D_8006CF98;
-void func_800C1CE0(BlackWarGreymon *this);
+WarGreymonSpecial3Hitbox *BlackWarGreymonSpecial3Hitbox_init(WarGreymonSpecial3Hitbox *this, Fighter *owner,
+                                                             Vec3 *velocity, s32 chargeFrames, s32 chargeRadius);
+extern CVECTOR BLACKWARGREYMON_SPECIAL3_EXPLOSION_COLOR;
+extern CVECTOR BLACKWARGREYMON_INTRO_EXPLOSION_COLOR; /* the intro hitbox's colour */
+extern VECTOR BLACKWARGREYMON_THROW_REACH_OFFSET;
+void BlackWarGreymon_bounceThrownOpponent(BlackWarGreymon *this);
 
 /* Builds BlackWarGreymon: a WarGreymon with its own vtable, 0x4C4 0. */
 BlackWarGreymon *BlackWarGreymon_init(BlackWarGreymon *this) {
     WarGreymon_init(&this->base);
     this->base.base.entity.vtable = &BLACKWARGREYMON_VTABLE;
-    this->unk4C4 = 0;
+    this->throwBounce = 0;
     return this;
 }
 
-/* Input: Fighter's (Fighter_handleInput), then this class's own step (func_800C1CE0). */
+/* Input: Fighter's (Fighter_handleInput), then this class's own step (BlackWarGreymon_bounceThrownOpponent). */
 void BlackWarGreymon_handleInput(void *this, void *arg) {
     Fighter_handleInput(this, arg);
-    func_800C1CE0(this);
+    BlackWarGreymon_bounceThrownOpponent(this);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/blackwargreymon", D_8006CF84);
+INCLUDE_RODATA("game/nonmatchings/fighters/blackwargreymon", BLACKWARGREYMON_INTRO_EXPLOSION_COLOR);
 
-/* Intro: at frame 24 the intro's hitbox (func_800BE39C) at the fighter's point (func_8007A650) and sound 0x11C; at
- * frame 80 it faces the opponent's half (right on side 0). */
+/* Intro: at frame 24 the intro's hitbox (WarGreymonSpecial3Explosion_init) at the fighter's top
+ * (Fighter_getTopPosition) and sound 0x11C; at frame 80 it faces the opponent's half (right on side 0). */
 void BlackWarGreymon_intro(BlackWarGreymon *this, s32 frame) {
     if (frame == 24) {
-        CVECTOR color = D_8006CF84;
+        CVECTOR color = BLACKWARGREYMON_INTRO_EXPLOSION_COLOR;
         Vec3 position;
         Entity *child;
 
-        func_8007A650(&this->base.base, &position);
+        Fighter_getTopPosition(&this->base.base, &position);
         child = allocEntityMemory(0xE0);
         if (child != NULL) {
             /* arg1 is the fighter here; the hitbox methods that also spawn one pass their s32 arg */
-            func_800BE39C(entityOperatorNewAt(0xE0, child), (s32)this, &position, 0, 0x300, &color);
+            WarGreymonSpecial3Explosion_init(entityOperatorNewAt(0xE0, child), (s32)this, &position, 0, 0x300, &color);
         }
         Fighter_addEntity(&this->base.base, child);
         Fighter_playSound(&this->base.base, 0x11C);
@@ -100,10 +101,10 @@ void BlackWarGreymon_intro(BlackWarGreymon *this, s32 frame) {
     }
 }
 
-/* Throw: Fighter's (Fighter_throw); frames 0 to 6 accelerates to 0 and copies velocity and force to the opponent;
- * at frame 0 holds the opponent 7 frames; at frame 7 takes a 0-damage hit, holds 35 frames and sets character-dependent
- * clip; at frame 35 sets clip 0xE and adds 0x8E30 to y force; frames 7 to 34 holds opponent with WarGreymon_holdOpponent;
- * at frame 59 stops if out of reach; at frame 60 hits with forward push and sparks. */
+/* Throw: Fighter's (Fighter_throw); frames 0 to 6 accelerates to 0 and copies velocity and force to the opponent; at
+ * frame 0 holds the opponent 7 frames; at frame 7 takes a 0-damage hit, holds 35 frames and sets character-dependent
+ * clip; at frame 35 sets clip 0xE and adds 0x8E30 to y force; frames 7 to 34 holds opponent with
+ * WarGreymon_holdOpponent; at frame 59 stops if out of reach; at frame 60 hits with forward push and sparks. */
 void BlackWarGreymon_throw(BlackWarGreymon *this, s32 frame) {
     Fighter *opponent;
     s32 x, y, z;
@@ -127,14 +128,14 @@ void BlackWarGreymon_throw(BlackWarGreymon *this, s32 frame) {
     }
     switch (frame) {
     case 0:
-        this->unk4C4 = 0;
+        this->throwBounce = 0;
         Fighter_hold(opponent, 7);
         break;
     case 7: {
         s32 clip;
         Fighter_takeHit(opponent, 0x800800, (Vec3 *)&ZERO_VECTOR, 0);
         Fighter_hold(opponent, 35);
-        clip = D_8006C844[Fighter_getCharacter(opponent)];
+        clip = WARGREYMON_THROW_HELD_CLIPS[Fighter_getCharacter(opponent)];
         Fighter_setClip(opponent, clip, 0, 0);
         break;
     }
@@ -156,13 +157,13 @@ void BlackWarGreymon_throw(BlackWarGreymon *this, s32 frame) {
             opponent->force.vy = fy;
             opponent->force.vz = fz;
         }
-        this->unk4C4 = 1;
+        this->throwBounce = 1;
         break;
     }
     case 59:
-        if (!func_800C1DBC(&this->base.base)) {
+        if (!BlackWarGreymon_isOpponentInReach(&this->base.base)) {
             Fighter_stopActionClip(&this->base.base);
-            this->unk4C4 = 0;
+            this->throwBounce = 0;
             return;
         }
         break;
@@ -182,7 +183,7 @@ void BlackWarGreymon_throw(BlackWarGreymon *this, s32 frame) {
         opponent->velocityPad = 0;
         Fighter_takeHit(opponent, 0x408C4000, &push, 0);
         Fighter_spawnHitSpark(&this->base.base, 0x100);
-        this->unk4C4 = 0;
+        this->throwBounce = 0;
         break;
     }
     }
@@ -192,24 +193,24 @@ void BlackWarGreymon_throw(BlackWarGreymon *this, s32 frame) {
     }
 }
 
-/* the velocity func_800C1CE0 throws the opponent with */
-extern VECTOR D_8006CF88;
+/* the velocity BlackWarGreymon_bounceThrownOpponent throws the opponent with */
+extern VECTOR BLACKWARGREYMON_THROW_BOUNCE_VELOCITY;
 
-INCLUDE_RODATA("game/nonmatchings/fighters/blackwargreymon", D_8006CF88);
+INCLUDE_RODATA("game/nonmatchings/fighters/blackwargreymon", BLACKWARGREYMON_THROW_BOUNCE_VELOCITY);
 
 /* This class's own step (BlackWarGreymon_handleInput): when the opponent (Fighter_getOpponent) is over 0x800 above its
  * last position, 0x4C4 goes back to 0; at 1, once the opponent is on the ground, stops its force and velocity, throws
- * it with D_8006CF88 (Fighter_takeHit) and sets 0x4C4 to 2. */
-void func_800C1CE0(BlackWarGreymon *this) {
+ * it with BLACKWARGREYMON_THROW_BOUNCE_VELOCITY (Fighter_takeHit) and sets 0x4C4 to 2. */
+void BlackWarGreymon_bounceThrownOpponent(BlackWarGreymon *this) {
     Fighter *opponent = Fighter_getOpponent(&this->base.base);
     VECTOR velocity;
 
     if ((opponent->position.vy >> 8) - (opponent->lastPosition.vy >> 8) < -0x800) {
-        this->unk4C4 = 0;
+        this->throwBounce = 0;
         return;
     }
-    if (this->unk4C4 == 1 && Fighter_isOnGround(opponent)) {
-        velocity = D_8006CF88;
+    if (this->throwBounce == 1 && Fighter_isOnGround(opponent)) {
+        velocity = BLACKWARGREYMON_THROW_BOUNCE_VELOCITY;
         opponent->force.vx = 0;
         opponent->force.vy = 0;
         opponent->force.vz = 0;
@@ -219,22 +220,23 @@ void func_800C1CE0(BlackWarGreymon *this) {
         opponent->velocity.vz = 0;
         opponent->velocityPad = 0;
         Fighter_takeHit(opponent, 0x408C1000, (Vec3 *)&velocity, 0);
-        this->unk4C4 = 2;
+        this->throwBounce = 2;
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/blackwargreymon", D_8006CF98);
+INCLUDE_RODATA("game/nonmatchings/fighters/blackwargreymon", BLACKWARGREYMON_THROW_REACH_OFFSET);
 
-/* Whether point 10 moved by D_8006CF98 is nearer the opponent's top (func_8007A6CC) than its height plus 512. */
-s32 func_800C1DBC(Fighter *this) {
+/* Whether point 10 moved by BLACKWARGREYMON_THROW_REACH_OFFSET is nearer the opponent's top
+ * (Fighter_getOpponentTopPosition) than its height plus 512. */
+s32 BlackWarGreymon_isOpponentInReach(Fighter *this) {
     s32 reach;
     VECTOR node;
     VECTOR way;
     s32 x, y, z;
 
     reach = Fighter_getParams(Fighter_getOpponent(this))->height + 512;
-    Fighter_getNodePosition(this, &node, 10, &D_8006CF98);
-    func_8007A6CC(this, (Vec3 *)&way);
+    Fighter_getNodePosition(this, &node, 10, &BLACKWARGREYMON_THROW_REACH_OFFSET);
+    Fighter_getOpponentTopPosition(this, (Vec3 *)&way);
     /* The match depends on the vecSubInPlace shape: read way whole, subtract, then store. */
     x = way.vx;
     y = way.vy;
@@ -248,16 +250,16 @@ s32 func_800C1DBC(Fighter *this) {
     return vecGetLength(&way) < reach;
 }
 
-/* Creates an entity of the class of vtable D_8006D01C (0x120 bytes) with g++'s new, and hands it
- * to Fighter_addEntity. Its constructor func_800C27E4 is inlined. */
-void func_800C1E64(Fighter *this) {
+/* Creates the special move 2's effect (0x120 bytes) with g++'s new, and hands it
+ * to Fighter_addEntity. Its constructor BlackWarGreymonSpecial2Effect_init is inlined. */
+void BlackWarGreymon_spawnSpecial2Effect(Fighter *this) {
     Entity *child = allocEntityMemory(0x120);
 
     if (child != NULL) {
         Entity *e = entityOperatorNewAt(0x120, child);
 
-        func_800BD490(e, this);
-        e->vtable = &D_8006D01C;
+        WarGreymonSpecial2Effect_init(e, this);
+        e->vtable = &BLACKWARGREYMON_SPECIAL2_EFFECT_VTABLE;
     }
     Fighter_addEntity(this, child);
 }
@@ -265,18 +267,18 @@ void func_800C1E64(Fighter *this) {
 /* Special move 3: frame 0 the voice, action clip 0x1A and the slot 0x128 hitbox at (144 forward, 48) (arg 0x31);
  * forward pushes at frames 45 and 64, the velocity stopped at frame 50. */
 void BlackWarGreymon_special3(BlackWarGreymon *this, s32 frame) {
-    Vec3 offset;
+    Vec3 velocity;
     WarGreymonVtable *vtable;
 
     switch (frame) {
     case 0:
         Fighter_playVoice(&this->base.base, 0x121);
         Fighter_playActionClip(&this->base.base, FIGHTER_CLIP_SPECIAL3, 4, 0, -1);
-        offset.vx = Fighter_getFacing(&this->base.base) * 144;
-        offset.vy = 48;
-        offset.vz = 0;
+        velocity.vx = Fighter_getFacing(&this->base.base) * 144;
+        velocity.vy = 48;
+        velocity.vz = 0;
         vtable = GET_WARGREYMON_VTABLE(&this->base);
-        vtable->unk128.func((u8 *)this + vtable->unk128.delta, &offset, 0x31);
+        vtable->unk128.func((u8 *)this + vtable->unk128.delta, &velocity, 0x31);
         break;
     case 45: {
         s64 push = ((s64)this->base.base.mass * 0x3FFC) >> 16;
@@ -296,13 +298,13 @@ void BlackWarGreymon_special3(BlackWarGreymon *this, s32 frame) {
     }
 }
 
-/* Creates an entity of func_800C2264's class (0xD4 bytes) at pos with g++'s new and hands it to Fighter_addEntity, then
- * plays sound 0x11B, sets unk498 to 10 and takes the level of the object at 0x238 down to 0. */
-void func_800C2004(Fighter *this, Vec3 *pos, s32 arg) {
+/* Creates the special move 3's hitbox (0xD4 bytes) moving by velocity and hands it to Fighter_addEntity, then plays
+ * sound 0x11B, makes the fighter invulnerable for 10 frames and spends a gauge level. */
+void BlackWarGreymon_spawnSpecial3Hitbox(Fighter *this, Vec3 *velocity, s32 chargeFrames) {
     Entity *child = allocEntityMemory(0xD4);
 
     if (child != NULL) {
-        func_800C2264(entityOperatorNewAt(0xD4, child), this, pos, arg, 0x200);
+        BlackWarGreymonSpecial3Hitbox_init(entityOperatorNewAt(0xD4, child), this, velocity, chargeFrames, 0x200);
     }
     Fighter_addEntity(this, child);
     Fighter_playSound(this, 0x11B);
@@ -310,10 +312,10 @@ void func_800C2004(Fighter *this, Vec3 *pos, s32 arg) {
     Fighter_addGauge(this, -0x10000);
 }
 
-/* The method at 0x14 of virtual table D_8006D01C: draws the entity's 8 band segments, each between its two
+/* The special move 2's effect's draw: draws the entity's 8 band segments, each between its two
  * points and the second point of the step after, with the 32 by 32 picture at (0xE0, 0xC0), black at the start and
  * shade at the end, semi-transparent. In state 6 (loading / result screen) its colors and tpage change. */
-void func_800C20A8(Unk800BD490 *this, Camera *camera) {
+void BlackWarGreymonSpecial2Effect_draw(WarGreymonSpecial2Effect *this, Camera *camera) {
     PolyGT4Shape shape;
     u_long *ot;
     s32 shift;
@@ -362,28 +364,30 @@ void func_800C20A8(Unk800BD490 *this, Camera *camera) {
     PRIM_BUFFER_FREE = packet;
 }
 
-extern VtableEntry D_8006CFCC[];
-extern EntityVtable D_8006CFEC;
+extern VtableEntry BLACKWARGREYMON_SPECIAL3_HITBOX_HIT_VTABLE[];
+extern EntityVtable BLACKWARGREYMON_SPECIAL3_HITBOX_VTABLE;
 
-/* Constructs the class of virtual table D_8006CFEC (and D_8006CFCC for its base at 0x18) on
- * func_800BDA50's, with 0x5B05333 and 0 in its base's 0x8 and 0xC. */
-Unk800BDA50 *func_800C2264(Unk800BDA50 *this, Fighter *owner, Vec3 *pos, s32 arg3, s32 arg4) {
-    func_800BDA50(this, owner, pos, arg3, arg4);
-    this->unk18.vtable = D_8006CFCC;
-    this->entity.vtable = &D_8006CFEC;
+/* Constructs the special move 3's hitbox (and BLACKWARGREYMON_SPECIAL3_HITBOX_HIT_VTABLE for its base at 0x18) on
+ * the special move 3's hitbox's, with 0x5B05333 and 0 in its base's 0x8 and 0xC. */
+WarGreymonSpecial3Hitbox *BlackWarGreymonSpecial3Hitbox_init(WarGreymonSpecial3Hitbox *this, Fighter *owner,
+                                                             Vec3 *velocity, s32 chargeFrames, s32 chargeRadius) {
+    WarGreymonSpecial3Hitbox_init(this, owner, velocity, chargeFrames, chargeRadius);
+    this->unk18.vtable = BLACKWARGREYMON_SPECIAL3_HITBOX_HIT_VTABLE;
+    this->entity.vtable = &BLACKWARGREYMON_SPECIAL3_HITBOX_VTABLE;
     Hit_set(&this->unk18, 0x5B05333, 0);
     return this;
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/blackwargreymon", D_8006CFA8);
+INCLUDE_RODATA("game/nonmatchings/fighters/blackwargreymon", BLACKWARGREYMON_SPECIAL3_EXPLOSION_COLOR);
 
-/* The method at 0x20 of virtual table D_8006CFEC: adds func_800BE39C's and ParticleBurst_init's entities at 0xA4
- * as siblings, then plays sound 0x11C. */
-void func_800C22C0(Unk800BDA50 *this, s32 arg) {
+/* The special move 3's hitbox's explosion: adds the explosion and a ParticleBurst at 0xA4 as siblings, then plays
+ * sound 0x11C. */
+void BlackWarGreymonSpecial3Hitbox_explode(WarGreymonSpecial3Hitbox *this, s32 fighter) {
     Entity *child = allocEntityMemory(0xE0);
 
     if (child != NULL) {
-        func_800BE39C(entityOperatorNewAt(0xE0, child), arg, &this->unkA4, 0x5DB0A666, 0x500, &D_8006CFA8);
+        WarGreymonSpecial3Explosion_init(entityOperatorNewAt(0xE0, child), fighter, &this->unkA4, 0x5DB0A666, 0x500,
+                                         &BLACKWARGREYMON_SPECIAL3_EXPLOSION_COLOR);
     }
     entityAddSibling(&this->entity, child);
     child = allocEntityMemory(0x3C);
@@ -396,7 +400,7 @@ void func_800C22C0(Unk800BDA50 *this, s32 arg) {
 
 INCLUDE_RODATA("game/nonmatchings/fighters/blackwargreymon", D_8006CFAC);
 
-void func_800C23B8(Unk800BDA50 *this, Camera *camera) {
+void BlackWarGreymonSpecial3Hitbox_draw(WarGreymonSpecial3Hitbox *this, Camera *camera) {
     MATRIX matrix;
     MATRIX *m = &matrix;
     SVECTOR corners[4];
@@ -487,28 +491,29 @@ void BlackWarGreymon_destroy(Entity *this, s32 flags) {
     }
 }
 
-/* The destructor of the entity class of vtable D_8006D01C, which func_800C1E64 and func_800C27E4 install. */
-void func_800C279C(Entity *this, s32 flags) {
+/* The special move 2's effect's destructor, which BlackWarGreymon_spawnSpecial2Effect and
+ * BlackWarGreymonSpecial2Effect_init install. */
+void BlackWarGreymonSpecial2Effect_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* Constructs an object of the entity class of vtable D_8006D01C, which derives from func_800BD490's. */
-Entity *func_800C27E4(Entity *this, Fighter *arg) {
-    func_800BD490(this, arg);
-    this->vtable = &D_8006D01C;
+/* Constructs the special move 2's effect, which derives from WarGreymon's. */
+Entity *BlackWarGreymonSpecial2Effect_init(Entity *this, Fighter *arg) {
+    WarGreymonSpecial2Effect_init(this, arg);
+    this->vtable = &BLACKWARGREYMON_SPECIAL2_EFFECT_VTABLE;
     return this;
 }
 
-/* A copy of the destructor of the UnkPartsEntity38 class of vtables D_8006C9FC and D_8006C9DC,
- * which func_800BDA50 installs: game has 2 identical ones. */
-void func_800C2818(UnkPartsEntity38 *this, s32 flags) {
+/* A copy of the destructor of the UnkPartsEntity38 class of vtables WARGREYMON_SPECIAL3_HITBOX_VTABLE and
+ * WARGREYMON_SPECIAL3_HITBOX_HIT_VTABLE, which WarGreymonSpecial3Hitbox_init installs: game has 2 identical ones. */
+void BlackWarGreymonSpecial3Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
-    this->base.vtable = D_8006C9DC;
-    this->entity.vtable = &D_8006C9FC;
+    this->base.vtable = WARGREYMON_SPECIAL3_HITBOX_HIT_VTABLE;
+    this->entity.vtable = &WARGREYMON_SPECIAL3_HITBOX_VTABLE;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -523,7 +528,7 @@ void func_800C2818(UnkPartsEntity38 *this, s32 flags) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/blackwargreymon", D_8006CFCC);
-INCLUDE_RODATA("game/nonmatchings/fighters/blackwargreymon", D_8006CFEC);
-INCLUDE_RODATA("game/nonmatchings/fighters/blackwargreymon", D_8006D01C);
+INCLUDE_RODATA("game/nonmatchings/fighters/blackwargreymon", BLACKWARGREYMON_SPECIAL3_HITBOX_HIT_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/blackwargreymon", BLACKWARGREYMON_SPECIAL3_HITBOX_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/blackwargreymon", BLACKWARGREYMON_SPECIAL2_EFFECT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/blackwargreymon", BLACKWARGREYMON_VTABLE);

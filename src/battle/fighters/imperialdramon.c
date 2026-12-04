@@ -25,8 +25,8 @@ extern EntityVtable IMPERIALDRAMON_SPECIAL2_HITBOX_VTABLE;
 extern EntityVtable IMPERIALDRAMON_SPECIAL1_EFFECT_VTABLE;
 extern VtableEntry IMPERIALDRAMON_SPECIAL1_HITBOX_HIT_VTABLE[];
 extern EntityVtable IMPERIALDRAMON_SPECIAL1_HITBOX_VTABLE;
-extern EntityVtable D_8006933C;
-extern EntityVtable D_80069364;
+extern EntityVtable IMPERIALDRAMON_SPECIAL3_OPPONENT_SPARK_VTABLE;
+extern EntityVtable IMPERIALDRAMON_SPECIAL3_SPARK_VTABLE;
 extern EntityVtable IMPERIALDRAMON_VTABLE;
 
 /* The entity ImperialdramonSpecial1Effect_init constructs (virtual table IMPERIALDRAMON_SPECIAL1_EFFECT_VTABLE): ten
@@ -44,7 +44,7 @@ typedef struct ImperialdramonSpecial1Effect {
     /* 0x2E */ u16 state;
     /* 0x30 */ u16 unk30;
     /* 0x32 */ s16 vramY;      /* Fighter_getVramY */
-    /* 0x34 */ s16 pointCount; /* points moved by func_8008F7F8: 4 more each tick, up to 10 */
+    /* 0x34 */ s16 pointCount; /* points moved by ImperialdramonSpecial1Effect_movePoints: 4 more each tick, up to 10 */
     /* 0x36 */ u8 unk36[0x38 - 0x36];
     /* 0x38 */ VECTOR centre;  /* the init's position, then the fighter's node 12 + D_80069148 every tick; pad 0x1000 */
     /* 0x48 */ VECTOR unk48[10];
@@ -55,8 +55,8 @@ void Imperialdramon_spawnSpecial1Hitbox(Fighter *this);
 void Imperialdramon_spawnSpecial1Effect(Fighter *this, s32 air);
 void Imperialdramon_spawnAttackBurst(Fighter *this);
 /* the constructors of the entities spawned below */
-Entity *ImperialdramonSpecial1Hitbox_init(void *this, Fighter *fighter, Vec3 *position, Vec3 *velocity, Fight *unk228);
-Entity *ImperialdramonSpecial3Effect_init(void *this, Fighter *fighter, Vec3 *position, Vec3 *velocity, Fight *unk228);
+Entity *ImperialdramonSpecial1Hitbox_init(void *this, Fighter *fighter, Vec3 *position, Vec3 *velocity, Fight *fight);
+Entity *ImperialdramonSpecial3Effect_init(void *this, Fighter *fighter, Vec3 *position, Vec3 *velocity, Fight *fight);
 struct ImperialdramonSpecial3Spiral *ImperialdramonSpecial3Spiral_init(struct ImperialdramonSpecial3Spiral *this,
                                                                        Fighter *fighter, Vec3 *position, Fight *obj);
 extern VECTOR D_800690D0;
@@ -217,14 +217,14 @@ void Imperialdramon_attack3(Fighter *this, s32 frame) {
     }
 }
 
-/* Special move 1 (both classes): at frame 0 the clip, the effect, func_80079B0C(30) and the voice (another one for
- * Paladin Mode); the hitbox at frame 10. */
+/* Special move 1 (both classes): at frame 0 the clip, the effect, Fighter_setSpecial1Cooldown(30) and the voice
+ * (another one for Paladin Mode); the hitbox at frame 10. */
 void Imperialdramon_special1(Fighter *this, s32 frame) {
     switch (frame) {
     case 0:
         Fighter_playActionClip(this, FIGHTER_CLIP_SPECIAL1, 0, 0, -1);
         Imperialdramon_spawnSpecial1Effect(this, 0);
-        func_80079B0C(this, 0x1E);
+        Fighter_setSpecial1Cooldown(this, 0x1E);
         if (Fighter_getCharacter(this) == CHARACTER_IMPERIALDRAMON) {
             Fighter_playVoice(this, 0x9A);
         } else {
@@ -293,7 +293,7 @@ void Imperialdramon_special3Hold(Imperialdramon *this, s32 frame);
 void Imperialdramon_special3(Imperialdramon *this, s32 frame) {
     Fighter *opponent = Fighter_getOpponent(&this->base);
 
-    func_80079AE4(&this->base);
+    Fighter_lockSteering(&this->base);
     Imperialdramon_special3Hold(this, frame);
     switch (frame) {
     case 58: {
@@ -349,14 +349,14 @@ void Imperialdramon_airUpAttack(Fighter *this, s32 frame) {
     }
 }
 
-/* Special move 1 in the air (both classes): as on the ground, with the air clip, the air effect and func_80079B0C(20).
- */
+/* Special move 1 in the air (both classes): as on the ground, with the air clip, the air effect and
+ * Fighter_setSpecial1Cooldown(20). */
 void Imperialdramon_airSpecial1(Fighter *this, s32 frame) {
     switch (frame) {
     case 0:
         Fighter_playActionClip(this, FIGHTER_CLIP_AIR_SPECIAL1, 2, 0, -1);
         Imperialdramon_spawnSpecial1Effect(this, 1);
-        func_80079B0C(this, 0x14);
+        Fighter_setSpecial1Cooldown(this, 0x14);
         if (Fighter_getCharacter(this) == CHARACTER_IMPERIALDRAMON) {
             Fighter_playVoice(this, 0x9A);
         } else {
@@ -391,7 +391,7 @@ void Imperialdramon_upAttack(Fighter *this, s32 frame) {
 
 /* A frame of the hold's carry: carryPosition falls (0x71C a frame) by carryVelocity, never below the fighter, and stays
  * CARRY_AHEAD in front of it while no opponent is in reach; returns it in out. */
-VECTOR *func_8008DD50(VECTOR *out, Imperialdramon *this) {
+VECTOR *Imperialdramon_stepCarry(VECTOR *out, Imperialdramon *this) {
     VECTOR move;
     VECTOR position;
     s32 x, y, z;
@@ -403,7 +403,7 @@ VECTOR *func_8008DD50(VECTOR *out, Imperialdramon *this) {
     this->carryLastPosition.vy = y;
     this->carryLastPosition.vz = z;
     this->carryForce.vy += 0x71C;
-    func_80079C1C((Vec3 *)&move, &this->carryVelocity, &this->carryForce, 0x10000);
+    integrateForce((Vec3 *)&move, &this->carryVelocity, &this->carryForce, 0x10000);
     this->carryForce.vx = 0;
     this->carryForce.vy = 0;
     this->carryForce.vz = 0;
@@ -423,23 +423,24 @@ VECTOR *func_8008DD50(VECTOR *out, Imperialdramon *this) {
 }
 
 s32 Fighter_isInvulnerable(Fighter *this);
-Unk8008E9B4 *func_8008E9B4(Unk8008E9B4 *this, Fighter *owner, Fight *unk228, Vec3 *pos, s32 size);
-Unk8008E9B4 *func_8008EA58(Unk8008E9B4 *this, Fighter *owner, Fight *unk228, Vec3 *pos, s32 size);
+Unk8008E9B4 *ImperialdramonSpecial3Spark_init(Unk8008E9B4 *this, Fighter *owner, Fight *fight, Vec3 *pos, s32 size);
+Unk8008E9B4 *ImperialdramonSpecial3OpponentSpark_init(Unk8008E9B4 *this, Fighter *owner, Fight *fight, Vec3 *pos,
+                                                      s32 size);
 
-/* The entity class of vtable D_800691C4: HitSpark_init's (0x48 bytes) with a halfword more; its draw is
- * func_80091328 and its destructor func_80091998. */
-typedef struct Unk800919EC {
+/* The special move 3's hit spark, one at the opponent on each hit of the hold: a HitSpark (0x48 bytes) with the
+ * spawner's vramY, drawn from its sprite sheet. */
+typedef struct ImperialdramonSpecial3HitSpark {
     /* 0x00 */ HitSpark base;
     /* 0x48 */ u16 vramY; /* Fighter_getVramY of the fighter that spawns it */
-} Unk800919EC;
+} ImperialdramonSpecial3HitSpark;
 
-extern EntityVtable D_800691C4;
+extern EntityVtable IMPERIALDRAMON_SPECIAL3_HIT_SPARK_VTABLE;
 
-/* func_800919EC's body, which Imperialdramon_special3Hold has inline. */
-static inline void unk800919ECConstruct(Unk800919EC *this, u16 vramY, Vec3 *position, VECTOR *unk, s32 unk3,
-                                        u32 color) {
+/* The hit spark's constructor (ImperialdramonSpecial3HitSpark_init), which Imperialdramon_special3Hold has inline. */
+static inline void constructHitSpark(ImperialdramonSpecial3HitSpark *this, u16 vramY, Vec3 *position, VECTOR *unk,
+                                     s32 unk3, u32 color) {
     HitSpark_init(&this->base, position, unk, unk3, color);
-    this->base.entity.vtable = &D_800691C4;
+    this->base.entity.vtable = &IMPERIALDRAMON_SPECIAL3_HIT_SPARK_VTABLE;
     this->vramY = vramY;
 }
 
@@ -453,10 +454,10 @@ static inline void Imperialdramon_releaseHold(Imperialdramon *this) {
 }
 
 /* A frame of the special move 3 (both classes' special3 run it): in the first 20 frames it grabs the opponent when it
- * can be held (Fighter_hold), then carries it along func_8008DD50's path; given frames spawn sparks and set the hit
- * (attack parts, 0x44C), and each pending hit spawns a spark and sparks at the opponent. The JP version lets go when
- * Fight_isRoundOver says so; the US version also calls Fighter_takeHit on the opponent when it grabs it and sets the
- * opponent's 0x48C to 2 after frame 20. */
+ * can be held (Fighter_hold), then carries it along Imperialdramon_stepCarry's path; given frames spawn sparks and set
+ * the hit (attack parts, 0x44C), and each pending hit spawns a spark and sparks at the opponent. The JP version lets go
+ * when Fight_isRoundOver says so; the US version also calls Fighter_takeHit on the opponent when it grabs it and sets
+ * the opponent's 0x48C to 2 after frame 20. */
 void Imperialdramon_special3Hold(Imperialdramon *this, s32 frame) {
     Vec3 above;
     Vec3 vec;
@@ -527,30 +528,31 @@ void Imperialdramon_special3Hold(Imperialdramon *this, s32 frame) {
     if (this->holding != 0 && this->unk4A4 == 0) {
 #if !VERSION_JP
         if (frame > 20) {
-            opponent->unk48C = 2;
+            opponent->dropThroughFrames = 2;
         }
 #endif
-        func_8008DD50((VECTOR *)&vec, this);
+        Imperialdramon_stepCarry((VECTOR *)&vec, this);
         Fighter_setPosition(opponent, &vec);
     }
     switch (frame) {
     case 0: {
-        /* The match depends on unk228 and spark being set once in their block: sched1 then sinks the copy
+        /* The match depends on fight and spark being set once in their block: sched1 then sinks the copy
          * of the result next to the call that follows. */
-        Fight *unk228;
+        Fight *fight;
 
         Fighter_getPosition(opponent, &vec);
         this->unk4A4 = 0;
         this->opponentStartX = vec.vx;
         Fighter_playActionClip(&this->base, FIGHTER_CLIP_SPECIAL3, 0, 0, -1);
         Fighter_addGauge(&this->base, -0x10000);
-        unk228 = Fighter_getScene(&this->base);
+        fight = Fighter_getScene(&this->base);
         Fighter_getPosition(&this->base, &vec);
         for (i = 0; i < 16; i++) {
             Entity *spark = allocEntityMemory(0x58);
 
             if (spark != NULL) {
-                func_8008E9B4(entityOperatorNewAt(0x58, spark), &this->base, unk228, &vec, 0x400 + i * 0x180);
+                ImperialdramonSpecial3Spark_init(entityOperatorNewAt(0x58, spark), &this->base, fight, &vec,
+                                                 0x400 + i * 0x180);
             }
             Fighter_addEntity(&this->base, spark);
         }
@@ -635,12 +637,12 @@ void Imperialdramon_special3Hold(Imperialdramon *this, s32 frame) {
 #else
         if (!Fighter_isGuarding(opponent) && this->hitPending != 0 && this->holding != 0) {
 #endif
-            Fight *unk228 = Fighter_getScene(&this->base);
+            Fight *fight = Fighter_getScene(&this->base);
 
-            func_8007A650(opponent, &above);
+            Fighter_getTopPosition(opponent, &above);
             child = allocEntityMemory(0x4C);
             if (child != NULL) {
-                unk800919ECConstruct(entityOperatorNewAt(0x4C, child), Fighter_getVramY(&this->base), &above,
+                constructHitSpark(entityOperatorNewAt(0x4C, child), Fighter_getVramY(&this->base), &above,
                                      &ZERO_VECTOR, 0x180, 0xFFFFFF);
             }
             Fighter_addEntity(&this->base, child);
@@ -648,7 +650,8 @@ void Imperialdramon_special3Hold(Imperialdramon *this, s32 frame) {
                 Entity *spark = allocEntityMemory(0x58);
 
                 if (spark != NULL) {
-                    func_8008EA58(entityOperatorNewAt(0x58, spark), opponent, unk228, &above, 0x100 + i * 0x40);
+                    ImperialdramonSpecial3OpponentSpark_init(entityOperatorNewAt(0x58, spark), opponent, fight,
+                                                             &above, 0x100 + i * 0x40);
                 }
                 Fighter_addEntity(&this->base, spark);
             }
@@ -682,7 +685,7 @@ INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", D_800690D0);
 
 /* Spawns the special move 1's hitbox at an offset from the fighter's node 12, 64 a frame forward. */
 void Imperialdramon_spawnSpecial1Hitbox(Fighter *this) {
-    Fight *unk228 = Fighter_getScene(this);
+    Fight *fight = Fighter_getScene(this);
     Vec3 position;
     Vec3 velocity;
     Entity *child;
@@ -693,7 +696,7 @@ void Imperialdramon_spawnSpecial1Hitbox(Fighter *this) {
     velocity.vz = 0;
     child = allocEntityMemory(0x160);
     if (child != NULL) {
-        ImperialdramonSpecial1Hitbox_init(entityOperatorNewAt(0x160, child), this, &position, &velocity, unk228);
+        ImperialdramonSpecial1Hitbox_init(entityOperatorNewAt(0x160, child), this, &position, &velocity, fight);
     }
     Fighter_addEntity(this, child);
 }
@@ -716,11 +719,11 @@ void Imperialdramon_spawnSpecial1Effect(Fighter *this, s32 air) {
     Fighter_addEntity(this, child);
 }
 
-Entity *ImperialdramonSpecial2Hitbox_init(void *this, Fighter *fighter, Vec3 *position, Vec3 *velocity, Fight *unk228);
+Entity *ImperialdramonSpecial2Hitbox_init(void *this, Fighter *fighter, Vec3 *position, Vec3 *velocity, Fight *fight);
 
 /* Spawns the special move 2's hitbox at the fighter's node 12, 64 a frame forward. */
 void Imperialdramon_spawnSpecial2Hitbox(Fighter *this) {
-    Fight *unk228 = Fighter_getScene(this);
+    Fight *fight = Fighter_getScene(this);
     Vec3 position;
     Vec3 velocity;
     VECTOR offset;
@@ -736,7 +739,7 @@ void Imperialdramon_spawnSpecial2Hitbox(Fighter *this) {
     Fighter_getNodePosition(this, (VECTOR *)&position, 0xC, &offset);
     child = allocEntityMemory(0xA4);
     if (child != NULL) {
-        ImperialdramonSpecial2Hitbox_init(entityOperatorNewAt(0xA4, child), this, &position, &velocity, unk228);
+        ImperialdramonSpecial2Hitbox_init(entityOperatorNewAt(0xA4, child), this, &position, &velocity, fight);
     }
     Fighter_addEntity(this, child);
 }
@@ -755,7 +758,7 @@ void Imperialdramon_spawnSpecial2Trail(Fighter *this) {
 
 /* Spawns the special move 3's effect at the fighter, moving 256 forward and 64 up. */
 void Imperialdramon_spawnSpecial3Effect(Fighter *this) {
-    Fight *unk228 = Fighter_getScene(this);
+    Fight *fight = Fighter_getScene(this);
     Vec3 position;
     Vec3 velocity;
     Entity *child;
@@ -766,7 +769,7 @@ void Imperialdramon_spawnSpecial3Effect(Fighter *this) {
     velocity.vz = 0;
     child = allocEntityMemory(0x920);
     if (child != NULL) {
-        ImperialdramonSpecial3Effect_init(entityOperatorNewAt(0x920, child), this, &position, &velocity, unk228);
+        ImperialdramonSpecial3Effect_init(entityOperatorNewAt(0x920, child), this, &position, &velocity, fight);
     }
     Fighter_addEntity(this, child);
 }
@@ -816,38 +819,39 @@ void Imperialdramon_spawnAttackBurst(Fighter *this) {
     Fighter_addEntity(this, child);
 }
 
-/* Constructs an Unk8008E9B4 (vtable D_80069364) for owner: func_800C3CFC with pos, arg4 and 0xFFC080,
- * then 6 in unk50. */
-Unk8008E9B4 *func_8008E9B4(Unk8008E9B4 *this, Fighter *owner, Fight *unk228, Vec3 *pos, s32 size) {
-    func_800C3CFC(&this->base, pos, size, 0xFFC080);
-    /* The match depends on this order: vtable, unk54, unk50. */
-    this->base.entity.vtable = &D_80069364;
+/* Constructs the special move 3's spark (16 at the fighter when the hold grabs) for owner: Flare_init with pos,
+ * size and 0xFFC080, then a life of 6. */
+Unk8008E9B4 *ImperialdramonSpecial3Spark_init(Unk8008E9B4 *this, Fighter *owner, Fight *fight, Vec3 *pos, s32 size) {
+    Flare_init(&this->base, pos, size, 0xFFC080);
+    /* The match depends on this order: vtable, unk54, life. */
+    this->base.entity.vtable = &IMPERIALDRAMON_SPECIAL3_SPARK_VTABLE;
     this->unk54 = owner;
-    this->base.unk50 = 6;
+    this->base.life = 6;
     return this;
 }
 
-/* The gather of the Unk8008E9B4 of D_80069364: func_800C3E64, then puts the world position of the
- * owner's point 12 (Fighter_getNodePosition) at 0x28. */
-void func_8008EA10(Unk8008E9B4 *this, s32 arg) {
+/* The special move 3's spark's tick: Flare_tick, then puts the world position of the owner's point 12
+ * (Fighter_getNodePosition) at its position. */
+void ImperialdramonSpecial3Spark_tick(Unk8008E9B4 *this, s32 arg) {
     VECTOR origin;
 
-    func_800C3E64(&this->base);
+    Flare_tick(&this->base);
     /* The match depends on filling origin after the call, one field at a time. */
     origin.vx = 0;
     origin.vy = 0;
     origin.vz = 0;
     origin.pad = 0;
-    Fighter_getNodePosition(this->unk54, &this->base.unk28, 12, &origin);
+    Fighter_getNodePosition(this->unk54, &this->base.position, 12, &origin);
 }
 
-/* Constructs an Unk8008E9B4 with vtable D_8006933C (see func_8008E9B4). */
-Unk8008E9B4 *func_8008EA58(Unk8008E9B4 *this, Fighter *owner, Fight *unk228, Vec3 *pos, s32 size) {
-    func_800C3CFC(&this->base, pos, size, 0xFFC080);
-    /* The match depends on this order, as in func_8008E9B4. */
-    this->base.entity.vtable = &D_8006933C;
+/* Constructs the special move 3's opponent spark (8 at the opponent on each hit of the hold), as the spark. */
+Unk8008E9B4 *ImperialdramonSpecial3OpponentSpark_init(Unk8008E9B4 *this, Fighter *owner, Fight *fight, Vec3 *pos,
+                                                      s32 size) {
+    Flare_init(&this->base, pos, size, 0xFFC080);
+    /* The match depends on this order, as in ImperialdramonSpecial3Spark_init. */
+    this->base.entity.vtable = &IMPERIALDRAMON_SPECIAL3_OPPONENT_SPARK_VTABLE;
     this->unk54 = owner;
-    this->base.unk50 = 6;
+    this->base.life = 6;
     return this;
 }
 
@@ -872,7 +876,7 @@ typedef struct ImperialdramonSpecial1Hitbox {
 
 /* Builds Imperialdramon's special move 1 hitbox (0x160 bytes): a 0xF0 sphere with knockback (vx << 6, -|vx << 6|, 0),
  * four 4-cornered quads and a 4-cornered head quad, and plays sound 0x95 (Imperialdramon) or 0x9E (Fighter Mode). */
-Entity *ImperialdramonSpecial1Hitbox_init(void *this, Fighter *fighter, Vec3 *position, Vec3 *velocity, Fight *unk228) {
+Entity *ImperialdramonSpecial1Hitbox_init(void *this, Fighter *fighter, Vec3 *position, Vec3 *velocity, Fight *fight) {
     ImperialdramonSpecial1Hitbox *h = (ImperialdramonSpecial1Hitbox *)this;
     VECTOR knockback;
     s32 i;
@@ -891,7 +895,7 @@ Entity *ImperialdramonSpecial1Hitbox_init(void *this, Fighter *fighter, Vec3 *po
     Hit_setKnockback(&h->parts.base, &knockback);
     h->vramY = Fighter_getVramY(fighter);
     h->fighter = fighter;
-    h->fight = unk228;
+    h->fight = fight;
     h->state = 0;
     h->unk94 = 0;
     h->speed = vecGetLength((VECTOR *)velocity);
@@ -911,9 +915,9 @@ Entity *ImperialdramonSpecial1Hitbox_init(void *this, Fighter *fighter, Vec3 *po
     h->parts.part.entity = &h->parts.entity;
     part = &h->parts.part;
     if (Fighter_getSide(h->fighter) == 0) {
-        Fight_addSide0Shape(unk228, &part->link);
+        Fight_addSide0Shape(fight, &part->link);
     } else {
-        Fight_addSide1Shape(unk228, &part->link);
+        Fight_addSide1Shape(fight, &part->link);
     }
     h->headScale = 0;
     {
@@ -1161,10 +1165,11 @@ INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", D_80069148);
 /* The offset of the effect's centre from the fighter's node 12 (0x46, 0xAA, 0x14, pad 0x1000) */
 extern VECTOR D_80069148;
 
-void func_8008F7F8(ImperialdramonSpecial1Effect *this);
+void ImperialdramonSpecial1Effect_movePoints(ImperialdramonSpecial1Effect *this);
 
-/* Follows the fighter's node 12 with 4 more points each tick (up to 10) and moves them (func_8008F7F8). From frame 6
- * it grows unk28 halfway to 0x1000 until unk20, then halves the shade until under 3, then deletes itself. */
+/* Follows the fighter's node 12 with 4 more points each tick (up to 10) and moves them
+ * (ImperialdramonSpecial1Effect_movePoints). From frame 6 it grows unk28 halfway to 0x1000 until unk20, then halves the
+ * shade until under 3, then deletes itself. */
 void ImperialdramonSpecial1Effect_tick(ImperialdramonSpecial1Effect *this) {
     this->pointCount += 4;
     if (this->pointCount > 10) {
@@ -1194,16 +1199,17 @@ void ImperialdramonSpecial1Effect_tick(ImperialdramonSpecial1Effect *this) {
             return;
         }
     }
-    func_8008F7F8(this);
+    ImperialdramonSpecial1Effect_movePoints(this);
     this->frames++;
 }
 
-s16 func_8008F9B0(ImperialdramonSpecial1Effect *this, s32 index);
+s16 ImperialdramonSpecial1Effect_getPointAngle(ImperialdramonSpecial1Effect *this, s32 index);
 s32 turnAngleToward(s32 target, s32 from, s32 step);
 
-/* Steers each active point's angle toward func_8008F9B0 by up to 0x80, advances it by (-sin, -cos) >> 7, and in
- * state 0 respawns any point within 0x40 of centre to a random (-0x7F..0x80) offset with a random angle. */
-void func_8008F7F8(ImperialdramonSpecial1Effect *this) {
+/* Steers each active point's angle toward ImperialdramonSpecial1Effect_getPointAngle by up to 0x80, advances it by
+ * (-sin, -cos) >> 7, and in state 0 respawns any point within 0x40 of centre to a random (-0x7F..0x80) offset with a
+ * random angle. */
+void ImperialdramonSpecial1Effect_movePoints(ImperialdramonSpecial1Effect *this) {
     VECTOR diff;
     s32 i;
 
@@ -1212,7 +1218,7 @@ void func_8008F7F8(ImperialdramonSpecial1Effect *this) {
         s32 dx, dy;
         s32 idx;
 
-        idx = turnAngleToward(func_8008F9B0(this, i), this->unkE8[i], 0x80);
+        idx = turnAngleToward(ImperialdramonSpecial1Effect_getPointAngle(this, i), this->unkE8[i], 0x80);
         this->unkE8[i] = idx;
         dx = -COS_SIN_TABLE[idx & 0xFFF].sin >> 7;
         dy = -COS_SIN_TABLE[idx & 0xFFF].cos >> 7;
@@ -1241,7 +1247,7 @@ void func_8008F7F8(ImperialdramonSpecial1Effect *this) {
 }
 
 /* The direction (ratan2) from the centre at 0x38 to point index, on x and y. */
-s16 func_8008F9B0(ImperialdramonSpecial1Effect *this, s32 index) {
+s16 ImperialdramonSpecial1Effect_getPointAngle(ImperialdramonSpecial1Effect *this, s32 index) {
     return ratan2(this->unk48[index].vx - this->centre.vx, this->unk48[index].vy - this->centre.vy);
 }
 
@@ -1375,7 +1381,8 @@ typedef struct ImperialdramonSpecial2Hitbox {
     /* 0x00 */ UnkPartsEntity38 parts;
     /* 0x80 */ Fighter *fighter;
     /* 0x84 */ u8 speed;     /* 0x80 at first, loses an eighth every frame; the hitbox goes under 9 */
-    /* 0x88 */ u32 size;     /* 16 times the sphere's radius: 0 at first, half way to 0x2020 every frame, up to 0x2000 */
+    /* 0x88 */ u32 size;     /* 16 times the sphere's radius: 0 at first, half way to 0x2020 every frame, up to
+                              * 0x2000 */
     /* 0x8C */ s16 facing;   /* Fighter_getFacing of the fighter */
     /* 0x8E */ s16 unk8E;
     /* 0x90 */ s16 vramY;    /* Fighter_getVramY of the fighter */
@@ -1385,7 +1392,7 @@ typedef struct ImperialdramonSpecial2Hitbox {
 
 /* Builds Imperialdramon's special move 2 hitbox (0xA4 bytes): a 0x80 sphere with knockback (vx << 6, -|vx << 6|, 0),
  * at the fighter's node 1, and plays sound 0x96 (Imperialdramon) or 0x9D (Fighter Mode). */
-Entity *ImperialdramonSpecial2Hitbox_init(void *this, Fighter *fighter, Vec3 *position, Vec3 *velocity, Fight *unk228) {
+Entity *ImperialdramonSpecial2Hitbox_init(void *this, Fighter *fighter, Vec3 *position, Vec3 *velocity, Fight *fight) {
     ImperialdramonSpecial2Hitbox *h = (ImperialdramonSpecial2Hitbox *)this;
     VECTOR offset;
     VECTOR knockback;
@@ -1427,9 +1434,9 @@ Entity *ImperialdramonSpecial2Hitbox_init(void *this, Fighter *fighter, Vec3 *po
     h->position.vy += 0x100;
     part = &h->parts.part;
     if (Fighter_getSide(h->fighter) == 0) {
-        Fight_addSide0Shape(unk228, &part->link);
+        Fight_addSide0Shape(fight, &part->link);
     } else {
-        Fight_addSide1Shape(unk228, &part->link);
+        Fight_addSide1Shape(fight, &part->link);
     }
     if (Fighter_getCharacter(h->fighter) == 5) {
         Fighter_playSound(h->fighter, 0x96);
@@ -1597,7 +1604,7 @@ extern VECTOR D_80069178;
 
 /* Constructs the special move 3 effect for fighter at node 1 + D_80069178: scatters 64 particles, sets the quad's
  * corners (+-0x80, +-0x40, 0) and initializes the 16 trail segments. */
-Entity *ImperialdramonSpecial3Effect_init(void *this, Fighter *fighter, Vec3 *position, Vec3 *velocity, Fight *unk228) {
+Entity *ImperialdramonSpecial3Effect_init(void *this, Fighter *fighter, Vec3 *position, Vec3 *velocity, Fight *fight) {
     ImperialdramonSpecial3Effect *e = (ImperialdramonSpecial3Effect *)this;
     long *vz, *vy, *vx;
     long *pz, *py, *px;
@@ -1617,7 +1624,7 @@ Entity *ImperialdramonSpecial3Effect_init(void *this, Fighter *fighter, Vec3 *po
     e->trailScaleX = 0x1000;
     e->trailScaleY = 0x1000;
     e->unk20 = 0;
-    e->obj = unk228;
+    e->obj = fight;
     if (velocity->vx >= 0) {
         e->side = 1;
     } else {
@@ -1937,8 +1944,8 @@ static inline void setTranslationImp(long *t, VECTOR *v) {
     t[2] = z;
 }
 
-/* Draws Unk800919EC's spark quad using its SpriteAnim transform and vramY's sprite sheet. */
-void func_80091328(Unk800919EC *this, Camera *camera) {
+/* Draws the hit spark's quad using its SpriteAnim transform and vramY's sprite sheet. */
+void ImperialdramonSpecial3HitSpark_draw(ImperialdramonSpecial3HitSpark *this, Camera *camera) {
     MatrixWords m;
     PolyFT4Shape shape;
     MATRIX *mp = &m.m;
@@ -2137,16 +2144,16 @@ void ImperialdramonSpecial3Spiral_draw(ImperialdramonSpecial3Spiral *this, Camer
     }
 }
 
-/* The destructor of the entity class of vtable D_80069364, which func_8008E9B4 installs. */
-void func_80091908(Entity *this, s32 flags) {
+/* The special move 3's spark's destructor. */
+void ImperialdramonSpecial3Spark_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* The destructor of the entity class of vtable D_8006933C, which func_8008EA58 installs. */
-void func_80091950(Entity *this, s32 flags) {
+/* The special move 3's opponent spark's destructor. */
+void ImperialdramonSpecial3OpponentSpark_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -2155,7 +2162,7 @@ void func_80091950(Entity *this, s32 flags) {
 
 /* A copy of the destructor of the entity class of vtable HIT_SPARK_VTABLE, which HitSpark_init
  * installs: game has 2 identical ones. */
-void func_80091998(Entity *this, s32 flags) {
+void ImperialdramonSpecial3HitSpark_destroy(Entity *this, s32 flags) {
     this->vtable = &HIT_SPARK_VTABLE;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
@@ -2163,16 +2170,17 @@ void func_80091998(Entity *this, s32 flags) {
     }
 }
 
-/* Constructs an Unk800919EC: HitSpark_init's entity at position, then vramY and the vtable D_800691C4. */
-Unk800919EC *func_800919EC(Unk800919EC *this, u16 vramY, Vec3 *position, VECTOR *unk, s32 unk3, u32 color) {
+/* Constructs the hit spark: HitSpark_init's entity at position, then vramY. */
+ImperialdramonSpecial3HitSpark *ImperialdramonSpecial3HitSpark_init(ImperialdramonSpecial3HitSpark *this, u16 vramY,
+                                                                    Vec3 *position, VECTOR *unk, s32 unk3, u32 color) {
     /* The match depends on HitSpark_init being declared to return this (it does): its v0 sends the vtable to v1. */
     HitSpark_init(&this->base, position, unk, unk3, color); /* the base class constructor */
     this->vramY = vramY;
-    this->base.entity.vtable = &D_800691C4;
+    this->base.entity.vtable = &IMPERIALDRAMON_SPECIAL3_HIT_SPARK_VTABLE;
     return this;
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", D_800691C4);
+INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", IMPERIALDRAMON_SPECIAL3_HIT_SPARK_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", IMPERIALDRAMON_SPECIAL3_SPIRAL_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", IMPERIALDRAMON_SPECIAL3_HITBOX_HIT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", IMPERIALDRAMON_SPECIAL3_HITBOX_VTABLE);
@@ -2182,6 +2190,6 @@ INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", IMPERIALDRAMON_SPECI
 INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", IMPERIALDRAMON_SPECIAL1_EFFECT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", IMPERIALDRAMON_SPECIAL1_HITBOX_HIT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", IMPERIALDRAMON_SPECIAL1_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", D_8006933C);
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", D_80069364);
+INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", IMPERIALDRAMON_SPECIAL3_OPPONENT_SPARK_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", IMPERIALDRAMON_SPECIAL3_SPARK_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", IMPERIALDRAMON_VTABLE);

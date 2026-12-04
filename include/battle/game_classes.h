@@ -59,7 +59,7 @@ typedef struct FighterParams {
     /* 0x0C */ s32 dashSpeed;
     /* 0x10 */ s32 jumpSpeed;
     /* 0x14 */ u16 stunLimit;  /* the side's stun count it takes to be dizzy */
-    /* 0x16 */ u16 unk16;
+    /* 0x16 */ u16 defense;     /* the 1/256ths of a hit's damage it takes off (Fighter_takeHit) */
     /* 0x18 */ s32 airSideClip; /* the clip of Fighter_airSideAttack */
     /* 0x1C */ u16 gaugeGains[16]; /* by MOVE_*: the evolution gauge a move gives when it hits */
     /* 0x3C */ Attack attacks[9]; /* attack1-3, dash, up, crouch, air up, air side, air attack */
@@ -67,7 +67,9 @@ typedef struct FighterParams {
 
 /* FighterParams.flags */
 #define FIGHTER_PARAM_EVOLVED 0x1 /* does not evolve: clear for exactly the ten characters that do */
-#define FIGHTER_PARAM_UNK1 0x2           /* sets Fighter.flags.unk1 (Fighter_setUp) */
+/* the side has one form (Fighter.flags.singleForm, Fighter_setUp): set for CHARACTER_IMPERIALDRAMON_PALADIN_MODE,
+ * CHARACTER_OMEGAMON, CHARACTER_BOSS and CHARACTER_SECRET */
+#define FIGHTER_PARAM_SINGLE_FORM 0x2
 #define FIGHTER_PARAM_START_TURNED 0x4   /* starts at angle 0x800, half a turn (Fighter_setUp) */
 #define FIGHTER_PARAM_START_UNTURNED 0x8 /* starts at angle 0 (Fighter_setUp) */
 /* which way the pose of the round's end faces (Fighter_applyPose): its back or its front to the camera, else right
@@ -78,6 +80,7 @@ typedef struct FighterParams {
 #define FIGHTER_PARAM_END_POSE_FRONT 0x80
 #define FIGHTER_PARAM_POSE_RIGHT 0x400
 #define FIGHTER_PARAM_POSE_LEFT 0x800
+/* bits 8 and 9 (0 to 3): the character's type, which applyTypeMatchup weighs against a hit's type */
 
 /* the params of the characters, by CHARACTER_* */
 extern FighterParams FIGHTER_PARAMS[];
@@ -92,17 +95,17 @@ typedef struct BattleSide {
     /* 0x00 */ struct Fighter *fighter;   /* the starting form */
     /* 0x04 */ struct Fighter *evolution; /* its evolution (CHARACTER_EVOLUTIONS), or fighter itself */
     /* 0x08 */ struct Fighter *current;   /* the one fighting (BattleSide_swapCharacter) */
-    /* 0x0C */ s32 unkC;
-    /* 0x10 */ s32 unk10;                 /* 30 from func_8007F730 */
-    /* 0x14 */ s32 swapDelay;             /* frames until the forms swap (BattleSide_tick); func_8007F7F4 sets 16 */
-    /* 0x18 */ s32 unk18;                 /* 3 from func_8007F730 */
+    /* 0x0C */ s32 holdFrames;            /* after the evolution's swap the fighter stands still (60 frames) */
+    /* 0x10 */ s32 phaseFrames;           /* frames to the evolution's next phase; the side takes them */
+    /* 0x14 */ s32 swapDelay;             /* frames until the forms swap; BattleSide_beginDevolution sets 16 */
+    /* 0x18 */ s32 phase;                 /* the evolution scene's phase (BattleSide_tick), -1 after it */
     /* 0x1C */ s32 lifeMax;
     /* 0x20 */ s32 life;                  /* the fighter is knocked out at 0 */
     /* 0x24 */ s32 gauge;                 /* the evolution gauge, 0 to 0x10000 (full) */
     /* 0x28 */ s32 stun;                  /* hits add to it, it wears off; at FighterParams.stunLimit, dizzy */
     /* 0x2C */ s32 frozen;                /* set by BattleSide_freeze: life, gauge and stun stop changing */
-    /* 0x30 */ s32 unk30;                 /* set by func_8007F6FC (an evolution asked for), read by BattleSide_tick */
-    /* 0x34 */ s32 unk34;
+    /* 0x30 */ s32 evolutionRequested;    /* BattleSide_requestEvolution; BattleSide_tick starts the scene */
+    /* 0x34 */ s32 evolving;              /* from the scene's start to the hold's end; the other side waits */
     /* 0x38 */ VtableEntry *vtable;
 } BattleSide;
 
@@ -203,15 +206,15 @@ typedef union FighterFlags {
     u32 word;
     struct {
         u32 computer : 1;    /* GAME_STATE's side is the computer */
-        u32 unk1 : 1;        /* func_800777BC */
+        u32 singleForm : 1;  /* the side has no other form: its gauge feeds special 3 (Fighter_isSingleForm) */
         u32 onGround : 1;    /* Fighter_checkGround's result, each physics step */
         u32 landed : 1;      /* Fighter_landOnFloor's result, each physics step (Fighter_isThrowable) */
 #if !VERSION_JP
         u32 unk4 : 1;        /* runs the physics' floor steps off the ground too */
 #endif
         u32 frozen : 1;      /* Fighter_freeze */
-        u32 unk80079AF8 : 1; /* func_80079AF8 sets it */
-        u32 unk80079AE4 : 1; /* func_80079AE4 sets it, func_8007782C takes it */
+        u32 cancelable : 1;  /* the attack can be cancelled now (Fighter_setCancelable; cleared every tick) */
+        u32 steeringLocked : 1; /* no air control for a frame (Fighter_lockSteering, Fighter_takeSteeringLock) */
         u32 dashing : 1;     /* set every frame of a dash; the physics step skips the friction and clears it */
     } bits;
 } FighterFlags;
@@ -235,7 +238,7 @@ typedef struct Fighter {
     /* 0x23C */ s32 unk23C;
     /* 0x240 */ Entity *holder;               /* the entity of holderHandle (Fighter_attachToPart) */
     /* 0x244 */ u32 holderHandle;             /* the fighter the model is attached to (held), or 0 */
-    /* 0x248 */ u32 unk248;                   /* the handle of the entity func_80079420 makes */
+    /* 0x248 */ u32 cutInHandle;              /* the evolution's CutIn (Fighter_spawnEvolutionCutIn) */
     /* 0x24C */ s32 clipBlendFrames;        /* the blend frames clip started with */
     /* 0x250 */ s32 clip;                     /* the movement clip (FIGHTER_CLIP_*), or negative */
     /* 0x254 */ s32 actionClip;               /* the one-shot clip played over it, or negative */
@@ -247,9 +250,9 @@ typedef struct Fighter {
     /* 0x328 */ s32 bodyBoxCount;
     /* 0x32C */ s32 attackBoxes;              /* Box[], the boxes of the parts that hit */
     /* 0x330 */ s32 attackBoxCount;
-    /* 0x334 */ s32 unk334;
-    /* 0x338 */ s32 unk338;
-    /* 0x33C */ s32 unk33C;
+    /* 0x334 */ s32 special1Cooldown;       /* frames until circle starts special 1 again (Fighter_handleInput) */
+    /* 0x338 */ s32 special2Cooldown;       /* triangle, special 2 */
+    /* 0x33C */ s32 special3Cooldown;       /* R1, special 3 or the evolution */
     /* 0x340 */ s32 comboHits;
     /* 0x344 */ u8 unk344[0x348 - 0x344];
     /* 0x348 */ MoveReward rewards[13];       /* by MOVE_*, Fighter_setMoveReward */
@@ -264,10 +267,10 @@ typedef struct Fighter {
     /* 0x3B4 */ Vec3 force;                   /* force / mass is added to the velocity every step, then cleared */
     /* 0x3C0 */ s32 forcePad;
     /* 0x3C4 */ s32 mass;                     /* 16.16, the params' */
-    /* 0x3C8 */ VECTOR unk3C8;                /* func_800A1160 interpolates it (Patamon) */
+    /* 0x3C8 */ VECTOR unk3C8;                /* Patamon_lerpXY interpolates it (Patamon) */
     /* 0x3D8 */ Vec3 rotation;                /* Fighter_updateRotation turns it toward targetRotation */
     /* 0x3E4 */ s32 rotationPad;
-    /* 0x3E8 */ Vec3 targetRotation;          /* its vy is the facing: 0x401 right, -0x401 left */
+    /* 0x3E8 */ Vec3 targetRotation;          /* its vy is the facing (FIGHTER_YAW_*) */
     /* 0x3F4 */ s32 targetRotationPad;
     /* 0x3F8 */ Chara *chara;                 /* the model's files */
     /* 0x3FC */ Model *model;                 /* Fighter_setUp makes it with modelInit */
@@ -280,19 +283,30 @@ typedef struct Fighter {
     /* 0x454 */ Vec3 hitKnockback;
     /* 0x460 */ s32 hitKnockbackPad;
     /* 0x464 */ TimedEffect itemEffect;       /* updateItemEffect runs it */
-    /* 0x478 */ TimedEffect unk478;           /* func_800C99B0 runs it */
-    /* 0x48C */ s32 unk48C;
-    /* 0x490 */ s32 unk490;
-    /* 0x494 */ s32 unk494;                   /* func_8007A12C sets it to 5 or clears it */
+    /* 0x478 */ TimedEffect typeEffect;       /* a typed hit's (Fighter_startTypeEffect); updateTypeEffect runs it */
+    /* 0x48C */ s32 dropThroughFrames;     /* no landing while > 0 (Fighter_updatePhysics); 8 on a drop through */
+    /* 0x490 */ s32 hitFlashFrames;         /* after a hit: the fighter is lit white on its odd frames */
+    /* 0x494 */ s32 comboResetFrames;         /* out of the flinch: frames until comboHits resets */
     /* 0x498 */ s32 invulnerableFrames;       /* after getting up or a respawn (Fighter_isInvulnerable) */
     /* 0x49C */ s32 unk49C;
     /* 0x4A0 */ s32 unk4A0;                   /* MetalGarurumon_airSpecial1 sets it to 1 */
 } Fighter;
 
+/* Fighter.targetRotation.vy, the way the fighter faces */
+#define FIGHTER_YAW_CAMERA 0      /* its front to the camera */
+#define FIGHTER_YAW_RIGHT 0x401
+#define FIGHTER_YAW_AWAY 0x800    /* its back to the camera */
+#define FIGHTER_YAW_LEFT (-0x401)
+
 /* the damage bits of a hit word; its flags are above them (bits 27 and 28: the guards that do not block it) */
 #define HIT_DAMAGE_MASK 0x3FFFF
+/* the fields of a hit word that Fighter_takeHit reads */
+#define HIT_MOVE_SHIFT 18          /* bits 18 to 21: the MOVE_* whose reward the hit pays */
+#define HIT_FLAG_COMBO 0x800000    /* pays the move's whole reward, scaled by the combo count */
+#define HIT_TYPE_SHIFT 24          /* bits 24 and 25: its type (applyTypeMatchup, the type effect) */
+#define HIT_FLAG_CHIP 0x4000000    /* blocked, it still takes the damage (a quarter of it from 5 up) */
 /* the flags of a hit word that FighterStateFlinch_init reads */
-#define HIT_FLAG_STUN 0x20000000       /* fills the side's stun count (func_8007F184) */
+#define HIT_FLAG_STUN 0x20000000       /* fills the side's stun count (BattleSide_fillStun) */
 #define HIT_FLAG_LAUNCH 0x40000000     /* flinches in the air (FighterStateAirFlinch_init) */
 #define HIT_FLAG_KNOCK_DOWN 0x80000000 /* knocks the fighter down (FighterStateDown_init) */
 
@@ -405,25 +419,25 @@ s32 Fighter_getComboHits(Fighter *fighter);
 /* whether the fighter stands on the stage part that moves with matrix */
 s32 Fighter_isStandingOn(Fighter *fighter, MATRIX *matrix);
 void Fighter_requestEvolution(Fighter *fighter);
-Vec3 *func_8007A650(Fighter *fighter, Vec3 *out);
+Vec3 *Fighter_getTopPosition(Fighter *fighter, Vec3 *out);
 
 /* Entity classes that keep the Fighter they were created for, named
  * after their constructors (the ones with the same layout share a struct). */
-typedef struct Unk800AFD78 {
+typedef struct SeraphimonSpecial3Bolt {
     /* 0x00 */ Entity entity;
     /* 0x18 */ Fighter *fighter;
     /* 0x1C */ Fight *unk1C;
     /* 0x20 */ s32 unk20[4];
     /* 0x30 */ s32 unk30;
-    /* 0x34 */ s32 ticks; /* counts to 24 (func_800AFE3C), then the effect deletes itself */
+    /* 0x34 */ s32 ticks; /* counts to 24 (SeraphimonSpecial3Bolt_tick), then the effect deletes itself */
     /* 0x38 */ s32 unk38;
-    /* 0x3C */ s16 strips[8]; /* each quad's texture strip, 0 to 2 at random every tick (func_800AFE3C) */
+    /* 0x3C */ s16 strips[8]; /* each quad's texture strip, 0 to 2 at random every tick (SeraphimonSpecial3Bolt_tick) */
     /* 0x4C */ s16 bends[9];  /* x offsets of the column's 9 edges, random every tick, wider up the column */
     /* 0x5E */ s16 vramY; /* Fighter_getVramY of the character */
-} Unk800AFD78;
+} SeraphimonSpecial3Bolt;
 
-/* The entity func_800B01AC constructs (virtual table D_8006B624); func_800B050C
- * constructs another class (D_8006B5FC) with the same fields. Their ticks move
+/* The entity func_800B01AC constructs (virtual table D_8006B624); SeraphimonSpecial3Flash_init
+ * constructs another class (SERAPHIMON_SPECIAL3_FLASH_VTABLE) with the same fields. Their ticks move
  * 0x24 down by 0x120 for 24 (16) calls, then delete them. */
 typedef struct Unk800B01AC {
     /* 0x00 */ Entity entity;
@@ -438,7 +452,7 @@ typedef struct Unk800B01AC {
     /* 0x38 */ s32 unk38;
     /* 0x3C */ s16 vramY; /* Fighter_getVramY of the character */
 } Unk800B01AC;
-typedef Unk800B01AC Unk800B050C;
+typedef Unk800B01AC SeraphimonSpecial3Flash;
 
 /* Terriermon's special move 1 effect; Seraphimon's special move 2 effect has the same layout. */
 typedef struct TerriermonSpecial1Effect {
@@ -455,28 +469,29 @@ typedef struct TerriermonSpecial1Effect {
 } TerriermonSpecial1Effect;
 typedef TerriermonSpecial1Effect SeraphimonSpecial2Effect;
 
-/* The entity func_800C3CFC constructs at a position (0x54 bytes, virtual table D_8006D40C); func_800CAEF0's class
- * derives from it with no fields of its own, and the class func_8008E9B4 and func_8008EA58 derive from it, which keeps
- * the Fighter it was created for (Imperialdramon_special3Hold spawns them). */
-typedef struct Unk800C3CFC {
+/* A flare (Flare_init, virtual table FLARE_VTABLE, 0x54 bytes): two shaded quads turned about a random axis, their
+ * length size times the sine of half a turn over its life, its color whitened in the middle (Flare_draw).
+ * TransformFlash_spawnFlare spawns it; ItemEffectFlare_init's class derives from it with no fields of its own, and so
+ * do st06's and Unk8008E9B4 (ImperialdramonSpecial3Spark_init, ImperialdramonSpecial3OpponentSpark_init,
+ * StingmonSpecial3Spark_init), which keeps the Fighter it follows. */
+typedef struct Flare {
     /* 0x00 */ Entity entity;
-    /* 0x18 */ VECTOR unk18; /* a random direction, normalized */
-    /* 0x28 */ VECTOR unk28; /* the position it is constructed with */
-    /* 0x38 */ s32 unk38; /* the size it is constructed with */
-    /* 0x3C */ s32 unk3C; /* a random angle, turned by unk40 a frame (func_800C3E64) */
-    /* 0x40 */ s32 unk40; /* 0 to 47 at random */
-    /* 0x44 */ s32 unk44; /* size / 32 + 1 to twice that, at random */
-    /* 0x48 */ s32 unk48; /* the color it is constructed with */
-    /* 0x4C */ s32 unk4C; /* frames lived */
-    /* 0x50 */ s32 unk50;
-} Unk800C3CFC;
+    /* 0x18 */ VECTOR axis; /* a random direction, normalized: the axis it turns about */
+    /* 0x28 */ VECTOR position; /* the position it is constructed with */
+    /* 0x38 */ s32 size;    /* the quads' length at the middle of its life */
+    /* 0x3C */ s32 angle;   /* a random angle about the axis, turned by spin a frame (Flare_tick) */
+    /* 0x40 */ s32 spin;    /* 0 to 47 at random */
+    /* 0x44 */ s32 width;   /* size / 32 + 1 to twice that, at random: the quads' width at the middle of its life */
+    /* 0x48 */ s32 color;
+    /* 0x4C */ s32 age;     /* frames lived */
+    /* 0x50 */ s32 life;    /* 16 to 47 frames at random */
+} Flare;
 
-Unk800C3CFC *func_800C3CFC(Unk800C3CFC *object, Vec3 *pos, s32 size, s32 color);
-/* its gather */
-void func_800C3E64(Unk800C3CFC *object);
+Flare *Flare_init(Flare *flare, Vec3 *pos, s32 size, s32 color);
+void Flare_tick(Flare *flare);
 
 typedef struct Unk8008E9B4 {
-    /* 0x00 */ Unk800C3CFC base;
+    /* 0x00 */ Flare base;
     /* 0x54 */ Fighter *unk54;
 } Unk8008E9B4;
 
@@ -504,17 +519,18 @@ typedef struct HudText {
     /* 0x548 */ s32 scale; /* 4.12 fixed point (0x1000 is 1): the offsets, sizes and step are multiplied by it */
 } HudText;
 
-/* An entity of game.bin that keeps copies of two 16-color palettes of VRAM (func_800D1F8C, func_800D23C4) */
-typedef struct Unk800D1F8C {
+/* A bonus board (BonusScoreBoard, RaceCountBoard): a figure a side printed over copies of two 16-color palettes of
+ * VRAM, whose entries 7 and 8 pulse with frame. */
+typedef struct BonusBoard {
     /* 0x00 */ Entity entity;
     /* 0x18 */ RECT clutRects[2];
     /* 0x28 */ u16 cluts[2][16];
-    /* 0x68 */ s16 unk68;
+    /* 0x68 */ s16 frame; /* counted by the draw: the pulse's phase */
     /* 0x6A */ s16 unk6A;
     /* 0x6C */ Fight *owner;
-} Unk800D1F8C; /* size 0x70 */
+} BonusBoard; /* size 0x70 */
 
-/* A particle emitter (func_800C6088, ParticleBurst_init, ParticleImplosion_init): spawns count particles of
+/* A particle emitter (ParticleCloud_init, ParticleBurst_init, ParticleImplosion_init): spawns count particles of
  * createParticle's kind around position, up to spread away (count > 0: one a frame; < 0: all at once). */
 typedef struct ParticleEmitter {
     /* 0x00 */ Entity entity;
@@ -527,7 +543,8 @@ typedef struct ParticleEmitter {
 } ParticleEmitter; /* size 0x3C */
 
 /* the constructors of the emitters: count particles of kind around pos, up to spread away, with size and color */
-ParticleEmitter *func_800C6088(ParticleEmitter *emitter, s32 kind, Vec3 *pos, s32 spread, s32 size, s32 count, s32 color);
+ParticleEmitter *ParticleCloud_init(ParticleEmitter *emitter, s32 kind, Vec3 *pos, s32 spread, s32 size, s32 count,
+                                    s32 color);
 ParticleEmitter *ParticleBurst_init(ParticleEmitter *emitter, s32 kind, Vec3 *pos, s32 spread, s32 size, s32 count,
                                     s32 color);
 
@@ -548,14 +565,14 @@ typedef struct SpriteAnim {
     /* 0x00 */ SpriteAnimRow *anim;
     /* 0x04 */ s16 flags;
     /* 0x06 */ s16 angle;
-    /* 0x08 */ s32 size;   /* half the side of the square func_8009F120 draws */
+    /* 0x08 */ s32 size;   /* half the side of the square OmegamonSpecial1TrailParticle_draw draws */
     /* 0x0C */ u32 color;
     /* 0x10 */ VECTOR position;
     /* 0x20 */ s16 left, top, right, bottom;
 } SpriteAnim; /* size 0x28 */
 
 /* The shape buildPolyFT4 projects (engine/gfx/prim/build_line_g2.h takes it as void *): four corners, a color
- * and the uv, clut and tpage words of the POLY_FT4; spriteAnimFillShape fills it from an SpriteAnim */
+ * and the uv, clut and tpage words of the POLY_FT4; spriteAnimFillShape fills it from a SpriteAnim */
 typedef struct PolyFT4Shape {
     /* 0x00 */ u32 flags;
     /* 0x04 */ SVECTOR *corners[4];
@@ -581,11 +598,11 @@ typedef struct Particle {
     /* 0x54 */ s32 age;
 } Particle; /* size 0x58 */
 
-/* A class derived from Particle that keeps its owner (func_8009F248, func_8009F4D4) */
-typedef struct Unk8009F248 {
+/* Omegamon's special move 1 flashes: a Particle that keeps its owner (the growing flash shares it) */
+typedef struct OmegamonSpecial1Flash {
     /* 0x00 */ Particle base;
     /* 0x58 */ Fighter *owner;
-} Unk8009F248; /* size 0x5C */
+} OmegamonSpecial1Flash; /* size 0x5C */
 
 /* the fighters with fields of their own past Fighter's (src/battle/fighters/) */
 typedef struct Gabumon {
@@ -700,10 +717,10 @@ typedef struct Projectile {
     /* 0xB0 */ s32 distance;  /* gone so far (+= speed) */
     /* 0xB4 */ s32 range;
     /* 0xB8 */ s32 age;
-    /* 0xBC */ s32 unkBC; /* Fighter_getVramY of the owner */
+    /* 0xBC */ s32 vramY;     /* Fighter_getVramY of the owner */
 } Projectile; /* size 0xC0 */
 
-/* MetalGarurumon's special move 2 projectile (a Projectile); its special move 3's func_8009CE8C derives from it. */
+/* MetalGarurumon's special move 2 projectile (a Projectile); its special move 3's projectile derives from it. */
 typedef struct MetalGarurumonSpecial2Projectile {
     /* 0x00 */ Projectile base;
     /* 0xC0 */ s32 unkC0;
@@ -717,9 +734,9 @@ typedef struct UnkPartsEntity3C {
     /* 0x3C */ CollisionSphere part;
 } UnkPartsEntity3C;
 
-/* The class that func_80097FA0 constructs (vtable D_80069A7C, 0xB4 bytes): an UnkPartsEntity3C with a Fighter
- * and a position it hands to what it creates. */
-typedef struct Unk80097FA0 {
+/* Beelzebumon's special move 3's hitbox (BEELZEBUMON_SPECIAL3_HITBOX_VTABLE, 0xB4 bytes): an UnkPartsEntity3C with a
+ * Fighter and a position it hands to what it creates. */
+typedef struct BeelzebumonSpecial3Hitbox {
     /* 0x00 */ UnkPartsEntity3C parts;
     /* 0x84 */ Fighter *fighter;
     /* 0x88 */ struct Fight *fight; /* the fighter's Fighter_getScene: its part goes into the side's list */
@@ -731,11 +748,11 @@ typedef struct Unk80097FA0 {
     /* 0xA8 */ s32 unkA8;           /* 1 at first */
     /* 0xAC */ s32 unkAC;
     /* 0xB0 */ s16 vramY;           /* Fighter_getVramY of the fighter */
-} Unk80097FA0;
+} BeelzebumonSpecial3Hitbox;
 
-/* The classes func_800ACA60 and func_800AC470 construct (0xB0 bytes): parts that move from position by velocity
- * every frame and, after 12 frames, spawn two entities and delete themselves. */
-typedef struct Unk800ACA60 {
+/* SaintGargomon's special move 3 missile and barrage hitboxes (0xB0 bytes): parts that move from position by velocity
+ * every frame and, after 12 frames, detonate into an explosion and a burst and delete themselves. */
+typedef struct SaintGargomonSpecial3MissileHitbox {
     /* 0x00 */ UnkPartsEntity38 parts;
     /* 0x80 */ Fighter *owner;
     /* 0x84 */ Fight *unk84;
@@ -746,12 +763,12 @@ typedef struct Unk800ACA60 {
     /* 0xA8 */ s32 frames;
     /* 0xAC */ s16 vramY; /* Fighter_getVramY of the owner */
     /* 0xAE */ s16 unkAE;
-} Unk800ACA60;
-typedef Unk800ACA60 Unk800AC470;
+} SaintGargomonSpecial3MissileHitbox;
+typedef SaintGargomonSpecial3MissileHitbox SaintGargomonSpecial3BarrageHitbox;
 
-/* The class func_800AD050 constructs (virtual tables D_8006B3C4, and D_8006B3A4 for its base at 0x18),
- * like Unk800ACA60 with more: the owner's position when made and some counters. */
-typedef struct Unk800AD050 {
+/* SaintGargomon's special move 3 bomb hitbox (the _HIT_VTABLE for its base at 0x18), like the missile with more: the
+ * owner's position when made and some counters. */
+typedef struct SaintGargomonSpecial3BombHitbox {
     /* 0x00 */ UnkPartsEntity38 parts;
     /* 0x80 */ Fighter *owner;
     /* 0x84 */ Fight *list; /* the part goes into one of its two lists (Fighter_getSide picks which) */
@@ -765,7 +782,7 @@ typedef struct Unk800AD050 {
     /* 0xC4 */ s32 unkC4;
     /* 0xC8 */ s32 frames;
     /* 0xCC */ s16 vramY; /* Fighter_getVramY of the owner */
-} Unk800AD050;
+} SaintGargomonSpecial3BombHitbox;
 
 /* Gokumon's special move 1 hitbox (0xB0 bytes): it plays sound 0x111 and keeps the handle. */
 typedef struct GokumonSpecial1Hitbox {
@@ -791,7 +808,7 @@ typedef struct GokumonSpecial3Hitbox {
     /* 0x294 */ s32 unk294;
     /* 0x298 */ s32 unk298;
     /* 0x29C */ s32 state;
-    /* 0x2A0 */ s32 pulses;    /* func_800C1180's so far: they cycle through D_8006CD70's three sizes */
+    /* 0x2A0 */ s32 pulses;    /* setPulse's so far: they cycle through GOKUMON_SPECIAL3_PULSES's three sizes */
     /* 0x2A4 */ s32 vramY;
     /* 0x2A8 */ u32 soundHandle;
 } GokumonSpecial3Hitbox;
@@ -822,8 +839,8 @@ void Fighter_playActionClip(Fighter *fighter, s32 clip, s32 blendFrames, s32 fra
 /* Sets the movement clip (FIGHTER_CLIP_*), with the play count of the .loop file; it keeps clip and
  * blendFrames, and starts the clip only when Fighter_isActionClipDone allows it. */
 void Fighter_setClip(Fighter *fighter, s32 clip, s32 blendFrames, s32 frame);
-void func_80079AE4(Fighter *fighter);
-void func_80079AF8(Fighter *fighter);
+void Fighter_lockSteering(Fighter *fighter);
+void Fighter_setCancelable(Fighter *fighter);
 void Fighter_spawnDust(Fighter *fighter, s32 dir, s32 arg2, s32 count);
 void Fighter_dashLeft(Fighter *fighter, s32 frame);
 void Fighter_dashRight(Fighter *fighter, s32 frame);
@@ -864,11 +881,11 @@ void Hit_setKnockback(Hit *hit, VECTOR *vec);
 
 /* the fighter's side: Gokumon_hasAltColor picks GAME_STATE's side setup with it */
 s32 Fighter_getSide(Fighter *fighter);
-void func_800A9998(Entity *entity, s32 arg);
+void SakuyamonSpecial3Hitbox_draw(Entity *entity, s32 arg);
 
 /* the constructors the functions below call */
 Fighter *Fighter_init(Fighter *fighter);
-void Fighter_setUp(Fighter *fighter, s32 character, s32 side, Chara *chara, s32 computer, s32 unk1);
+void Fighter_setUp(Fighter *fighter, s32 character, s32 side, Chara *chara, s32 computer, s32 singleForm);
 FighterState *FighterStateGround_init(FighterState *state, s32 arg);
 /* The entity class of ThrowLaunch_init (0x34 bytes, virtual table THROW_LAUNCH_VTABLE): it launches the thrower's
  * opponent, and ThrowLaunch_tick hits it again with hit when it lands. */
@@ -885,8 +902,9 @@ typedef struct ThrowLaunch {
 ThrowLaunch *ThrowLaunch_init(ThrowLaunch *launch, Fighter *fighter, Vec3 *vel, u32 hit, s32 side);
 void Projectile_hit(Projectile *projectile, CollisionSphere *sum);
 struct Imperialdramon *Imperialdramon_init(struct Imperialdramon *imperialdramon);
-Entity *func_800BD490(Entity *entity, Fighter *arg);
-struct Unk800BDA50 *func_800BDA50(struct Unk800BDA50 *object, Fighter *owner, Vec3 *pos, s32 arg3, s32 arg4);
+Entity *WarGreymonSpecial2Effect_init(Entity *entity, Fighter *arg);
+struct WarGreymonSpecial3Hitbox *WarGreymonSpecial3Hitbox_init(struct WarGreymonSpecial3Hitbox *object, Fighter *owner,
+                                                                Vec3 *pos, s32 arg3, s32 arg4);
 Particle *Particle_initById(Particle *particle, s32 anim, VECTOR *pos, VECTOR *vel, s32 size, u32 color, s32 flags);
 Entity *Sparkle_init(Entity *entity, Vec3 *position, Vec3 *velocity, s32 size, u32 color, s32 anim);
 /* A point of the model a trail follows (Trail_init's table; Trail_setPoints copies up to 4, all but the pad): a
@@ -898,8 +916,8 @@ typedef struct TrailPoint {
 } TrailPoint;
 
 Entity *Trail_init(Entity *entity, Fighter *fighter, TrailPoint *entries, s32 count, s32 length, s32 recordFrames);
-extern VtableEntry D_8006C9DC[];
-extern EntityVtable D_8006C9FC;
+extern VtableEntry WARGREYMON_SPECIAL3_HITBOX_HIT_VTABLE[];
+extern EntityVtable WARGREYMON_SPECIAL3_HITBOX_VTABLE;
 extern EntityVtable HIT_SPARK_VTABLE;
 extern EntityVtable PARTICLE_VTABLE;
 extern VtableEntry PROJECTILE_HIT_VTABLE[];
@@ -907,7 +925,7 @@ extern EntityVtable PROJECTILE_VTABLE;
 extern LoadingScreenVtable FIGHT_LOADING_SCREEN_VTABLE;
 
 
-void func_8007F6FC(BattleSide *side);
+void BattleSide_requestEvolution(BattleSide *side);
 
 /* The virtual table of Fighter (FIGHTER_VTABLE): Entity's four entries, then the class's own methods, which the
  * fighters override. From handleInput on, each slot is what its FIGHTER_STATE_* runs (and the clip it plays).
@@ -972,15 +990,15 @@ WarGreymon *WarGreymon_init(WarGreymon *warGreymon);
 /* WarGreymon's virtual table: the fighter's and two slots of its own, which BlackWarGreymon's overrides. */
 typedef struct WarGreymonVtable {
     /* 0x000 */ FighterVtable base;
-    /* 0x120 */ VtableEntry unk120; /* spawns an effect (func_800BC3C8) */
-    /* 0x128 */ VtableEntry unk128; /* (Vec3 *offset, s32 arg): spawns a hitbox (func_800BC7CC) */
+    /* 0x120 */ VtableEntry unk120; /* spawns an effect (WarGreymon_spawnSpecial2Effect) */
+    /* 0x128 */ VtableEntry unk128; /* (Vec3 *offset, s32 arg): spawns a hitbox (WarGreymon_spawnSpecial3Hitbox) */
 } WarGreymonVtable;
 
 #define GET_WARGREYMON_VTABLE(object) ((WarGreymonVtable *)(object)->base.entity.vtable)
 
 /* The flash of an evolution (TransformFlash_init, virtual table TRANSFORM_FLASH_VTABLE), for a side
- * (func_8007F7A0) at its fighter's position: in three phases its height eases from the fighter's to its other
- * form's (CHARA_OTHER_FORM), a burst follows, then it widens and fades. */
+ * (BattleSide_spawnTransformFlash) at its fighter's position: in three phases its height eases from the fighter's to
+ * its other form's (CHARA_OTHER_FORM), a burst follows, then it widens and fades. */
 typedef struct TransformFlash {
     /* 0x00 */ Entity entity;
     /* 0x18 */ BattleSide *side;
@@ -995,9 +1013,8 @@ typedef struct TransformFlash {
     /* 0x44 */ s32 frame;
 } TransformFlash; /* size 0x48 */
 
-/* The classes func_800AD5BC and GuilmonSpecial2Hitbox_init construct (virtual tables D_8006B314 and
- * GUILMON_SPECIAL2_HITBOX_HIT_VTABLE for their base at 0x18); StingmonSpecial2Hitbox_hit and
- * StingmonAttack3Hitbox_hit see the same part. */
+/* The view SaintGargomon's explosion and GuilmonSpecial2Hitbox_init's class share (the _HIT_VTABLEs for their base at
+ * 0x18); StingmonSpecial2Hitbox_hit and StingmonAttack3Hitbox_hit see the same part. */
 typedef struct Unk800AD5BC {
     /* 0x00 */ Entity entity;
     /* 0x18 */ Hit unk18;
@@ -1005,9 +1022,9 @@ typedef struct Unk800AD5BC {
     /* 0x44 */ u32 unk44;
 } Unk800AD5BC;
 
-/* The class func_800A926C constructs (virtual table D_8006AEAC, D_8006AE8C for its Hit at 0x18) for a fighter at a
- * position; func_800BE39C's derives from it. */
-typedef struct Unk800A9944 {
+/* Sakuyamon's special move 3's hitbox (SAKUYAMON_SPECIAL3_HITBOX_VTABLE, and the _HIT_VTABLE for its Hit at 0x18) for
+ * a fighter at a position; WarGreymon's special move 3's explosion derives from it. */
+typedef struct SakuyamonSpecial3Hitbox {
     /* 0x00 */ Entity entity;
     /* 0x18 */ Hit unk18;
     /* 0x34 */ u8 unk34[0x38 - 0x34];
@@ -1017,7 +1034,7 @@ typedef struct Unk800A9944 {
     /* 0x90 */ u8 unk90[0x94 - 0x90];
     /* 0x94 */ CVECTOR color;
     /* 0x98 */ RECT window;   /* the texture window of its quads (buildPolyFT4Windowed) */
-    /* 0xA0 */ u16 clut;   /* in VRAM row vramY + 0xFD (0xFE in func_800BE39C's), x 0x1C0 */
+    /* 0xA0 */ u16 clut;   /* in VRAM row vramY + 0xFD (0xFE in the special move 3's explosion), x 0x1C0 */
     /* 0xA2 */ s16 facing; /* Fighter_getFacing of the fighter */
     /* 0xA4 */ u8 columnU[5]; /* the u of each column of the drawn grid, scrolled by the tick */
     /* 0xA9 */ u8 rowV[9];    /* the v of each row of the drawn grid */
@@ -1031,7 +1048,7 @@ typedef struct Unk800A9944 {
     /* 0xCC */ s32 frame;
     /* 0xD0 */ s32 vramY;  /* Fighter_getVramY of the fighter */
     /* 0xD4 */ u32 unkD4;  /* a sound's handle (stopSound) */
-} Unk800A9944;
+} SakuyamonSpecial3Hitbox;
 
 /* Projectile_init constructs an entity for fighter at position, moving by
  * velocity: its hit deals damage of kind, its radius grows to maxRadius and it
@@ -1042,9 +1059,9 @@ Projectile *Projectile_init(Projectile *projectile, Fighter *fighter, Vec3 *posi
 /* Returns the entity at 0x14 of arg when entityGetKind gives 0x10000 for it, else NULL. */
 Entity *getHitFighter(CollisionSphere *sum);
 
-/* The entity class func_800BDA50 constructs for a character (virtual table D_8006C9FC; func_800C2264's
- * class, D_8006CFEC, derives from it): Hit at 0x18, a member of CollisionSphere_init's class at 0x38. */
-typedef struct Unk800BDA50 {
+/* WarGreymon's special move 3's hitbox (WARGREYMON_SPECIAL3_HITBOX_VTABLE; BlackWarGreymon's derives from it): Hit at
+ * 0x18, a member of CollisionSphere_init's class at 0x38. */
+typedef struct WarGreymonSpecial3Hitbox {
     /* 0x00 */ Entity entity;
     /* 0x18 */ Hit unk18;
     /* 0x34 */ u8 unk34[0x38 - 0x34];
@@ -1054,29 +1071,30 @@ typedef struct Unk800BDA50 {
     /* 0x88 */ s32 unk88;
     /* 0x8C */ s32 unk8C;
     /* 0x90 */ s32 unk90;
-    /* 0x94 */ Vec3 unk94; /* func_800BDA50's third argument */
+    /* 0x94 */ Vec3 unk94; /* WarGreymonSpecial3Hitbox_init's third argument */
     /* 0xA0 */ u8 unkA0[0xA4 - 0xA0];
-    /* 0xA4 */ Vec3 unkA4; /* 0 from func_800BDA50 */
+    /* 0xA4 */ Vec3 unkA4; /* 0 from WarGreymonSpecial3Hitbox_init */
     /* 0xB0 */ s32 unkB0;
     /* 0xB4 */ s32 unkB4;
-    /* 0xB8 */ s32 unkB8; /* func_800BDA50's fifth argument */
+    /* 0xB8 */ s32 unkB8; /* WarGreymonSpecial3Hitbox_init's fifth argument */
     /* 0xBC */ s32 unkBC;
     /* 0xC0 */ s32 unkC0;
     /* 0xC4 */ s32 unkC4;
-    /* 0xC8 */ s32 unkC8; /* func_800BDA50's fourth argument */
+    /* 0xC8 */ s32 unkC8; /* WarGreymonSpecial3Hitbox_init's fourth argument */
     /* 0xCC */ s32 unkCC;
     /* 0xD0 */ s32 vramY; /* Fighter_getVramY of the character */
-} Unk800BDA50;
+} WarGreymonSpecial3Hitbox;
 
-/* The class func_800BE39C constructs (virtual table D_8006C9AC, and D_8006C98C for its base at 0x18),
- * derived from func_800A926C's. */
-typedef struct Unk800BE39C {
-    /* 0x00 */ Unk800A9944 base;
-    /* 0xD8 */ s32 unkD8; /* func_800BE39C's fifth argument */
+/* WarGreymon's special move 3's explosion (WARGREYMON_SPECIAL3_EXPLOSION_VTABLE, and the _HIT_VTABLE for its base at
+ * 0x18), derived from Sakuyamon's special move 3's hitbox. */
+typedef struct WarGreymonSpecial3Explosion {
+    /* 0x00 */ SakuyamonSpecial3Hitbox base;
+    /* 0xD8 */ s32 unkD8; /* WarGreymonSpecial3Explosion_init's fifth argument */
     /* 0xDC */ s32 unkDC;
-} Unk800BE39C;
+} WarGreymonSpecial3Explosion;
 
-Unk800BE39C *func_800BE39C(Unk800BE39C *object, s32 fighter, Vec3 *position, u32 damage, s32 arg4, CVECTOR *color);
+WarGreymonSpecial3Explosion *WarGreymonSpecial3Explosion_init(WarGreymonSpecial3Explosion *object, s32 fighter,
+                                                              Vec3 *position, u32 damage, s32 arg4, CVECTOR *color);
 
 TerrainProbe *TerrainProbe_init(TerrainProbe *probe);
 s32 TerrainProbe_cast(TerrainProbe *probe, Vec3 *start, Vec3 *end);
@@ -1107,8 +1125,7 @@ struct ComputerController *ComputerController_init(struct ComputerController *co
 void Fighter_handleInput(void *object, void *input);
 void Fight_addScore(Fight *object, s32 index, s32 add);
 void Fighter_setFace(Fighter *fighter, s32 face);
-/* this->unk334 = arg */
-void func_80079B0C(Fighter *fighter, s32 arg);
+void Fighter_setSpecial1Cooldown(Fighter *fighter, s32 frames);
 void Fighter_stopActionClip(Fighter *fighter);
 void Fighter_attachTo(Fighter *fighter, Fighter *holder, s32 index);
 void Fighter_detach(Fighter *fighter);
@@ -1116,9 +1133,9 @@ void Fighter_spawnHitSpark(Fighter *fighter, s32 size);
 s32 BattleSide_canEvolve(BattleSide *side);
 void BattleSide_freeze(BattleSide *side);
 void BattleSide_takeDamage(BattleSide *side, s32 amount);
-void func_8007F730(BattleSide *side);
-BattleSide *func_8007758C(Fighter *fighter);
-void func_8007F1B8(BattleSide *side);
+void BattleSide_startRound(BattleSide *side);
+BattleSide *Fighter_getBattleSide(Fighter *fighter);
+void BattleSide_clearStun(BattleSide *side);
 FighterState *FighterAttackIdle_init(FighterState *state);
 void updateItemEffect(Fighter *fighter);
 s32 Fighter_lacksClip(Fighter *fighter, s32 clip);
@@ -1126,7 +1143,7 @@ s32 Fighter_tryUseAirMove(Fighter *fighter, s32 move);
 void Fighter_setMoveReward(Fighter *fighter, s32 move, s32 score);
 void Fighter_mirrorInput(Fighter *fighter, void *input);
 Fighter *Fighter_getOpponentInReach(Fighter *fighter, s32 index);
-void func_800C99B0(Fighter *fighter);
+void updateTypeEffect(Fighter *fighter);
 /* the body state (the attack state: Fighter_getAttackState, in fighter.c) */
 FighterState *Fighter_getBodyState(Fighter *fighter);
 FighterState *Fighter_getAttackState(Fighter *fighter);
@@ -1148,9 +1165,9 @@ void Fighter_endEvolutionScene(Fighter *fighter);
 s32 BattleSide_tick(BattleSide *side); /* nonzero when the side takes the frame (its fighter skips it) */
 void BattleSide_tickGauges(BattleSide *side);
 
-void func_8007A158(Fighter *fighter, Fighter *other);
+void pushFightersApart(Fighter *fighter, Fighter *other);
 
-void func_80079268(Fighter *fighter);
+void Fighter_requestEndPose(Fighter *fighter);
 void Fighter_requestWinPose(Fighter *fighter);
 void Fighter_addModelTo(Fighter *fighter, Group *group);
 void Fighter_removeModel(Fighter *fighter);
@@ -1213,17 +1230,17 @@ void Fighter_evolveIfReady(Fighter *fighter);
 
 void Fighter_startItemEffect(Fighter *fighter, s32 kind, s32 timer, s32 power);
 
-void func_80077508(Fighter *fighter);
+void Fighter_clearTypeEffect(Fighter *fighter);
 
 s32 Fighter_isComputer(Fighter *fighter);
 
-s32 func_800777BC(Fighter *fighter);
+s32 Fighter_isSingleForm(Fighter *fighter);
 
 
 s32 Fighter_isOnGround(Fighter *fighter);
 s32 Fighter_isModelStopped(Fighter *fighter);
-/* returns the flag bit func_80079AE4 sets, and clears it */
-s32 func_8007782C(Fighter *fighter);
+/* returns the flag bit Fighter_lockSteering sets, and clears it */
+s32 Fighter_takeSteeringLock(Fighter *fighter);
 s32 Fighter_hasFloorAhead(Fighter *fighter, s32 distance);
 
 s32 Fighter_isAttackIdle(Fighter *fighter);
@@ -1243,18 +1260,18 @@ s32 Fighter_isClipDone(Fighter *fighter);
 
 Fighter *Fight_getOpponent(Fight *fight, Fighter *fighter);
 s32 Fighter_isThrowable(Fighter *fighter);
-s32 func_80079DD8(Fighter *fighter);
-Fighter *func_80079E50(Fighter *fighter, VECTOR *arg1, s32 arg2, s32 arg3);
+s32 Fighter_getRadius(Fighter *fighter);
+Fighter *Fighter_findOpponentInCone(Fighter *fighter, VECTOR *arg1, s32 arg2, s32 arg3);
 
-s32 func_80079E2C(Fighter *fighter);
+s32 Fighter_getClip(Fighter *fighter);
 
 void Fighter_setAttackParts(Fighter *fighter, s32 parts);
 
-void func_8007A718(Fighter *fighter);
+void Fighter_startDropThrough(Fighter *fighter);
 
 Vec3 *Fighter_getOpponentPosition(Fighter *fighter, Vec3 *out);
 
-Vec3 *func_8007A6CC(Fighter *fighter, Vec3 *out);
+Vec3 *Fighter_getOpponentTopPosition(Fighter *fighter, Vec3 *out);
 
 void Fighter_addEntity(Fighter *fighter, Entity *entity);
 struct ParticleSpray;
@@ -1262,7 +1279,7 @@ struct ParticleSpray *ParticleSpray_init(struct ParticleSpray *spray, s32 kind, 
                                          s32 count, s32 color);
 struct HitSpark *HitSpark_init(struct HitSpark *spark, Vec3 *position, VECTOR *dir, s32 unk3, u32 color);
 
-extern EntityVtable D_8006D4D4;
+extern EntityVtable GUARD_FLASH_VTABLE;
 
 void Fighter_special1(Fighter *fighter, s32 arg);
 
@@ -1276,8 +1293,8 @@ void Fighter_airSpecial2(Fighter *fighter, s32 arg);
 
 void Fighter_takeHit(Fighter *fighter, u32 unk, Vec3 *velocity, s32 unk3);
 s32 Fighter_countComboHit(Fighter *fighter);
-void func_8007F124(BattleSide *side, s32 amount);
-s32 func_8007F674(BattleSide *side);
+void BattleSide_addStun(BattleSide *side, s32 amount);
+s32 BattleSide_canUseSpecial3(BattleSide *side);
 void spawnItemProjectiles(Fighter *fighter, s32 index);
 MoveReward *MoveReward_scale(MoveReward *reward, s32 scale);
 void MoveReward_give(MoveReward *reward, Fighter *fighter);
@@ -1292,55 +1309,57 @@ CollisionSphere *shapeListFindNearest(ListNode *list, Vec3 *point, Vec3 *nearest
 
 TransformFlash *TransformFlash_init(TransformFlash *flash, BattleSide *owner);
 
-/* The entity class func_800C4F74 constructs for a side (0x4A8 bytes, virtual table D_8006D36C; func_8007F7F4
- * makes one when an evolved form's gauge runs out). */
-typedef struct Unk800C4F74 {
+/* The sphere of a side's evolution (TransformSphere_init, virtual table TRANSFORM_SPHERE_VTABLE, 0x4A8 bytes): 16 rings
+ * of 6 vertices from pole to pole joined by 84 textured faces round its fighter, swelling from its height towards the
+ * other form's. TransformFlash adds one at its frame 8, BattleSide_beginDevolution when an evolved form's gauge runs
+ * out, and Wormmon's WormmonSpecial1HitEffect derives from it. */
+typedef struct TransformSphere {
     /* 0x000 */ Entity entity;
     /* 0x018 */ s32 canEvolve; /* Fighter_canEvolve of the fighter it was made for */
     /* 0x01C */ BattleSide *owner;
-    /* 0x020 */ Vec3 position; /* the current fighter's point (func_8007A650) in func_800BA7AC */
+    /* 0x020 */ Vec3 position; /* the fighter's top (Fighter_getTopPosition; WormmonSpecial1HitEffect_tick) */
     /* 0x02C */ u8 unk2C[4];
-    /* 0x030 */ SVECTOR vertices[16][6]; /* 16 rings of 6, pole to pole, radius 0x1000; faces number them ring * 6 + n */
+    /* 0x030 */ SVECTOR vertices[16][6]; /* 16 rings of 6, pole to pole, radius 0x1000; faces number them ring*6+n */
     /* 0x330 */ u8 faces[84][4];          /* the vertex numbers (ring * 6 + n) of each face's corners */
     /* 0x480 */ s32 height;               /* the fighter's, easing towards otherHeight */
     /* 0x484 */ s32 otherHeight;          /* the other form's height (TransformFlash_setFormHeight) */
-    /* 0x488 */ s32 unk488;               /* 1.5 times height to start */
-    /* 0x48C */ s32 unk48C;               /* 1.5 times otherHeight to start */
-    /* 0x490 */ s32 unk490; /* the animation frame, 0 to 7 (func_800C5480's pictures) */
-    /* 0x494 */ s32 unk494; /* 0x80 to start, down by 8 a tick when fading: the grey it is drawn in */
-    /* 0x498 */ s32 unk498; /* a state in func_800BA7AC: 0, 1, 2 */
-    /* 0x49C */ s32 unk49C; /* + 1 a tick in func_800BA7AC; turns the sphere */
-    /* 0x4A0 */ s32 unk4A0; /* the number of faces drawn, 6 more a tick */
-    /* 0x4A4 */ u16 clut;   /* row 0x1F1 + D_8006D728[character], x 0x200 */
+    /* 0x488 */ s32 width;                /* 1.5 times height to start */
+    /* 0x48C */ s32 targetWidth;          /* 1.5 times otherHeight to start; width eases towards it */
+    /* 0x490 */ s32 cell;   /* the animation cell, 0 to 7 (TransformSphere_draw's pictures) */
+    /* 0x494 */ s32 grey;   /* 0x80 to start, down by 8 a tick when fading: the grey it is drawn in */
+    /* 0x498 */ s32 phase;  /* 0 to 3 (TransformSphere_tick; 0 to 2 in WormmonSpecial1HitEffect_tick) */
+    /* 0x49C */ s32 age;    /* + 1 a tick; times the phases and turns the sphere */
+    /* 0x4A0 */ s32 faceCount; /* the number of faces drawn, 6 more a tick */
+    /* 0x4A4 */ u16 clut;   /* row 0x1F1 + TRANSFORM_SPHERE_CLUT_ROWS[character], x 0x200 */
     /* 0x4A6 */ u8 unk4A6[2];
-} Unk800C4F74;
+} TransformSphere;
 
-Unk800C4F74 *func_800C4F74(Unk800C4F74 *object, BattleSide *owner);
-void func_80079B14(Fighter *fighter, s32 arg);
-void func_80079B1C(Fighter *fighter, s32 arg);
+TransformSphere *TransformSphere_init(TransformSphere *object, BattleSide *owner);
+void Fighter_setSpecial2Cooldown(Fighter *fighter, s32 frames);
+void Fighter_setSpecial3Cooldown(Fighter *fighter, s32 frames);
 
 void Fighter_takeOverFrom(Fighter *fighter, Fighter *previous);
 
 void InputHistory_startSearch(InputHistory *history, s32 frames);
 s32 InputHistory_findHeld(InputHistory *history, u32 buttons, s32 any);
 s32 InputHistory_findPresses(InputHistory *history, u32 buttons, s32 count, s32 any);
-void func_800797B8(Fighter *fighter, s32 clip);
-void func_8007F184(BattleSide *side);
-s32 func_8007F1C0(BattleSide *side);
+void Fighter_poseAtClipStart(Fighter *fighter, s32 clip);
+void BattleSide_fillStun(BattleSide *side);
+s32 BattleSide_isStunFull(BattleSide *side);
 
 s32 Fighter_probeFloorBelow(Fighter *fighter);
-void func_8007A12C(Fighter *fighter, s32 arg);
-s32 func_8007AEA8(Fighter *fighter);
+void Fighter_startComboReset(Fighter *fighter, s32 arg);
+s32 Fighter_isFlinching(Fighter *fighter);
 void Fighter_updateBoxes(Fighter *fighter);
 void Fighter_updateFace(Fighter *fighter);
-void func_80077F80(Fighter *fighter);
+void Fighter_keepOutOfWalls(Fighter *fighter);
 s32 Fighter_checkGround(Fighter *fighter);
 s32 Fighter_landOnFloor(Fighter *fighter);
 Vec3 *Fighter_getFriction(Fighter *fighter, Vec3 *out);
-FighterState *func_80080730(FighterState *state);
-void func_80078834(Fighter *fighter);
-void func_80078840(Fighter *fighter);
-FighterState *func_800807AC(FighterState *state);
+FighterState *FighterStatePose_initEndPose(FighterState *state);
+void Fighter_faceAway(Fighter *fighter);
+void Fighter_faceCamera(Fighter *fighter);
+FighterState *FighterStatePose_initWinPose(FighterState *state);
 
 /* Creates an entity of ThrowLaunch_init's class (0x34 bytes) with g++'s new, and hands it to Fighter_addEntity: it
  * launches the Fighter of Fighter_getOpponent with vel. The match depends on this helper: its vel parameter keeps
@@ -1357,28 +1376,39 @@ static inline void newLaunch(Fighter *fighter, Vec3 *vel, s32 side) {
 void Projectile_tick(Projectile *projectile, s32 arg);
 
 Entity *createHitSpark(Entity *target, Vec3 *direction, s32 size);
-void createItemSpawner(Fight *fight, void *spawnPoints, s32 maxItems);
+
+/* A spawn point of a stage's item spawner (createItemSpawner, ItemSpawner_init): the list ends at one whose flags
+ * are -1; then the kind (negative for a pool of ITEM_KIND_POOLS) and the position, x, y and z. */
+typedef struct ItemSpawnPoint {
+    /* 0x0 */ s16 flags; /* -1 ends the list; bit 4 goes to the slot's flags (ItemSpawner_addItem) */
+    /* 0x2 */ s16 kind;  /* negative: a pool of ITEM_KIND_POOLS (resolveItemKind) */
+    /* 0x4 */ s16 x;
+    /* 0x6 */ s16 y;
+    /* 0x8 */ s16 z;
+} ItemSpawnPoint;
+
+void createItemSpawner(Fight *fight, ItemSpawnPoint *spawnPoints, s32 maxItems);
 
 extern EntityVtable SPIN_PARTICLE_VTABLE;
 
-/* The constructor of the grey particle class of vtable SPIN_PARTICLE_VTABLE, which the game inlines (createParticle,
- * func_800C811C; out-of-line copy SpinParticle_initGrey): Particle_initById on frame, color 0x808080 and no flags. */
-static inline void func_8006D574_init(Entity *entity, VECTOR *pos, VECTOR *vel, s32 size, s32 frame) {
+/* The grey spin particle's constructor as the game inlines it (createParticle, emitTypeEffectPuff; out-of-line copy
+ * SpinParticle_initGrey): Particle_initById on frame, color 0x808080 and no flags. */
+static inline void SpinParticle_initGreyInline(Entity *entity, VECTOR *pos, VECTOR *vel, s32 size, s32 frame) {
     Particle_initById((Particle *)entity, frame, pos, vel, size, 0x808080, 0);
     entity->vtable = &SPIN_PARTICLE_VTABLE;
 }
 
-/* The constructor of the entity class of vtable D_8006D4D4, which the game inlines: Particle_initById with frame 8,
- * no velocity (ZERO_VECTOR), size 0x40, color 0xA0A0A0 and no flags. */
-static inline void func_8006D4D4_init(Entity *entity, VECTOR *pos) {
+/* The guard flash's constructor as the game inlines it with its default size and color (the fighters' guard flashes):
+ * Particle_initById with frame 8, no velocity (ZERO_VECTOR), size 0x40, color 0xA0A0A0 and no flags. */
+static inline void GuardFlash_initDefaultInline(Entity *entity, VECTOR *pos) {
     Particle_initById((Particle *)entity, 8, pos, &ZERO_VECTOR, 0x40, 0xA0A0A0, 0);
-    entity->vtable = &D_8006D4D4;
+    entity->vtable = &GUARD_FLASH_VTABLE;
 }
 
-/* The same with size and color (createParticle, createHitSpark). */
-static inline void func_8006D4D4_initSized(Entity *entity, VECTOR *pos, s32 size, u32 color) {
+/* The same with size and color (createParticle, createHitSpark; out-of-line copy GuardFlash_init). */
+static inline void GuardFlash_initInline(Entity *entity, VECTOR *pos, s32 size, u32 color) {
     Particle_initById((Particle *)entity, 8, pos, &ZERO_VECTOR, size, color, 0);
-    entity->vtable = &D_8006D4D4;
+    entity->vtable = &GUARD_FLASH_VTABLE;
 }
 
 extern EntityVtable D_8006D524;
@@ -1411,9 +1441,9 @@ typedef struct Imperialdramon {
     /* 0x4AA */ u16 hitPending;      /* set by the hold's hits, cleared once their sparks are spawned */
     /* 0x4AC */ u16 special3Active;  /* set every frame of the hold; endMove lets the opponent go while it is set */
     /* 0x4AE */ s16 unk4AE;
-    /* 0x4B0 */ VECTOR carryPosition;     /* where the hold carries the opponent (func_8008DD50 returns it) */
+    /* 0x4B0 */ VECTOR carryPosition;     /* where the hold carries the opponent (stepCarry returns it) */
     /* 0x4C0 */ VECTOR carryLastPosition; /* carryPosition of the frame before */
-    /* 0x4D0 */ Vec3 carryForce;     /* func_8008DD50 hands it to func_80079C1C as the force */
+    /* 0x4D0 */ Vec3 carryForce;     /* Imperialdramon_stepCarry hands it to integrateForce as the force */
     /* 0x4DC */ s32 unk4DC;
     /* 0x4E0 */ Vec3 carryVelocity;  /* and this as the velocity */
     /* 0x4EC */ s32 unk4EC;
@@ -1421,7 +1451,8 @@ typedef struct Imperialdramon {
 } Imperialdramon;
 
 void Imperialdramon_destroy(Entity *entity, s32 flags);
-Particle *Particle_init(Particle *particle, SpriteAnimRow *anim, VECTOR *pos, VECTOR *vel, s32 size, u32 color, s32 flags);
+Particle *Particle_init(Particle *particle, SpriteAnimRow *anim, VECTOR *pos, VECTOR *vel, s32 size, u32 color,
+                        s32 flags);
 
 void Particle_tick(Particle *particle, s32 arg);
 
@@ -1431,7 +1462,7 @@ extern VECTOR AXIS_Z;
 
 void Projectile_spawnHitSpark(Projectile *projectile, Entity *target);
 
-void func_800A9428(Unk800A9944 *object, s32 flags);
+void SakuyamonSpecial3Hitbox_destroy(SakuyamonSpecial3Hitbox *object, s32 flags);
 
 /* A sample of a trail: where one of its points was, and its color then. */
 typedef struct TrailSample {

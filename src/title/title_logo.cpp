@@ -59,10 +59,11 @@ typedef struct TitleSparkle {
 } TitleSparkle;
 
 #if VERSION_JP
-/* The entity class of vtable D_800645E4 (func_80068E0C, Japan only, which nothing makes): a semi-transparent
- * quad that waits, then drifts from a random point of an ellipse to (256, 240) in 0x78 frames, growing and
- * fading. Positions are 20.12 fixed point. */
-typedef struct Unk800645E4 {
+/* The entity class of vtable TITLE_LETTER_VTABLE (TitleLetter_init, Japan only, which nothing makes): a letter
+ * of a 7-letter word (TITLE_LETTERS: the second and the fourth are one glyph of the strip) that waits, then
+ * drifts from a random point of an ellipse to (256, 240) in 0x78 frames as a semi-transparent quad, growing
+ * and fading. Positions are 20.12 fixed point. */
+typedef struct TitleLetter {
     /* 0x00 */ Entity entity;
     /* 0x18 */ s32 x;
     /* 0x1C */ s32 y;
@@ -70,12 +71,12 @@ typedef struct Unk800645E4 {
     /* 0x24 */ s32 vy;
     /* 0x28 */ s32 scale; /* 0x1000 for 1 */
     /* 0x2C */ s32 frame; /* starts at -20 times its index: a delay, drawn from 0 */
-    /* 0x30 */ u8 unk30;  /* a pair from D_80064664, picked by the index; the draw scales unk31 */
-    /* 0x31 */ u8 unk31;
+    /* 0x30 */ u8 u;      /* its glyph in the strip at v 0xB2 of page 0x2A (TITLE_LETTERS, by its index) */
+    /* 0x31 */ u8 width;  /* of the glyph, in texels; the draw scales it */
     /* 0x32 */ u8 brightness; /* 0xF0, down by 1 a frame */
     /* 0x33 */ u8 unk33;
-    /* 0x34 */ u16 unk34;
-} Unk800645E4;
+    /* 0x34 */ u16 clut;
+} TitleLetter;
 
 /* TitleLogoPiece's phases (TitleLogoPiece_tick) */
 #define TITLE_LOGO_PIECE_WAIT 0   /* until the timer, negative, reaches 0 */
@@ -125,7 +126,7 @@ EXTERN_C_BEGIN
 extern EntityVtable TITLE_SPARKLE_VTABLE;
 extern EntityVtable TITLE_STREAK_VTABLE;
 #if VERSION_JP
-extern EntityVtable D_800645E4;
+extern EntityVtable TITLE_LETTER_VTABLE;
 extern EntityVtable TITLE_LOGO_PIECE_VTABLE;
 #endif
 
@@ -144,7 +145,7 @@ void TitleLogoTask_initTunnel(TitleLogoTask *task);
 void TitleLogoTask_readClut(TitleLogoTask *task);
 void TitleLogoTask_pulseClut(TitleLogoTask *task);
 #endif
-void func_80067CC4(TitleLogoTask *task);
+void TitleLogoTask_drawTunnel(TitleLogoTask *task);
 void TitleLogoTask_drawRingLines(TitleLogoTask *task);
 void TitleLogoTask_drawPanels(TitleLogoTask *task);
 void TitleLogoTask_drawLogo(TitleLogoTask *task, u_long *ot);
@@ -160,10 +161,10 @@ TitleLogoPiece *TitleLogoPiece_init(TitleLogoPiece *piece, TitleLogoTask *owner,
 void TitleLogoPiece_destroy(Entity *entity, s32 flags);
 void TitleLogoPiece_tick(TitleLogoPiece *piece, TitleLogoTask *owner);
 void TitleLogoPiece_draw(TitleLogoPiece *piece);
-Unk800645E4 *func_80068E0C(Unk800645E4 *quad, TitleLogoTask *owner, s32 index, u16 unk34);
-void func_80068F6C(Entity *entity, s32 flags);
-void func_80068FC0(Unk800645E4 *quad);
-void func_80069064(Unk800645E4 *quad);
+TitleLetter *TitleLetter_init(TitleLetter *letter, TitleLogoTask *owner, s32 index, u16 clut);
+void TitleLetter_destroy(Entity *entity, s32 flags);
+void TitleLetter_tick(TitleLetter *letter);
+void TitleLetter_draw(TitleLetter *letter);
 #endif
 TitleStreak *TitleStreak_init(TitleStreak *streak, TitleLogoTask *owner);
 void TitleStreak_destroy(Entity *entity, s32 flags);
@@ -206,7 +207,7 @@ TitleLogoTask::TitleLogoTask(SystemContext *context) : Task(0x2000, "Title Logo"
     this->logoBrightness = 0x80;
     this->logoScale = 0;
 #if VERSION_US
-    this->unk6FA = 0;
+    this->logoPhase = 0;
     this->shakeX = 0;
     this->shakeY = 0;
 #endif
@@ -337,7 +338,7 @@ void TitleLogoTask::tick(s32 arg) {
         this->copyright->color = gray | (gray << 8) | (gray << 16);
         PRIM_BUFFER_FREE = (u8 *)spriteDraw(this->copyright, PRIM_BUFFER_FREE, ot);
     }
-    func_80067CC4(this);
+    TitleLogoTask_drawTunnel(this);
     if (this->lineLevel != 0) {
         if (!(this->spawnCounter & 3)) {
             Entity *entity = NEW_ENTITY_OF(TitleStreak, TitleStreak_init, this);
@@ -465,7 +466,7 @@ void TitleLogoTask::tick(s32 arg) {
         this->sprites[2]->color = color;
         PRIM_BUFFER_FREE = (u8 *)spriteDraw(this->sprites[2], PRIM_BUFFER_FREE, ot);
     }
-    if (this->step == TITLE_LOGO_STEP_SHOW_LOGO && this->unk6FA == 2) {
+    if (this->step == TITLE_LOGO_STEP_SHOW_LOGO && this->logoPhase == 2) {
         this->sprites[1]->x = this->shakeX + 0x74;
         this->sprites[1]->y = this->shakeY + 0x52;
         this->sprites[1]->color = 0x808080;
@@ -480,8 +481,8 @@ void TitleLogoTask::tick(s32 arg) {
     }
     TitleLogoTask_drawLogo(this, ot);
     TitleLogoTask_drawPressStart(this, ot);
-    func_80067CC4(this);
-    if (this->unk110C != 0) {
+    TitleLogoTask_drawTunnel(this);
+    if (this->makeStreaks != 0) {
         if (!(this->spawnCounter & 3)) {
             Entity *entity = NEW_ENTITY_OF(TitleStreak, TitleStreak_init, this);
 
@@ -516,9 +517,9 @@ void TitleLogoTask::stepWait() {
     TitleLogoTask_checkSkip(this);
 }
 
-/* The US logo's entrance over 0x78 frames: brightens the logo by 3 a frame; its scale grows to 0x1800
- * (phase 0), shrinks back to 0x1000 (phase 1), then 0x6FC and 0x6FE shake with sines over a growing
- * divisor (phase 2); 0x60 follows the frame (x 80 / 60). Then clears the shake and moves to the next step.
+/* The US logo's entrance over 0x78 frames: brightens the logo by 3 a frame; by logoPhase, its scale grows to
+ * 0x1800 (0), shrinks back to 0x1000 (1), then shakeX and shakeY shake with sines over a growing divisor (2);
+ * shownCopyrightLevel follows the frame (x 80 / 60). Then clears the shake and moves to the next step.
  * Start or circle skips ahead (TitleLogoTask_checkSkip). */
 void TitleLogoTask::stepShowLogo() {
     s32 frame;
@@ -530,13 +531,13 @@ void TitleLogoTask::stepShowLogo() {
     if (this->logoBrightness > 0xFF) {
         this->logoBrightness = 0xFF;
     }
-    switch (this->unk6FA) {
+    switch (this->logoPhase) {
     case 0:
         this->logoScale = ((this->stepFrame << 15) / 60) >> 1;
         if (this->logoScale < 0x1800) {
             break;
         }
-        this->unk6FA++;
+        this->logoPhase++;
         /* fallthrough */
     case 1:
         /* The match depends on the doubling written apart from the * 100: as * 200, gcc builds
@@ -546,7 +547,7 @@ void TitleLogoTask::stepShowLogo() {
             break;
         }
         this->logoScale = 0x1000;
-        this->unk6FA++;
+        this->logoPhase++;
         /* fallthrough */
     case 2: {
         s32 t = this->stepFrame - 34;
@@ -641,15 +642,19 @@ void TitleLogoTask::stepFadeOut() {
     this->step = TITLE_LOGO_STEP_END;
 }
 
+/* Step 6 of TITLE_LOGO_STEPS, empty: stepFadeOut ends the steps before it. */
 void func_80067B60(void) {
 }
 
+/* Step 7 of TITLE_LOGO_STEPS, empty: stepFadeOut ends the steps before it. */
 void func_80067B68(void) {
 }
 
+/* Step 8 of TITLE_LOGO_STEPS, empty: stepFadeOut ends the steps before it. */
 void func_80067B70(void) {
 }
 
+/* Step 9 of TITLE_LOGO_STEPS, empty: stepFadeOut ends the steps before it. */
 void func_80067B78(void) {
 }
 
@@ -664,7 +669,7 @@ void TitleLogoTask_initTunnel(TitleLogoTask *task) {
 #if VERSION_JP
     task->lineLevel = 1;
 #else
-    task->unk110C = 1;
+    task->makeStreaks = 1;
 #endif
     /* counted up: loop.c reverses this loop (invariant stores only), as the game's countdown from [15] shows */
     for (i = 0; i < 16; i++) {
@@ -687,9 +692,9 @@ void TitleLogoTask_initTunnel(TitleLogoTask *task) {
     MoveImage(&rect, 0x220, 64);
 }
 
-/* Draws the object's two parts: both callees write primitives at PRIM_BUFFER_FREE. The US build calls
- * TitleLogoTask_pulseClut first. */
-void func_80067CC4(TitleLogoTask *task) {
+/* Draws the tunnel: its walls, then its rings' lines, both written at PRIM_BUFFER_FREE. The US build pulses
+ * its CLUT first (TitleLogoTask_pulseClut). */
+void TitleLogoTask_drawTunnel(TitleLogoTask *task) {
 #if VERSION_US
     TitleLogoTask_pulseClut(task);
 #endif
@@ -700,9 +705,9 @@ void func_80067CC4(TitleLogoTask *task) {
 INCLUDE_ASM("title/nonmatchings/title_logo", TitleLogoTask_drawRingLines);
 
 /* Draws the tunnel's walls: between each of the first five rings and the next, 32 shaded POLY_GT4 panels (page 8,
- * the CLUT at (0x200, 0xFF), US 0xFD, 16 texels of a 12-panel strip each, scrolling with spawnCounter), turned by TITLE_SPIN 0x800 in
- * front of the camera. A ring's brightness is ring * 21 / 80 of the shown level (up to 80), raised by the step's
- * frame while the logo hides. Nothing while the level is 0. */
+ * the CLUT at (0x200, 0xFF), US 0xFD, 16 texels of a 12-panel strip each, scrolling with spawnCounter), turned
+ * by TITLE_SPIN 0x800 in front of the camera. A ring's brightness is ring * 21 / 80 of the shown level (up to
+ * 80), raised by the step's frame while the logo hides. Nothing while the level is 0. */
 void TitleLogoTask_drawPanels(TitleLogoTask *task) {
     MATRIX m;
     PolyGT4Shape shape;
@@ -908,8 +913,8 @@ void TitleLogoTask_drawPressStart(TitleLogoTask *task, u_long *ot) {
 }
 
 /* On Start or circle on either pad: destroys the group's entities and moves to the wait for Start, the
- * logo at full (brightness 0xFF, scale 0x1000, 0x60 = 0x50); the US build also clears 0x110C and the
- * shake at 0x6FC and 0x6FE. */
+ * logo at full (brightness 0xFF, scale 0x1000, shownCopyrightLevel 0x50); the US build also clears makeStreaks
+ * and the shake. */
 void TitleLogoTask_checkSkip(TitleLogoTask *task) {
     PadManager *pads = PAD_MANAGER_INSTANCE;
 
@@ -922,7 +927,7 @@ void TitleLogoTask_checkSkip(TitleLogoTask *task) {
         task->shownCopyrightLevel = 0x50;
         task->step = TITLE_LOGO_STEP_WAIT_START;
 #if VERSION_US
-        task->unk110C = 0;
+        task->makeStreaks = 0;
         task->shakeX = 0;
         task->shakeY = 0;
 #endif
@@ -1086,71 +1091,71 @@ void TitleLogoPiece_draw(TitleLogoPiece *piece) {
     }
 }
 
-/* the (unk30, unk31) pair of each index of Unk800645E4. The match depends on the const: its loads move above
- * the stores to the object. */
-extern const u8 D_80064664[][2];
+/* the (u, width) of each letter's glyph, by TitleLetter's index. The match depends on the const: its loads move
+ * above the stores to the object. */
+extern const u8 TITLE_LETTERS[][2];
 
-/* Unk800645E4's constructor: starts at a random point of the ellipse around (256, 240) (radii 0x180 and 0x1E0
+/* TitleLetter's constructor: starts at a random point of the ellipse around (256, 240) (radii 0x180 and 0x1E0
  * in 20.12, the angle spread by index), heading there in 0x78 frames after a delay of 20 frames per index. */
-Unk800645E4 *func_80068E0C(Unk800645E4 *quad, TitleLogoTask *owner, s32 index, u16 unk34) {
+TitleLetter *TitleLetter_init(TitleLetter *letter, TitleLogoTask *owner, s32 index, u16 clut) {
     s32 angle;
 
-    entityInit(&quad->entity, 0);
-    quad->entity.vtable = &D_800645E4;
+    entityInit(&letter->entity, 0);
+    letter->entity.vtable = &TITLE_LETTER_VTABLE;
     angle = index * 0x249 + (mersenneTwisterGenerate(&owner->random) & 0x7FF);
-    quad->x = 0x100000 - COS_SIN_TABLE[angle & 0xFFF].cos * 0x180;
-    quad->y = 0xF0000 - COS_SIN_TABLE[angle & 0xFFF].sin * 0x1E0;
-    quad->vx = (0x100000 - quad->x) / 0x78;
-    quad->vy = (0xF0000 - quad->y) / 0x78;
-    quad->scale = 0x1000;
-    quad->frame = -index * 20;
-    quad->unk30 = D_80064664[index][0];
-    quad->unk31 = D_80064664[index][1];
-    quad->brightness = 0xF0;
-    quad->unk34 = unk34;
-    return quad;
+    letter->x = 0x100000 - COS_SIN_TABLE[angle & 0xFFF].cos * 0x180;
+    letter->y = 0xF0000 - COS_SIN_TABLE[angle & 0xFFF].sin * 0x1E0;
+    letter->vx = (0x100000 - letter->x) / 0x78;
+    letter->vy = (0xF0000 - letter->y) / 0x78;
+    letter->scale = 0x1000;
+    letter->frame = -index * 20;
+    letter->u = TITLE_LETTERS[index][0];
+    letter->width = TITLE_LETTERS[index][1];
+    letter->brightness = 0xF0;
+    letter->clut = clut;
+    return letter;
 }
 
-/* The destructor of the entity class of vtable D_800645E4, which func_80068E0C installs. */
-void func_80068F6C(Entity *entity, s32 flags) {
-    entity->vtable = &D_800645E4;
+/* The destructor of the entity class of vtable TITLE_LETTER_VTABLE, which TitleLetter_init installs. */
+void TitleLetter_destroy(Entity *entity, s32 flags) {
+    entity->vtable = &TITLE_LETTER_VTABLE;
     entityDestroy(entity, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(entity);
     }
 }
 
-/* Unk800645E4's tick: once its delay is over it moves, grows by 0x33 and fades by 1 a frame; it deletes
+/* TitleLetter's tick: once its delay is over it moves, grows by 0x33 and fades by 1 a frame; it deletes
  * itself after frame 0xF0. */
-void func_80068FC0(Unk800645E4 *quad) {
-    if (quad->frame > 0) {
-        quad->x += quad->vx;
-        quad->y += quad->vy;
-        quad->scale += 0x33;
-        quad->brightness--;
+void TitleLetter_tick(TitleLetter *letter) {
+    if (letter->frame > 0) {
+        letter->x += letter->vx;
+        letter->y += letter->vy;
+        letter->scale += 0x33;
+        letter->brightness--;
     }
-    if (++quad->frame > 0xF0) {
-        entityDelete(&quad->entity);
+    if (++letter->frame > 0xF0) {
+        entityDelete(&letter->entity);
     }
 }
 
-/* Unk800645E4's draw, from frame 0: a semi-transparent POLY_FT4 of the unk31 by 60 texels at (unk30, 0xB2) of
- * page 0x2A, clut unk34, scaled by scale and centred on (x, y), its shade brightness * 192 / 240. */
-void func_80069064(Unk800645E4 *quad) {
+/* TitleLetter's draw, from frame 0: a semi-transparent POLY_FT4 of the width by 60 texels at (u, 0xB2) of
+ * page 0x2A with its clut, scaled by scale and centred on (x, y), its shade brightness * 192 / 240. */
+void TitleLetter_draw(TitleLetter *letter) {
     u_long *ot;
     s16 w, h, left, top;
     u8 shade;
     POLY_FT4 *poly;
 
-    if (quad->frame < 0) {
+    if (letter->frame < 0) {
         return;
     }
     ot = FRAME_OT.firstDrawn + 3;
-    w = (quad->scale * quad->unk31) >> 12;
-    h = (quad->scale * 60) >> 12;
-    left = (quad->x >> 12) - (w >> 1);
-    top = (quad->y >> 12) - (h >> 1);
-    shade = quad->brightness * 192 / 240;
+    w = (letter->scale * letter->width) >> 12;
+    h = (letter->scale * 60) >> 12;
+    left = (letter->x >> 12) - (w >> 1);
+    top = (letter->y >> 12) - (h >> 1);
+    shade = letter->brightness * 192 / 240;
     poly = allocPolyFT4();
     poly->r0 = shade;
     poly->g0 = shade;
@@ -1163,16 +1168,16 @@ void func_80069064(Unk800645E4 *quad) {
     poly->y2 = top + h;
     poly->x3 = left + w;
     poly->y3 = top + h;
-    poly->u0 = quad->unk30;
+    poly->u0 = letter->u;
     poly->v0 = 0xB2;
-    poly->u1 = quad->unk30 + quad->unk31;
+    poly->u1 = letter->u + letter->width;
     poly->v1 = 0xB2;
-    poly->u2 = quad->unk30;
+    poly->u2 = letter->u;
     poly->v2 = 0xEE;
-    poly->u3 = quad->unk30 + quad->unk31;
+    poly->u3 = letter->u + letter->width;
     poly->v3 = 0xEE;
     poly->tpage = 0x2A;
-    poly->clut = quad->unk34;
+    poly->clut = letter->clut;
     SetSemiTrans(poly, 1);
     AddPrim(ot, poly);
 }
@@ -1241,7 +1246,7 @@ void TitleStreak_draw(TitleStreak *streak) {
     s16 y;
 
 #if VERSION_US
-    if (streak->owner->unk110C == 0) {
+    if (streak->owner->makeStreaks == 0) {
         return;
     }
 #endif
@@ -1344,10 +1349,10 @@ INCLUDE_RODATA("title/nonmatchings/title_logo", SPARKLE_CORNERS);
 INCLUDE_RODATA("title/nonmatchings/title_logo", TITLE_SPARKLE_VTABLE);
 INCLUDE_RODATA("title/nonmatchings/title_logo", TITLE_STREAK_VTABLE);
 #if VERSION_JP
-INCLUDE_RODATA("title/nonmatchings/title_logo", D_800645E4);
+INCLUDE_RODATA("title/nonmatchings/title_logo", TITLE_LETTER_VTABLE);
 INCLUDE_RODATA("title/nonmatchings/title_logo", TITLE_LOGO_PIECE_VTABLE);
 #endif
 INCLUDE_RODATA("title/nonmatchings/title_logo", _vt.13TitleLogoTask);
 #if VERSION_JP
-INCLUDE_RODATA("title/nonmatchings/title_logo", D_80064664);
+INCLUDE_RODATA("title/nonmatchings/title_logo", TITLE_LETTERS);
 #endif

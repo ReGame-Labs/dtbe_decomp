@@ -55,7 +55,7 @@ void Terriermon_crouchAttack(Fighter *this, s32 frame) {
     FighterParams *table;
     s32 vx;
 
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     table = Fighter_getParams(this);
     if (frame == 0) {
         Fighter_playActionClip(this, FIGHTER_CLIP_CROUCH_ATTACK, 0, 0, -1);
@@ -144,7 +144,7 @@ void Terriermon_throw(Fighter *this, s32 frame) {
  * frame 14 the force brakes a sixteenth of the horizontal velocity. */
 void Terriermon_special1(Fighter *this, s32 frame) {
     Fighter_special1(this, frame);
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     if (frame == 1) {
         Terriermon_spawnSpecial1Effect(this);
         Fighter_playVoice(this, 0xFB);
@@ -162,7 +162,7 @@ void Terriermon_special1(Fighter *this, s32 frame) {
  * by 0x3000 at frame 13; until frame 14 the force brakes a sixteenth of the horizontal velocity and all of a fall. */
 void Terriermon_airSpecial1(Fighter *this, s32 frame) {
     Fighter_airSpecial1(this, frame);
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     if (frame == 1) {
         Terriermon_spawnSpecial1Effect(this);
         Fighter_playVoice(this, 0xFB);
@@ -223,7 +223,7 @@ void Terriermon_special2(Terriermon *this, s32 frame) {
     s32 odd;
 
     Fighter_special2(&this->base, frame);
-    func_80079AE4(&this->base);
+    Fighter_lockSteering(&this->base);
     if (frame == 0) {
         Fighter_playVoice(&this->base, 0xFC);
         Fighter_playSound(&this->base, 0xF8);
@@ -287,7 +287,7 @@ void Terriermon_airSpecial2(Terriermon *this, s32 frame) {
     s32 odd;
 
     Fighter_special2(&this->base, frame);
-    func_80079AE4(&this->base);
+    Fighter_lockSteering(&this->base);
     if (frame == 0) {
         Fighter_playVoice(&this->base, 0xFC);
         Fighter_playSound(&this->base, 0xF8);
@@ -429,7 +429,7 @@ static inline Entity *TerriermonSpecial2Hitbox_newFlash(TerriermonSpecial2Hitbox
     Entity *child = allocEntityMemory(0x58);
 
     if (child != NULL) {
-        func_8006D4D4_initSized(entityOperatorNewAt(0x58, child), (VECTOR *)&this->position, 0x40, 0xA0A0A0);
+        GuardFlash_initInline(entityOperatorNewAt(0x58, child), (VECTOR *)&this->position, 0x40, 0xA0A0A0);
     }
     return child;
 }
@@ -527,7 +527,7 @@ void TerriermonSpecial1Projectile_draw(Projectile *this, Camera *arg) {
     }
     u = 0x20;
     shape.flags = 0;
-    vramY = this->unkBC;
+    vramY = this->vramY;
     if (dir > 0) {
         shape.corners[0] = &corners[0];
         shape.corners[1] = &corners[1];

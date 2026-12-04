@@ -10,13 +10,14 @@
 #include "engine/task/entity.h"
 #include "stdio.h"
 
-/* The entity class of virtual table D_800D4004. */
-typedef struct Unk800D4FC8 {
+/* A grid of lines that scrolls (St02Grid_init, virtual table ST02_GRID_VTABLE, 0x1C bytes), made by
+ * StageTurn_startRound. */
+typedef struct St02Grid {
     /* 0x00 */ Entity entity;
-    /* 0x18 */ s32 unk18;
-} Unk800D4FC8;
+    /* 0x18 */ s32 scroll; /* + 0x40 a tick */
+} St02Grid;
 
-extern EntityVtable D_800D4004;
+extern EntityVtable ST02_GRID_VTABLE;
 
 /* The text terminal on the stage's mesh 15 (St02Terminal_init, virtual table ST02_TERMINAL_VTABLE, 0x1F8 bytes).
  * Strings go into a ring of 0x100 characters (St02Terminal_print), which St02Terminal_putNextChar moves into a
@@ -42,7 +43,7 @@ typedef struct StageTurn {
     /* 0xD38 */ s32 phase; /* StageTurnPhase (StageTurn_tickScenery) */
     /* 0xD3C */ s32 angle; /* the arena's turn about z (st02_placeFighters, StageTurn_tick) */
     /* 0xD40 */ s32 turnLeft;    /* of the current turn, applied 0x20 a frame in TURN_PHASE_TURN */
-    /* 0xD44 */ s32 boxPattern;  /* the row of D_800D394C the next falling boxes use, 0 to 2 */
+    /* 0xD44 */ s32 boxPattern;  /* the row of ST02_BOX_PATTERNS the next St02Box use, 0 to 2 */
     /* 0xD48 */ s32 phaseFrames; /* frames since the phase started */
     /* 0xD4C */ s32 roundOver;   /* Fight_isRoundOver, latched once set */
     /* 0xD50 */ u32 terminal; /* the St02Terminal's handle (StageTurn_startRound) */
@@ -68,23 +69,14 @@ extern VtableEntry STAGE_TURN_VTABLE[];
 extern EntityVtable ST02_MESH_DRAWER_VTABLE;
 extern EntityVtable ST02_MESH_MOVER_VTABLE;
 
-/* A row of the table that StageTurn_startRound hands to createItemSpawner (ST02_POINTS, ended by unk0 = -1); x and y
- * receive the same row of D_800D40A4 transformed (st02_turnPoints). */
-typedef struct Unk800D4114 {
-    /* 0x0 */ s16 unk0;
-    /* 0x2 */ s16 unk2;
-    /* 0x4 */ s16 x;
-    /* 0x6 */ s16 y;
-    /* 0x8 */ s16 unk8;
-} Unk800D4114;
+extern VECTOR ST02_ITEM_SPAWN_POSITIONS[7]; /* the spawn points' positions at angle 0 */
+extern ItemSpawnPoint ST02_ITEM_SPAWN_POINTS[];
 
-extern VECTOR D_800D40A4[7];
-extern Unk800D4114 ST02_POINTS[];
-
-/* Transforms the seven points of D_800D40A4 by matrix and stores their x and y in ST02_POINTS's rows. */
+/* Turns the seven ST02_ITEM_SPAWN_POSITIONS by matrix (the arena's turn) into the x and y of
+ * ST02_ITEM_SPAWN_POINTS. */
 void st02_turnPoints(MATRIX *matrix) {
-    Unk800D4114 *row = ST02_POINTS;
-    VECTOR *point = D_800D40A4;
+    ItemSpawnPoint *row = ST02_ITEM_SPAWN_POINTS;
+    VECTOR *point = ST02_ITEM_SPAWN_POSITIONS;
     VECTOR out;
     s32 i;
 
@@ -105,6 +97,9 @@ StageTurn *StageTurn_init(StageTurn *this) {
     return this;
 }
 
+/* Not matched yet. A round's start: Fight_startRound, the node entities, the bounds, the St02Terminal on mesh 15
+ * (its handle in terminal), its own fields cleared (angle 0, Fight_setMapAngle), six St02SpinningSprite in a ring, the
+ * St02Grid and the item spawner (createItemSpawner, ST02_ITEM_SPAWN_POINTS, 3 items). */
 INCLUDE_ASM("st02/nonmatchings/st02", StageTurn_startRound);
 
 /* A block of the scenery (St02Block_init, virtual table ST02_BLOCK_VTABLE, 0x78 bytes), made for a node of the
@@ -115,25 +110,32 @@ typedef struct St02Block {
     /* 0x18 */ MeshScene *scene;
     /* 0x1C */ Mesh *mesh; /* the node's */
     /* 0x20 */ s32 node;
-    /* 0x24 */ s32 unk24; /* bit 0 of an argument */
-    /* 0x28 */ s32 state;
-    /* 0x2C */ s32 unk2C;
-    /* 0x30 */ s32 unk30;
-    /* 0x34 */ s32 unk34; /* a count of frames */
+    /* 0x24 */ s32 shape; /* 0 or 1: which outline St02Block_draw draws (StageTurn_createNodeEntity) */
+    /* 0x28 */ s32 state; /* St02BlockState */
+    /* 0x2C */ s32 brightness; /* of the outline, 0x80 while shown */
+    /* 0x30 */ s32 scale; /* of the outline, 0x1000 = 1 (matrixScale) */
+    /* 0x34 */ s32 frames; /* stood on while shown, then counted down while gone */
     /* 0x38 */ char hideText[0x20]; /* "block -c%02d" with the node */
     /* 0x58 */ char showText[0x20]; /* "block -r%02d" with the node */
 } St02Block;
+
+/* St02Block's states (St02Block_tick). */
+typedef enum St02BlockState {
+    BLOCK_SHOWN,     /* its node shown, counting the frames it is stood on */
+    BLOCK_GONE,      /* its node hidden */
+    BLOCK_RETURNING, /* its outline brightening before the node is shown */
+} St02BlockState;
 
 /* The screen of node 15: its quads scroll at four angles (St02Screen_init, virtual table ST02_SCREEN_VTABLE,
  * 0xA0 bytes), made for a mesh of the stage (StageTurn_createNodeEntity). */
 typedef struct St02Screen {
     /* 0x00 */ Entity entity;
     /* 0x18 */ Mesh *mesh;
-    /* 0x1C */ s32 unk1C; /* 0x1000 down to -0x1200 by 0x10, again and again */
+    /* 0x1C */ s32 scroll; /* 0x1000 down to -0x1200 by 0x10, again and again (St02Screen_drawScroll) */
     /* 0x20 */ s32 unk20[32];
 } St02Screen;
 
-St02Block *St02Block_init(St02Block *this, MeshScene *scene, s32 node, s32 unk24);
+St02Block *St02Block_init(St02Block *this, MeshScene *scene, s32 node, s32 shape);
 StageMeshMover *St02MeshMover_init(StageMeshMover *this, Mesh *mesh, Vec3 *pos);
 St02Screen *St02Screen_init(St02Screen *this, Mesh *mesh);
 St02MeshDrawer *St02MeshDrawer_init(St02MeshDrawer *this, Mesh *mesh, Fight *owner);
@@ -145,8 +147,8 @@ static inline Entity *st02_newMeshMover(Mesh *mesh, Vec3 *pos) {
     return &St02MeshMover_init(entityOperatorNew(sizeof(StageMeshMover)), mesh, pos)->entity;
 }
 
-/* The stage's override of Fight_createNodeEntity: nodes 0 and 13 hide their mesh and get a block (St02Block, unk24 0),
- * 1 and 10-12 too (unk24 1); 4 and 7 get a St02MeshMover at the node's world translation; 2's mesh leaves the scene's
+/* The stage's override of Fight_createNodeEntity: nodes 0 and 13 hide their mesh and get a block (St02Block, shape 0),
+ * 1 and 10-12 too (shape 1); 4 and 7 get a St02MeshMover at the node's world translation; 2's mesh leaves the scene's
  * list and the node is hidden; 15 gets the St02Screen; 6, 8, 9 and 14 a St02MeshDrawer, added to the entities. Other
  * nodes get no entity. */
 Entity *StageTurn_createNodeEntity(StageTurn *this, s32 node, MeshScene *meshScene) {
@@ -203,18 +205,19 @@ Entity *StageTurn_createNodeEntity(StageTurn *this, s32 node, MeshScene *meshSce
     return NULL;
 }
 
-INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3864);
-INCLUDE_RODATA("st02/nonmatchings/st02", D_800D394C);
-/* The terminal's texts (pointers into .rodata, after D_800D3864's four turn angles). */
-extern u8 *D_800D84B8;    /* the intro */
-extern u8 *D_800D84BC;    /* after the countdown */
-extern u8 *D_800D84C0[4]; /* one per turn */
-extern u8 *D_800D84D0;    /* after a turn's text */
-extern u8 *D_800D84D4;    /* when the turn is done */
-extern u8 *D_800D84D8;    /* when the round is over */
+INCLUDE_RODATA("st02/nonmatchings/st02", ST02_TURN_ANGLES);
+INCLUDE_RODATA("st02/nonmatchings/st02", ST02_BOX_PATTERNS);
+/* The terminal's texts (pointers into .rodata, after ST02_TURN_ANGLES's four turn angles). */
+extern u8 *ST02_STR_BOOT;        /* the intro: "kernel ver2.22b", a login and "./start -v" */
+extern u8 *ST02_STR_READY;       /* after the countdown: "Ready Fight!" */
+extern u8 *ST02_STR_ROTATE[4];   /* one per turn: "rotate -lq", "-rq", "-lh", "-rh" */
+extern u8 *ST02_STR_CREATE_BOX;  /* after a turn's text: "create box" */
+extern u8 *ST02_STR_RELEASE_BOX; /* when the turn is done: "release box" */
+extern u8 *ST02_STR_EXIT;        /* when the round is over: "exit battle." */
 
-extern s32 D_800D3864[4];      /* the angle of each turn: -0x400, 0x400, -0x800, 0x800 */
-extern VECTOR D_800D394C[3][4]; /* the positions of the four falling boxes, per pattern */
+/* the angle of each turn: left and right quarter turns, left and right half turns (ST02_STR_ROTATE) */
+extern s32 ST02_TURN_ANGLES[4];
+extern VECTOR ST02_BOX_PATTERNS[3][4]; /* the positions of the four St02Box, per pattern */
 
 /* The sounds of the turns. */
 enum {
@@ -227,10 +230,10 @@ void st02_startCameraSwing(StageTurn *this);
 void st02_printText(StageTurn *this, u8 *text);
 void st02_printTextAt(StageTurn *this, u8 *text, s32 column, s32 row);
 void st02_closeTerminal(StageTurn *this);
-void func_800D4DE4(StageTurn *this);
+void st02_saveFighterPoints(StageTurn *this);
 void st02_placeFighters(StageTurn *this);
-struct Unk800D554C *func_800D554C(struct Unk800D554C *this, MeshScene *scene, Vec3 *position);
-struct Unk800D73E8 *func_800D73E8(struct Unk800D73E8 *this, Mesh *mesh, s32 flags);
+struct St02Box *St02Box_init(struct St02Box *this, MeshScene *scene, Vec3 *position);
+struct St02TurnSign *St02TurnSign_init(struct St02TurnSign *this, Mesh *mesh, s32 turn);
 
 /* The four box positions of a pattern. The match depends on the table passing through this parameter: its address is
  * then made before the index is read, which leaves the scheduler a free slot for the loop counter before the call. */
@@ -239,7 +242,7 @@ static inline VECTOR *st02_getBoxPattern(VECTOR (*patterns)[4], s32 pattern) {
 }
 
 /* The stage's scenery tick: the terminal's intro and countdown, then every so often a random turn of the arena: its
- * text, the screen mesh's entity (Unk800D73E8), four falling boxes (Unk800D554C), the camera swing with fighters
+ * text, its St02TurnSign on the screen mesh, four St02Box ("create box"), the camera swing with fighters
  * frozen, the turn by 0x20 a frame, and a wait of 300 frames. The text when the round is over closes the terminal. */
 void StageTurn_tickScenery(StageTurn *this) {
     char text[8];
@@ -251,14 +254,14 @@ void StageTurn_tickScenery(StageTurn *this) {
     if (this->roundOver == 0) {
         this->roundOver = Fight_isRoundOver(&this->base);
         if (this->roundOver != 0) {
-            st02_printText(this, D_800D84D8);
+            st02_printText(this, ST02_STR_EXIT);
             st02_closeTerminal(this);
         }
     }
     switch (this->phase) {
         case TURN_PHASE_INTRO:
             if (this->phaseFrames == 0) {
-                st02_printText(this, D_800D84B8);
+                st02_printText(this, ST02_STR_BOOT);
             }
             if (this->phaseFrames > 50) {
                 this->phase = TURN_PHASE_COUNTDOWN;
@@ -270,7 +273,7 @@ void StageTurn_tickScenery(StageTurn *this) {
                 st02_printTextAt(this, text, 9, 8);
             }
             if (this->phaseFrames == 90) {
-                st02_printText(this, D_800D84BC);
+                st02_printText(this, ST02_STR_READY);
             }
             if (this->phaseFrames > 120) {
                 this->phase = TURN_PHASE_WAIT;
@@ -280,23 +283,23 @@ void StageTurn_tickScenery(StageTurn *this) {
             Mesh *screen;
             VECTOR *position;
 
-            if (func_8006F144(&this->base) != 0) {
+            if (Fight_isPlayHeld(&this->base) != 0) {
                 break;
             }
             if (Fight_random(&this->base) & 0x1FF) {
                 break;
             }
             turn = Fight_random(&this->base) & 3;
-            st02_printText(this, D_800D84C0[turn]);
-            this->turnLeft = D_800D3864[turn];
+            st02_printText(this, ST02_STR_ROTATE[turn]);
+            this->turnLeft = ST02_TURN_ANGLES[turn];
             meshScene = Fight_getMeshScene(&this->base);
             screen = meshSceneGetMesh(meshScene, 15);
-            /* 0x34 and 0xC0: the sizes of Unk800D73E8 and Unk800D554C */
-            Fight_addStageEntity(&this->base, NEW_ENTITY(0x34, func_800D73E8, screen, turn));
-            st02_printText(this, D_800D84D0);
-            position = st02_getBoxPattern(D_800D394C, this->boxPattern);
+            /* 0x34 and 0xC0: the sizes of St02TurnSign and St02Box */
+            Fight_addStageEntity(&this->base, NEW_ENTITY(0x34, St02TurnSign_init, screen, turn));
+            st02_printText(this, ST02_STR_CREATE_BOX);
+            position = st02_getBoxPattern(ST02_BOX_PATTERNS, this->boxPattern);
             for (i = 0; i < 4; i++) {
-                Fight_addStageEntity(&this->base, NEW_ENTITY(0xC0, func_800D554C, meshScene, (Vec3 *)position));
+                Fight_addStageEntity(&this->base, NEW_ENTITY(0xC0, St02Box_init, meshScene, (Vec3 *)position));
                 position++;
             }
             this->boxPattern++;
@@ -310,7 +313,7 @@ void StageTurn_tickScenery(StageTurn *this) {
             break;
         }
         case TURN_PHASE_SWING:
-            if (func_8006F144(&this->base) != 0) {
+            if (Fight_isPlayHeld(&this->base) != 0) {
                 return;
             }
             st02_startCameraSwing(this);
@@ -318,14 +321,14 @@ void StageTurn_tickScenery(StageTurn *this) {
                 soundControlPlaySound(&SOUND_CONTROL, ST02_SOUND_ALARM, 0);
             }
             if (this->phaseFrames > 60) {
-                func_800D4DE4(this);
+                st02_saveFighterPoints(this);
                 this->shakeFrames = 0x18;
                 this->phase = TURN_PHASE_TURN;
                 soundControlPlaySound(&SOUND_CONTROL, ST02_SOUND_TURN_START, 0);
             }
             break;
         case TURN_PHASE_TURN:
-            if (func_8006F104(&this->base) != 0) {
+            if (Fight_isEvolutionPlaying(&this->base) != 0) {
                 return;
             }
             if (!Fight_isRoundOver(&this->base)) {
@@ -336,10 +339,10 @@ void StageTurn_tickScenery(StageTurn *this) {
 
                 this->turnLeft -= step;
                 this->angle += step;
-                func_8006F1C4(&this->base, this->angle);
+                Fight_setMapAngle(&this->base, this->angle);
                 st02_placeFighters(this);
             } else {
-                st02_printText(this, D_800D84D4);
+                st02_printText(this, ST02_STR_RELEASE_BOX);
                 this->phaseFrames = 0;
 #if VERSION_US
                 /* the fighters stay frozen once the round is over */
@@ -368,7 +371,7 @@ void StageTurn_tickScenery(StageTurn *this) {
 }
 
 /* Not matched yet. Fight_tick, then the arena turned by its angle (matrixInitRotationZ, st02_turnPoints) and, unless
- * phase is TURN_PHASE_TURN, each fighter raised to at least twice the halfword at 0x2 of its Fighter_getParams table minus 0x900
+ * phase is TURN_PHASE_TURN, each fighter raised to at least twice its height (Fighter_getParams) minus 0x900
  * (Fighter_getPosition, Fighter_setPosition when y is lower). A draft written so is 11 differences off: the game
  * keeps 0x900 in a register ($s4) set before the loop, where GCC subtracts it as an addiu. A constant in a local
  * (before the loop or in it) and the expression twice with one Fighter_getParams call did not change that. */
@@ -436,9 +439,9 @@ static inline void clampToLimit(long *value, s32 limit) {
     *value = *value < -limit ? -limit : *value > limit ? limit : *value;
 }
 
-/* Keeps each fighter's point on the arena (st02_placeFighters' inverse): its position turned back by the arena's
+/* Saves each fighter's point on the arena (st02_placeFighters' inverse): its position turned back by the arena's
  * angle, x and y held within 0x8C0 less its height of the center, z 0. */
-void func_800D4DE4(StageTurn *this) {
+void st02_saveFighterPoints(StageTurn *this) {
     MATRIX rotation;
     VECTOR position;
     VECTOR *point;
@@ -451,7 +454,7 @@ void func_800D4DE4(StageTurn *this) {
         Fighter *fighter = Fight_getFighter(&this->base, side);
 
         limit = 0x8C0 - Fighter_getParams(fighter)->height;
-        func_8007A650(fighter, (Vec3 *)&position);
+        Fighter_getTopPosition(fighter, (Vec3 *)&position);
         point = &this->fighterPoints[side];
         matrixTransformVec(&rotation, point, &position);
         clampToLimit(&point->vx, limit);
@@ -460,8 +463,8 @@ void func_800D4DE4(StageTurn *this) {
     }
 }
 
-/* Puts each fighter at its point turned by the arena's angle, raised by the halfword at 0x2 of
- * its Fighter_getParams table, and clears its 0x3A4 and 0x3B0. */
+/* Puts each fighter at its point turned by the arena's angle, raised by its height (Fighter_getParams), and
+ * stops it (velocity cleared). */
 void st02_placeFighters(StageTurn *this) {
     MATRIX rotation;
     VECTOR position;
@@ -481,22 +484,22 @@ void st02_placeFighters(StageTurn *this) {
     }
 }
 
-/* Constructs an entity of the class of virtual table D_800D4004. */
-Unk800D4FC8 *func_800D4FC8(Unk800D4FC8 *this) {
+/* Constructs a St02Grid, not scrolled. */
+St02Grid *St02Grid_init(St02Grid *this) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_800D4004;
-    this->unk18 = 0;
+    this->entity.vtable = &ST02_GRID_VTABLE;
+    this->scroll = 0;
     return this;
 }
 
-/* Unk800D4FC8's tick: adds 0x40 to 0x18. */
-void func_800D5004(Unk800D4FC8 *this) {
-    this->unk18 += 0x40;
+/* St02Grid's tick: scrolls it by 0x40. */
+void St02Grid_tick(St02Grid *this) {
+    this->scroll += 0x40;
 }
 
-/* Not matched yet (BLOCKED.md): Unk800D4FC8's draw, a green floor grid of lines that scrolls with 0x18 (LINE_G3s
+/* Not matched yet (BLOCKED.md): St02Grid's draw, a green floor grid of lines that scrolls with scroll (LINE_G3s
  * across in steps of z, clipped LINE_G2s along it), each point the greener the nearer it is to x 0 and z 0. */
-INCLUDE_ASM("st02/nonmatchings/st02", func_800D5018);
+INCLUDE_ASM("st02/nonmatchings/st02", St02Grid_draw);
 
 /* A hit of the stage (St02Hit_init): game.bin's Hit without its owner, derived from CollisionOwner. */
 typedef struct St02Hit {
@@ -530,60 +533,69 @@ void St02Hit_apply(St02Hit *this, CollisionSphere *sum) {
     sum->hitKnockback.vz = z;
 }
 
-/* The entity class func_800D554C constructs for a stage object (mesh scene, position): a St02Hit part
- * at 0x18, a mesh of node 2 of the scene at 0x80 and the mesh's world position at 0x84 (func_800D5C24). */
-typedef struct Unk800D554C {
+/* A box of the turns (St02Box_init, virtual tables ST02_BOX_VTABLE and ST02_BOX_HIT_VTABLE for its St02Hit, 0xC0
+ * bytes): four are made with each turn's "create box" at a row of ST02_BOX_PATTERNS, on the screen mesh 15. Each is a
+ * copy of the scene's node 2 that blinks there until "release box" (TURN_PHASE_SETTLE), then falls with its hit
+ * sphere live and bursts when it lands or hits. */
+typedef struct St02Box {
     /* 0x00 */ Entity entity;
-    /* 0x18 */ St02Hit unk18;
+    /* 0x18 */ St02Hit hit;
     /* 0x30 */ u8 unk30[0x34 - 0x30];
-    /* 0x34 */ CollisionSphere part; /* of radius 0x80 at the position, for unk18; disabled at construction */
+    /* 0x34 */ CollisionSphere part; /* of radius 0x80 at the position, for hit; disabled at construction */
     /* 0x7C */ MeshScene *scene; /* meshSceneRelocateNodeTmd, meshSceneGetMesh */
     /* 0x80 */ Mesh *mesh;
-    /* 0x84 */ Vec3 unk84;  /* its y falls by func_800D5964's steps */
+    /* 0x84 */ Vec3 worldPosition; /* localPosition through mesh 15 (St02Box_updateWorldPosition); falls */
     /* 0x90 */ u8 unk90[0x94 - 0x90];
-    /* 0x94 */ Vec3 position;
+    /* 0x94 */ Vec3 localPosition; /* on mesh 15, the row of ST02_BOX_PATTERNS it was made at */
     /* 0xA0 */ u8 unkA0[0xA4 - 0xA0];
-    /* 0xA4 */ s32 fallSpeed; /* func_80079C1C's velocity.vy (func_800D5964) */
-    /* 0xA8 */ s32 state;      /* func_800D57A0: 0 blinks on the arena, 1 falls, 2 has landed */
-    /* 0xAC */ s32 burst;      /* set when it lands or is hit (func_800D5A1C); the next tick deletes it */
+    /* 0xA4 */ s32 fallSpeed; /* integrateForce's velocity.vy (St02Box_fall) */
+    /* 0xA8 */ s32 state;      /* St02BoxState */
+    /* 0xAC */ s32 burst;      /* set when it lands or is hit (St02Box_hit); the next tick deletes it */
     /* 0xB0 */ s32 frames;     /* in the state */
-    /* 0xB4 */ s32 lit;        /* blinkPhase went past 0x100 this frame (func_800D5AF8) */
+    /* 0xB4 */ s32 lit;        /* blinkPhase went past 0x100 this frame (St02Box_blink) */
     /* 0xB8 */ s32 blinkPhase; /* random at construction, + blinkRate a frame, kept below 0x100 */
     /* 0xBC */ s32 blinkRate;  /* + 5 a frame while it waits, up to 0x100 */
-} Unk800D554C;
+} St02Box;
 
-extern VtableEntry D_800D3F9C[];
-extern EntityVtable D_800D3FBC;
+/* St02Box's states (St02Box_tick). */
+typedef enum St02BoxState {
+    BOX_WAITING, /* blinks on the screen mesh */
+    BOX_FALLING,
+    BOX_LANDED,
+} St02BoxState;
 
-void func_800D5B30(Unk800D554C *this);
-void func_800D5BC4(Unk800D554C *this);
-void func_800D5C24(Unk800D554C *this);
+extern VtableEntry ST02_BOX_HIT_VTABLE[];
+extern EntityVtable ST02_BOX_VTABLE;
 
-/* Constructs an Unk800D554C at position for a mesh scene: its St02Hit (damage 0x40004000, kind 4, no knockback;
- * the derived class's table D_800D3F9C), a disabled CollisionSphere for it, the mesh of node 2 added to the scene's
- * group, a random blinkPhase, then func_800D5C24, func_800D5B30 and func_800D5BC4. */
-Unk800D554C *func_800D554C(Unk800D554C *this, MeshScene *scene, Vec3 *position) {
+void St02Box_placeMesh(St02Box *this);
+void St02Box_attachMesh(St02Box *this);
+void St02Box_updateWorldPosition(St02Box *this);
+
+/* Constructs a St02Box at position on mesh 15 of a mesh scene: its St02Hit (damage 0x40004000, kind 4, no
+ * knockback; then ST02_BOX_HIT_VTABLE), a disabled CollisionSphere for it, the mesh of node 2 added to the scene's
+ * group, a random blinkPhase, then St02Box_updateWorldPosition, St02Box_placeMesh and St02Box_attachMesh. */
+St02Box *St02Box_init(St02Box *this, MeshScene *scene, Vec3 *position) {
     s32 x, y, z;
 
     entityInit(&this->entity, 0x40000);
-    /* St02Hit_init(&this->unk18, 0x40004000, &ZERO_VECTOR, 4), inline (the vector read before any store). The match
+    /* St02Hit_init(&this->hit, 0x40004000, &ZERO_VECTOR, 4), inline (the vector read before any store). The match
      * depends on its own vx, vy, vz in this block, apart from the position's x, y, z below. */
     {
         s32 vx, vy, vz;
 
-        this->unk18.base.vtable = ST02_HIT_VTABLE;
-        this->unk18.damage = 0x40004000;
-        this->unk18.kind = 4;
+        this->hit.base.vtable = ST02_HIT_VTABLE;
+        this->hit.damage = 0x40004000;
+        this->hit.kind = 4;
         vx = ZERO_VECTOR.vx;
         vy = ZERO_VECTOR.vy;
         vz = ZERO_VECTOR.vz;
-        this->unk18.knockback.vx = vx;
-        this->unk18.knockback.vy = vy;
-        this->unk18.knockback.vz = vz;
+        this->hit.knockback.vx = vx;
+        this->hit.knockback.vy = vy;
+        this->hit.knockback.vz = vz;
     }
-    this->unk18.base.vtable = D_800D3F9C;
-    this->entity.vtable = &D_800D3FBC;
-    CollisionSphere_init(&this->part, position, 0x80, &this->unk18);
+    this->hit.base.vtable = ST02_BOX_HIT_VTABLE;
+    this->entity.vtable = &ST02_BOX_VTABLE;
+    CollisionSphere_init(&this->part, position, 0x80, &this->hit);
     this->part.flags.bits.disabled = 1;
     this->part.entity = &this->entity;
     this->scene = scene;
@@ -597,15 +609,15 @@ Unk800D554C *func_800D554C(Unk800D554C *this, MeshScene *scene, Vec3 *position) 
     y = position->vy;
     z = position->vz;
     this->fallSpeed = 0;
-    this->state = 0;
+    this->state = BOX_WAITING;
     this->burst = 0;
     this->frames = 0;
-    this->position.vx = x;
-    this->position.vy = y;
-    this->position.vz = z;
-    func_800D5C24(this);
-    func_800D5B30(this);
-    func_800D5BC4(this);
+    this->localPosition.vx = x;
+    this->localPosition.vy = y;
+    this->localPosition.vz = z;
+    St02Box_updateWorldPosition(this);
+    St02Box_placeMesh(this);
+    St02Box_attachMesh(this);
     return this;
 }
 
@@ -616,13 +628,13 @@ static inline void sceneObjectDelete(SceneObject *object) {
     }
 }
 
-/* Unk800D554C's destructor: takes its mesh out of the scene and deletes it, then its member's and its base's
+/* St02Box's destructor: takes its mesh out of the scene and deletes it, then its member's and its base's
  * destructors, inlined, and entityDestroy. */
-void func_800D56AC(Unk800D554C *this, s32 flags) {
+void St02Box_destroy(St02Box *this, s32 flags) {
     ListNode *link;
 
-    this->unk18.base.vtable = D_800D3F9C;
-    this->entity.vtable = &D_800D3FBC;
+    this->hit.base.vtable = ST02_BOX_HIT_VTABLE;
+    this->entity.vtable = &ST02_BOX_VTABLE;
     listRemove(&this->mesh->object.link);
     sceneObjectDelete(&this->mesh->object);
     this->part.vtable = COLLISION_SHAPE_VTABLE;
@@ -633,24 +645,24 @@ void func_800D56AC(Unk800D554C *this, s32 flags) {
     link->prev->next = this->part.link.next;
     this->part.link.next = link;
     this->part.link.prev = link;
-    this->unk18.base.vtable = COLLISION_OWNER_VTABLE;
+    this->hit.base.vtable = COLLISION_OWNER_VTABLE;
     entityDestroy(&this->entity, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-s32 func_800D5964(Unk800D554C *this, StageTurn *stage);
-void func_800D5AF8(Unk800D554C *this);
-void func_800D5C00(Unk800D554C *this);
-void func_800D5A64(Unk800D554C *this);
+s32 St02Box_fall(St02Box *this, StageTurn *stage);
+void St02Box_blink(St02Box *this);
+void St02Box_detachMesh(St02Box *this);
+void St02Box_burst(St02Box *this);
 
-/* Unk800D554C's tick: deleted once burst. While it waits, its blink speeds up by 5 a frame (to 0x100) and, when the
- * stage's phase is TURN_PHASE_SETTLE, it leaves the arena's transform, gets its world position, joins the stage's
- * shapes and shows its mesh. While it falls: from frame 8 its sphere is live, knocking up and towards the centre; each
- * step of its fall moves the sphere with it, and landing bursts it into particles. The match depends on the knockback built in a
- * local and assigned whole. */
-void func_800D57A0(Unk800D554C *this, StageTurn *stage) {
+/* St02Box's tick: deleted once burst. While it waits, its blink speeds up by 5 a frame (to 0x100) and, when the
+ * stage's phase is TURN_PHASE_SETTLE ("release box"), it leaves mesh 15's transform, gets its world position, joins
+ * the stage's shapes and shows its mesh. While it falls: from frame 8 its sphere is live, knocking up and towards the
+ * centre; each step of its fall moves the sphere with it, and landing bursts it into particles. The match depends on
+ * the knockback built in a local and assigned whole. */
+void St02Box_tick(St02Box *this, StageTurn *stage) {
     Vec3 knockback;
 
     if (this->burst != 0) {
@@ -658,53 +670,54 @@ void func_800D57A0(Unk800D554C *this, StageTurn *stage) {
         return;
     }
     switch (this->state) {
-    case 0:
+    case BOX_WAITING:
         this->blinkRate += 5;
         if (this->blinkRate >= 0x100) {
             this->blinkRate = 0x100;
         }
         if (stage->phase == TURN_PHASE_SETTLE) {
-            func_800D5C00(this);
-            func_800D5C24(this);
+            St02Box_detachMesh(this);
+            St02Box_updateWorldPosition(this);
             Fight_addStageShape(&stage->base, &this->part.link);
             this->mesh->object.hidden = 0;
             this->frames = 0;
             this->state++;
         }
-        func_800D5AF8(this);
+        St02Box_blink(this);
         break;
-    case 1:
+    case BOX_FALLING:
         if (this->frames == 8) {
             this->part.flags.bits.disabled = 0;
-            knockback.vx = this->unk84.vx < 0 ? 0x2000 : -0x2000;
+            knockback.vx = this->worldPosition.vx < 0 ? 0x2000 : -0x2000;
             knockback.vy = -0x4000;
             knockback.vz = 0;
-            this->unk18.knockback = knockback;
+            this->hit.knockback = knockback;
         }
-        if (func_800D5964(this, stage)) {
-            func_800D5A64(this);
+        if (St02Box_fall(this, stage)) {
+            St02Box_burst(this);
             this->burst = 1;
             this->part.flags.bits.disabled = 0;
             this->state++;
         }
-        this->part.position = this->unk84;
-        func_800D5B30(this);
+        this->part.position = this->worldPosition;
+        St02Box_placeMesh(this);
         break;
     }
     this->frames++;
 }
 
-/* One step of its fall: gravity 0x71C on a mass of 0x18000 (func_80079C1C) moves unk84's y by the step in 1/256ths
- * and keeps the speed in fallSpeed; returns castMapRay's result for the ray from the old point 0x80 below unk84 to the
- * new one (the vector of the step then holds the ray's end). The tick passes the stage too, unused. */
-s32 func_800D5964(Unk800D554C *this, StageTurn *stage) {
+/* One step of its fall: gravity 0x71C on a mass of 0x18000 (integrateForce) moves worldPosition's y by the step in
+ * 1/256ths and keeps the speed in fallSpeed; returns castMapRay's result (it landed) for the ray from the old point
+ * 0x80 below worldPosition to the new one (the vector of the step then holds the ray's end). The tick passes the
+ * stage too, unused. */
+s32 St02Box_fall(St02Box *this, StageTurn *stage) {
     Vec3 from;
     Vec3 move;
     Vec3 velocity;
     Vec3 force;
 
-    from.vx = this->unk84.vx;
-    from.vy = this->unk84.vy + 0x80;
+    from.vx = this->worldPosition.vx;
+    from.vy = this->worldPosition.vy + 0x80;
     from.vz = 0;
     velocity.vx = 0;
     velocity.vy = this->fallSpeed;
@@ -712,41 +725,42 @@ s32 func_800D5964(Unk800D554C *this, StageTurn *stage) {
     force.vx = 0;
     force.vy = 0x71C;
     force.vz = 0;
-    func_80079C1C(&move, &velocity, &force, 0x18000);
+    integrateForce(&move, &velocity, &force, 0x18000);
     this->fallSpeed = velocity.vy;
-    this->unk84.vy += move.vy >> 8;
-    move.vx = this->unk84.vx;
-    move.vy = this->unk84.vy + 0x80;
+    this->worldPosition.vy += move.vy >> 8;
+    move.vx = this->worldPosition.vx;
+    move.vy = this->worldPosition.vy + 0x80;
     move.vz = 0;
     return castMapRay(&move, &from);
 }
 
-void func_800D5A64(Unk800D554C *this);
+void St02Box_burst(St02Box *this);
 
-/* The override of its St02Hit part's first method: adds that part into sum, and the first time
- * also spawns func_800D5A64's particles. */
-void func_800D5A1C(Unk800D554C *this, CollisionSphere *sum) {
-    St02Hit_apply(&this->unk18, sum);
+/* St02Box's override of its St02Hit's slot 0x08 (ST02_BOX_HIT_VTABLE): adds the hit into sum and bursts the box,
+ * the first time with St02Box_burst's particles. */
+void St02Box_hit(St02Box *this, CollisionSphere *sum) {
+    St02Hit_apply(&this->hit, sum);
     if (this->burst == 0) {
-        func_800D5A64(this);
+        St02Box_burst(this);
     }
     this->burst = 1;
 }
 
-/* Spawns the entity of ParticleBurst_init at 0x84 (radius 0x30, colour 0x808080), as a sibling, and plays
- * sound 0x4D. */
-void func_800D5A64(Unk800D554C *this) {
+/* Bursts the box: a ParticleBurst at its worldPosition (radius 0x30, colour 0x808080), as a sibling, and
+ * SOUND_BURST. */
+void St02Box_burst(St02Box *this) {
     Entity *child = allocEntityMemory(0x3C);
 
     if (child != NULL) {
-        ParticleBurst_init(entityOperatorNewAt(0x3C, child), 3, &this->unk84, 0x30, 0x80, -0x18, 0x808080);
+        ParticleBurst_init(entityOperatorNewAt(0x3C, child), 3, &this->worldPosition, 0x30, 0x80, -0x18, 0x808080);
     }
     entityAddSibling(&this->entity, child);
-    soundControlPlaySound(&SOUND_CONTROL, 0x4D, 0);
+    soundControlPlaySound(&SOUND_CONTROL, SOUND_BURST, 0);
 }
 
-/* Adds blinkRate to blinkPhase; lit says whether it went past 0x100 (which it then takes off). */
-void func_800D5AF8(Unk800D554C *this) {
+/* One step of its blink: adds blinkRate to blinkPhase; lit says whether it went past 0x100 (which it then takes
+ * off). */
+void St02Box_blink(St02Box *this) {
     this->blinkPhase += this->blinkRate;
     if (this->blinkPhase >= 0x100) {
         this->blinkPhase -= 0x100;
@@ -756,59 +770,65 @@ void func_800D5AF8(Unk800D554C *this) {
     }
 }
 
-/* Not matched yet. Puts the mesh's matrix at no rotation at unk84 (the shape of st03's meshSetPosition), then
+/* Not matched yet. Puts the mesh's matrix at no rotation at worldPosition (the shape of st03's meshSetPosition), then
  * invalidates it again and copies its local MatrixWords (32 bytes) onto itself as two block moves of four loads then
  * four stores, which GCC 2.95.2 does not emit (see scene_graph.c): assigning the MatrixWords or its MATRIX gives
  * word-by-word copies, 58 differences. */
-INCLUDE_ASM("st02/nonmatchings/st02", func_800D5B30);
+INCLUDE_ASM("st02/nonmatchings/st02", St02Box_placeMesh);
 
 /* Attaches its mesh's transform to the scene's mesh 15 (the one StageTurn_startRound gives the St02Terminal). */
-void func_800D5BC4(Unk800D554C *this) {
+void St02Box_attachMesh(St02Box *this) {
     Mesh *parent = meshSceneGetMesh(this->scene, 0xF);
 
     transformAttach(&this->mesh->object.transform, &parent->object.transform);
 }
 
 /* Detaches its mesh's transform (transformDetach). */
-void func_800D5C00(Unk800D554C *this) {
+void St02Box_detachMesh(St02Box *this) {
     transformDetach(&this->mesh->object.transform);
 }
 
-INCLUDE_ASM("st02/nonmatchings/st02", func_800D5C24);
+/* Not matched yet. worldPosition = localPosition through mesh 15's world matrix (transformGetWorld,
+ * matrixTransformVec). */
+INCLUDE_ASM("st02/nonmatchings/st02", St02Box_updateWorldPosition);
 
-INCLUDE_ASM("st02/nonmatchings/st02", func_800D5D04);
+/* Not matched yet. St02Box_updateWorldPosition's inverse: localPosition = worldPosition through the inverse of mesh
+ * 15's world matrix (matrixInvertRigid). No caller or table names it. */
+INCLUDE_ASM("st02/nonmatchings/st02", St02Box_updateLocalPosition);
 
-void func_800D5E58(Unk800D554C *this);
+void St02Box_drawOutline(St02Box *this);
 
-/* While it waits (state 0): calls func_800D5E58 and hides its mesh while lit is clear. */
-void func_800D5DF0(Unk800D554C *this) {
-    if (this->state > 0) {
+/* While it waits (BOX_WAITING): calls St02Box_drawOutline and hides its mesh while lit is clear. */
+void St02Box_draw(St02Box *this) {
+    if (this->state > BOX_WAITING) {
         return;
     }
     if (this->lit == 0) {
-        func_800D5E58(this);
+        St02Box_drawOutline(this);
     }
     this->mesh->object.hidden = (this->lit == 0);
 }
 
-INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3A4C);
-INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3B4C);
-INCLUDE_ASM("st02/nonmatchings/st02", func_800D5E58);
+INCLUDE_RODATA("st02/nonmatchings/st02", ST02_BOX_OUTLINE_POINTS);
+INCLUDE_RODATA("st02/nonmatchings/st02", ST02_BOX_OUTLINE_EDGES);
+/* Not matched yet. Draws the box's outline where it waits, when visible (cameraIsSphereVisible): 18 LINE_F4s
+ * (buildLineF4), each four indices of ST02_BOX_OUTLINE_EDGES into ST02_BOX_OUTLINE_POINTS. */
+INCLUDE_ASM("st02/nonmatchings/st02", St02Box_drawOutline);
 
 extern EntityVtable ST02_BLOCK_VTABLE;
 
-/* Constructs an St02Block for node of scene, with bit 0 of unk24, and writes its two texts. */
-St02Block *St02Block_init(St02Block *this, MeshScene *scene, s32 node, s32 unk24) {
+/* Constructs a St02Block for node of scene, with bit 0 of shape, and writes its two texts. */
+St02Block *St02Block_init(St02Block *this, MeshScene *scene, s32 node, s32 shape) {
     entityInit(&this->entity, 0);
     this->entity.vtable = &ST02_BLOCK_VTABLE;
     this->scene = scene;
     this->mesh = meshSceneGetMesh(scene, node);
     this->node = node;
-    this->unk24 = unk24 & 1;
-    this->state = 0;
-    this->unk2C = 0x80;
-    this->unk30 = 0x1000;
-    this->unk34 = 0;
+    this->shape = shape & 1;
+    this->state = BLOCK_SHOWN;
+    this->brightness = 0x80;
+    this->scale = 0x1000;
+    this->frames = 0;
     sprintf(this->hideText, "block -c%02d", node);
     sprintf(this->showText, "block -r%02d", node);
     return this;
@@ -820,54 +840,57 @@ enum {
     ST02_SOUND_BLOCK_HIDE = 0x60, /* it goes */
 };
 
-s32 func_800D6298(St02Block *this, StageTurn *stage);
+s32 St02Block_isStoodOn(St02Block *this, StageTurn *stage);
 
-/* St02Block's tick: once func_800D6298 has held for 61 frames it hides the node (ST02_SOUND_BLOCK_HIDE), then
- * eases unk30 to 0x2000 and unk2C to 0 until the count runs out (ST02_SOUND_BLOCK_SHOW), then raises unk2C back to 0x80
- * and shows the node; each step sends its text to the St02Terminal entity. */
+/* St02Block's tick: once a fighter has stood on it for 61 frames (St02Block_isStoodOn) it hides the node
+ * (ST02_SOUND_BLOCK_HIDE), its outline flashing and growing to twice its size and fading while the frames count back
+ * down (ST02_SOUND_BLOCK_SHOW), then brightens the outline back to 0x80 and shows the node; each step sends its text
+ * to the St02Terminal entity. */
 void St02Block_tick(St02Block *this, StageTurn *stage) {
     switch (this->state) {
-    case 0:
-        if (func_800D6298(this, stage)) {
-            this->unk34++;
-            if (this->unk34 >= 0x3D) {
+    case BLOCK_SHOWN:
+        if (St02Block_isStoodOn(this, stage)) {
+            this->frames++;
+            if (this->frames >= 0x3D) {
                 meshSceneHideNode(this->scene, this->node);
-                this->unk2C = 0x400;
+                this->brightness = 0x400;
                 st02_printText(stage, this->hideText);
                 soundControlPlaySound(&SOUND_CONTROL, ST02_SOUND_BLOCK_HIDE, 0);
                 this->state++;
             }
         } else {
-            this->unk34--;
-            if (this->unk34 < 0) {
-                this->unk34 = 0;
+            this->frames--;
+            if (this->frames < 0) {
+                this->frames = 0;
             }
         }
         break;
-    case 1:
-        this->unk30 += (0x2000 - this->unk30) >> 2;
-        this->unk2C += -this->unk2C >> 2;
-        this->unk34--;
-        if (this->unk34 <= 0) {
-            this->unk30 = 0x1000;
-            this->unk2C = 0;
+    case BLOCK_GONE:
+        this->scale += (0x2000 - this->scale) >> 2;
+        this->brightness += -this->brightness >> 2;
+        this->frames--;
+        if (this->frames <= 0) {
+            this->scale = 0x1000;
+            this->brightness = 0;
             st02_printText(stage, this->showText);
             soundControlPlaySound(&SOUND_CONTROL, ST02_SOUND_BLOCK_SHOW, 0);
             this->state++;
         }
         break;
-    case 2:
-        this->unk2C += 4;
-        if (this->unk2C > 0x80) {
+    case BLOCK_RETURNING:
+        this->brightness += 4;
+        if (this->brightness > 0x80) {
             meshSceneShowNode(this->scene, this->node);
-            this->unk2C = 0x80;
-            this->state = 0;
+            this->brightness = 0x80;
+            this->state = BLOCK_SHOWN;
         }
         break;
     }
 }
 
-INCLUDE_ASM("st02/nonmatchings/st02", func_800D6298);
+/* Not matched yet. Whether either fighter stands on the block's mesh (Fighter_isStandingOn with the mesh's world
+ * matrix). */
+INCLUDE_ASM("st02/nonmatchings/st02", St02Block_isStoodOn);
 
 INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3C8C);
 INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3CCC);
@@ -913,47 +936,51 @@ void St02MeshMover_tick(StageMeshMover *this) {
     this->frame++;
 }
 
-/* The entity class func_800D6924 constructs (virtual table D_800D3F24). */
-typedef struct Unk800D6924 {
+/* A sprite turning about z (St02SpinningSprite_init, virtual table ST02_SPINNING_SPRITE_VTABLE): StageTurn_startRound
+ * makes six in a ring, of the two looks in turn; St02SpinningSprite_draw draws a textured quad of 0x600 at its
+ * position. */
+typedef struct St02SpinningSprite {
     /* 0x00 */ Entity entity;
     /* 0x18 */ Vec3 position;
     /* 0x24 */ u8 unk24[4];
-    /* 0x28 */ s32 unk28;
-    /* 0x2C */ s32 unk2C;
-    /* 0x30 */ s32 unk30; /* bit 0 of an argument */
-} Unk800D6924;
+    /* 0x28 */ s32 frame; /* of the texture, 0 to 3 (u = frame * 64) */
+    /* 0x2C */ s32 angle; /* about z, random at the start */
+    /* 0x30 */ s32 look;  /* 0 or 1: the texture's v and CLUT */
+} St02SpinningSprite;
 
-extern EntityVtable D_800D3F24;
+extern EntityVtable ST02_SPINNING_SPRITE_VTABLE;
 
-/* Constructs an Unk800D6924 at position, with unk2C and bit 0 of unk30.
+/* Constructs a St02SpinningSprite at position, turned by angle, with bit 0 of look.
  * The match depends on reading the three words before storing any, as vecCopy does. */
-Unk800D6924 *func_800D6924(Unk800D6924 *this, Vec3 *position, s32 unk2C, s32 unk30) {
+St02SpinningSprite *St02SpinningSprite_init(St02SpinningSprite *this, Vec3 *position, s32 angle, s32 look) {
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_800D3F24;
+    this->entity.vtable = &ST02_SPINNING_SPRITE_VTABLE;
     x = position->vx;
     y = position->vy;
     z = position->vz;
     this->position.vx = x;
     this->position.vy = y;
     this->position.vz = z;
-    this->unk28 = 0;
-    this->unk2C = unk2C;
-    this->unk30 = unk30 & 1;
+    this->frame = 0;
+    this->angle = angle;
+    this->look = look & 1;
     return this;
 }
 
-/* Unk800D6924's tick: steps unk28 through 0 to 3 and adds 0x10 to unk2C. */
-void func_800D69A8(Unk800D6924 *this) {
-    this->unk28 = (this->unk28 + 1) & 3;
-    this->unk2C += 0x10;
+/* St02SpinningSprite's tick: the next of its four frames, and a turn of 0x10. */
+void St02SpinningSprite_tick(St02SpinningSprite *this) {
+    this->frame = (this->frame + 1) & 3;
+    this->angle += 0x10;
 }
 
 INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3DFC);
 INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3E1C);
 INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3E20);
-INCLUDE_ASM("st02/nonmatchings/st02", func_800D69C8);
+/* Not matched yet. Draws the sprite in view: a 0x600 quad (D_800D3DFC) turned by angle at its position, the texture
+ * cell of frame and look (buildPolyFT4). */
+INCLUDE_ASM("st02/nonmatchings/st02", St02SpinningSprite_draw);
 
 extern EntityVtable ST02_TERMINAL_VTABLE;
 
@@ -1142,65 +1169,76 @@ void St02Terminal_printAt(St02Terminal *this, u8 *text, s32 startColumn, s32 row
 
 INCLUDE_ASM("st02/nonmatchings/st02", St02Terminal_draw);
 
-/* The entity class of virtual table D_800D3ED4 (0x34 bytes), made for the stage mesh 15 (StageTurn_tickScenery). */
-typedef struct Unk800D73E8 {
+/* The sign of a turn (St02TurnSign_init, virtual table ST02_TURN_SIGN_VTABLE, 0x34 bytes), made on the screen mesh
+ * 15 with each turn's text (StageTurn_tickScenery): a quad whose texture is the turn's row of ST02_TURN_SIGN_UVS. */
+typedef struct St02TurnSign {
     /* 0x00 */ Entity entity;
     /* 0x18 */ Mesh *mesh;
-    /* 0x1C */ s32 unk1C; /* bits 0 and 1 of an argument */
-    /* 0x20 */ s32 unk20;
-    /* 0x24 */ s32 unk24;
-    /* 0x28 */ s32 unk28;
-    /* 0x2C */ s32 state;
-    /* 0x30 */ s32 unk30; /* frames left in state 1 */
-} Unk800D73E8;
+    /* 0x1C */ s32 turn; /* the index of ST02_TURN_ANGLES and ST02_STR_ROTATE */
+    /* 0x20 */ s32 halfWidth;
+    /* 0x24 */ s32 halfHeight;
+    /* 0x28 */ s32 brightness;
+    /* 0x2C */ s32 state; /* St02TurnSignState */
+    /* 0x30 */ s32 waitFrames; /* left in SIGN_SHOWN */
+} St02TurnSign;
 
-extern EntityVtable D_800D3ED4;
+/* St02TurnSign's states (St02TurnSign_tick). */
+typedef enum St02TurnSignState {
+    SIGN_COMING, /* brightens */
+    SIGN_SHOWN,
+    SIGN_GOING, /* grows and fades, then deletes itself */
+} St02TurnSignState;
 
-/* Constructs an Unk800D73E8 for mesh; bit 1 of flags makes it wait 0x7C frames instead of 0x5C. */
-Unk800D73E8 *func_800D73E8(Unk800D73E8 *this, Mesh *mesh, s32 flags) {
+extern EntityVtable ST02_TURN_SIGN_VTABLE;
+
+/* Constructs a St02TurnSign of a turn for mesh; a half turn's (bit 1) waits 0x7C frames instead of 0x5C. */
+St02TurnSign *St02TurnSign_init(St02TurnSign *this, Mesh *mesh, s32 turn) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_800D3ED4;
+    this->entity.vtable = &ST02_TURN_SIGN_VTABLE;
     this->mesh = mesh;
-    this->unk1C = flags & 3;
-    this->unk20 = 0x990;
-    this->unk24 = 0x990;
-    this->unk28 = 0;
-    this->state = 0;
-    this->unk30 = (flags & 2) ? 0x7C : 0x5C;
+    this->turn = turn & 3;
+    this->halfWidth = 0x990;
+    this->halfHeight = 0x990;
+    this->brightness = 0;
+    this->state = SIGN_COMING;
+    this->waitFrames = (turn & 2) ? 0x7C : 0x5C;
     return this;
 }
 
-/* Unk800D73E8's tick: eases 0x20 and 0x24 to 0x264, raises 0x28 by 8 up to 0x80, waits,
- * then grows 0x20 and 0x24 and lowers 0x28 by 8 until it deletes itself. */
-void func_800D746C(Unk800D73E8 *this) {
-    this->unk20 += (0x264 - this->unk20) >> 2;
-    this->unk24 += (0x264 - this->unk24) >> 2;
+/* St02TurnSign's tick: eases its size to 0x264 square, brightens by 8 up to 0x80, waits, then grows and fades by 8
+ * until it deletes itself. */
+void St02TurnSign_tick(St02TurnSign *this) {
+    this->halfWidth += (0x264 - this->halfWidth) >> 2;
+    this->halfHeight += (0x264 - this->halfHeight) >> 2;
     switch (this->state) {
-    case 0:
-        this->unk28 += 8;
-        if (this->unk28 >= 0x80) {
-            this->state = 1;
+    case SIGN_COMING:
+        this->brightness += 8;
+        if (this->brightness >= 0x80) {
+            this->state = SIGN_SHOWN;
         }
         break;
-    case 1:
-        this->unk30--;
-        if (this->unk30 < 0) {
-            this->state = 2;
+    case SIGN_SHOWN:
+        this->waitFrames--;
+        if (this->waitFrames < 0) {
+            this->state = SIGN_GOING;
         }
         break;
-    case 2:
-        this->unk20 += 0x40;
-        this->unk24 += 0x20;
-        this->unk28 -= 8;
-        if (this->unk28 <= 0) {
+    case SIGN_GOING:
+        this->halfWidth += 0x40;
+        this->halfHeight += 0x20;
+        this->brightness -= 8;
+        if (this->brightness <= 0) {
             entityDelete(&this->entity);
         }
         break;
     }
 }
 
-INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3E24);
-INCLUDE_ASM("st02/nonmatchings/st02", func_800D7574);
+INCLUDE_RODATA("st02/nonmatchings/st02", ST02_TURN_SIGN_UVS);
+/* Not matched yet. Draws the sign on its mesh (z 0x100): a quad of halfWidth by halfHeight, grey at brightness, the
+ * texture's u left, u right and v from the turn's row of ST02_TURN_SIGN_UVS (left and right turns mirrored, quarter
+ * turns at v 0 and half turns at v 0x40). */
+INCLUDE_ASM("st02/nonmatchings/st02", St02TurnSign_draw);
 
 extern EntityVtable ST02_SCREEN_VTABLE;
 
@@ -1212,7 +1250,7 @@ St02Screen *St02Screen_init(St02Screen *this, Mesh *mesh) {
     entityInit(&this->entity, 0);
     this->entity.vtable = &ST02_SCREEN_VTABLE;
     this->mesh = mesh;
-    this->unk1C = 0x1000;
+    this->scroll = 0x1000;
     /* The match depends on taking the table's address before the two loops. */
     table = this->unk20;
     for (i = 8; i >= 0; i--) {
@@ -1224,23 +1262,23 @@ St02Screen *St02Screen_init(St02Screen *this, Mesh *mesh) {
     return this;
 }
 
-/* St02Screen's tick: lowers unk1C by 0x10, back to 0x1000 once below -0x1200. */
+/* St02Screen's tick: scrolls by 0x10, back to 0x1000 once below -0x1200. */
 void St02Screen_tick(St02Screen *this) {
-    this->unk1C -= 0x10;
-    if (this->unk1C < -0x1200) {
-        this->unk1C = 0x1000;
+    this->scroll -= 0x10;
+    if (this->scroll < -0x1200) {
+        this->scroll = 0x1000;
     }
 }
 
 void func_800D7918(St02Screen *this, s32 arg, s32 angle);
-void func_800D7BAC(St02Screen *this, s32 arg, s32 angle);
+void St02Screen_drawScroll(St02Screen *this, s32 arg, s32 angle);
 
-/* St02Screen's draw: func_800D7BAC then func_800D7918 at the angles 0, 0x400, 0x800 and 0xC00. */
+/* St02Screen's draw: St02Screen_drawScroll then func_800D7918 at the angles 0, 0x400, 0x800 and 0xC00. */
 void St02Screen_draw(St02Screen *this, s32 arg) {
     s32 angle;
 
     for (angle = 0; angle < 0x1000; angle += 0x400) {
-        func_800D7BAC(this, arg, angle);
+        St02Screen_drawScroll(this, arg, angle);
         func_800D7918(this, arg, angle);
     }
 }
@@ -1249,11 +1287,13 @@ INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3E30);
 INCLUDE_ASM("st02/nonmatchings/st02", func_800D7918);
 
 INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3E40);
-INCLUDE_ASM("st02/nonmatchings/st02", func_800D7BAC);
+/* Not matched yet. Draws the quads of unk20 that scroll with scroll, at angle about z, each clipped to x 0..0x1000
+ * (st02_clipQuad). */
+INCLUDE_ASM("st02/nonmatchings/st02", St02Screen_drawScroll);
 
-/* Clips a quad (corners 0 and 2 on the left, 1 and 3 on the right) to x 0..0x1000, moving the texture's left
- * or right u to match; -1 when it is wholly outside. */
-s32 func_800D7F38(SVECTOR *corners, u8 *left, u8 *right) {
+/* Clips a quad of St02Screen_drawScroll (corners 0 and 2 on the left, 1 and 3 on the right) to x 0..0x1000,
+ * moving the texture's left or right u to match; -1 when it is wholly outside. */
+s32 st02_clipQuad(SVECTOR *corners, u8 *left, u8 *right) {
     s32 x1 = corners[1].vx;
     s32 x0;
 
@@ -1293,8 +1333,8 @@ void StageTurn_destroy(StageTurn *this, s32 flags) {
     Fight_destroy(&this->base, flags);
 }
 
-/* The destructor of the entity class of vtable D_800D4004, which func_800D4FC8 installs. */
-void func_800D8230(Entity *this, s32 flags) {
+/* St02Grid's destructor. */
+void St02Grid_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1344,8 +1384,8 @@ void St02Block_destroy(Entity *this, s32 flags) {
     }
 }
 
-/* The destructor of the entity class of vtable D_800D3F24, which func_800D6924 installs. */
-void func_800D8344(Entity *this, s32 flags) {
+/* St02SpinningSprite's destructor. */
+void St02SpinningSprite_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1360,14 +1400,14 @@ void St02Terminal_destroy(Entity *this, s32 flags) {
     }
 }
 
-/* Closes the terminal, as st02_closeTerminal does (no caller or table names it; the type is
- * assumed from that). */
-void func_800D83D4(St02Terminal *this) {
+/* Closes the terminal, as st02_closeTerminal does inline (no caller or table names it; g++ emits it after
+ * St02Terminal's destructor, as it emits St02Hit's inline methods after St02Hit's). */
+void St02Terminal_close(St02Terminal *this) {
     this->closed = 1;
 }
 
-/* The destructor of the entity class of vtable D_800D3ED4, which func_800D73E8 installs. */
-void func_800D83E0(Entity *this, s32 flags) {
+/* St02TurnSign's destructor. */
+void St02TurnSign_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1394,15 +1434,15 @@ void St02MeshDrawer_destroy(Entity *this, s32 flags) {
  * reads it, the C's strings and jump tables among it), then the virtual tables and the tables read through them */
 INCLUDE_RODATA("st02/nonmatchings/st02", ST02_MESH_DRAWER_VTABLE);
 INCLUDE_RODATA("st02/nonmatchings/st02", ST02_SCREEN_VTABLE);
-INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3ED4);
+INCLUDE_RODATA("st02/nonmatchings/st02", ST02_TURN_SIGN_VTABLE);
 INCLUDE_RODATA("st02/nonmatchings/st02", ST02_TERMINAL_VTABLE);
-INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3F24);
+INCLUDE_RODATA("st02/nonmatchings/st02", ST02_SPINNING_SPRITE_VTABLE);
 INCLUDE_RODATA("st02/nonmatchings/st02", ST02_MESH_MOVER_VTABLE);
 INCLUDE_RODATA("st02/nonmatchings/st02", ST02_BLOCK_VTABLE);
-INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3F9C);
-INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3FBC);
+INCLUDE_RODATA("st02/nonmatchings/st02", ST02_BOX_HIT_VTABLE);
+INCLUDE_RODATA("st02/nonmatchings/st02", ST02_BOX_VTABLE);
 INCLUDE_RODATA("st02/nonmatchings/st02", ST02_HIT_VTABLE);
-INCLUDE_RODATA("st02/nonmatchings/st02", D_800D4004);
+INCLUDE_RODATA("st02/nonmatchings/st02", ST02_GRID_VTABLE);
 INCLUDE_RODATA("st02/nonmatchings/st02", STAGE_TURN_VTABLE);
-INCLUDE_RODATA("st02/nonmatchings/st02", D_800D40A4);
-INCLUDE_RODATA("st02/nonmatchings/st02", ST02_POINTS);
+INCLUDE_RODATA("st02/nonmatchings/st02", ST02_ITEM_SPAWN_POSITIONS);
+INCLUDE_RODATA("st02/nonmatchings/st02", ST02_ITEM_SPAWN_POINTS);

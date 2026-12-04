@@ -22,38 +22,47 @@
 #include "engine/task/entity.h"
 
 /* Arena 5's stage, "Volcano" in STAGE_NAMES (StageVolcano_init, virtual table STAGE_VOLCANO_VTABLE): a Fight that
- * lights its fighters (StageVolcano_lightFighter), keeps them within its x range and throws shots; embers rise. */
+ * lights its fighters (StageVolcano_lightFighter), keeps them within its x range, burns them in its lava (St05Lava)
+ * and erupts (St05EruptionHit); embers rise. */
 /* A sprite of the stage's backdrop, drawn at its offset from the scenery's screen height (st05_drawBackdropSprites). */
 typedef struct St05OffsetSprite {
     /* 0x00 */ Sprite sprite;
-    /* 0x18 */ VECTOR offset; /* D_800D38A4's at construction */
+    /* 0x18 */ VECTOR offset; /* ST05_BACKDROP_SPRITE_OFFSETS's at construction */
 } St05OffsetSprite; /* size 0x28 */
 
-/* An St05OffsetSprite with two more vectors (StageVolcano_init: unk28 = offset = D_800D3924's, unk38 D_800D3954's). */
-typedef struct St05OffsetSpriteB {
+/* A backdrop sprite that sways about its home (st05_swaySprites; StageVolcano_init: home = offset =
+ * ST05_SWAYING_SPRITE_HOMES's, sway ST05_SWAYING_SPRITE_SWAYS's). */
+typedef struct St05SwayingSprite {
     /* 0x00 */ St05OffsetSprite base;
-    /* 0x28 */ VECTOR unk28;
-    /* 0x38 */ VECTOR unk38;
-} St05OffsetSpriteB; /* size 0x48 */
+    /* 0x28 */ VECTOR home;
+    /* 0x38 */ VECTOR sway; /* the reach of the sway: offset = home + sway * sine */
+} St05SwayingSprite; /* size 0x48 */
 
 typedef struct StageVolcano {
     /* 0x000 */ Fight base;
     /* 0xD38 */ MeshSceneLink collisionLink; /* lines of the arena itself, in COLLISION_LINKS (StageVolcano_init) */
-    /* 0xD50 */ VECTOR eruptionPoints[2]; /* where the eruption's two func_800D5D54 hits appear (D_800D39B4) */
-    /* 0xD70 */ s32 erupting;      /* set at random with sound 0x67 and the red flash; cleared at eruptionTime 0x1000 */
+    /* 0xD50 */ VECTOR eruptionPoints[2]; /* where the eruption's two St05EruptionHits appear (ST05_ERUPTION_POINTS) */
+    /* 0xD70 */ s32 erupting;      /* set at random with ST05_SOUND_ERUPTION and the red flash; cleared at
+                                   * eruptionTime 0x1000 */
     /* 0xD74 */ s32 eruptionTime;  /* 8 more a frame: the hits at 0x400 and 0xA00 */
     /* 0xD78 */ s32 frames; /* the scenery's frames: 0 at each round, one more per tick (StageVolcano_tickScenery) */
     /* 0xD7C */ s32 riseBoost; /* adds 4 per unit to the embers' rise (St05Ember_tick) */
-    /* 0xD80 */ u32 sound; /* sound 0x67's handle (st05_startSound, st05_stopSound) */
-    /* 0xD84 */ Sprite unkD84; /* drawn at the scenery's screen height (func_800D4D3C) */
-    /* 0xD9C */ Sprite unkD9C; /* drawn 0x1F below unkD84, tinted by glowRed and glowGreen */
-    /* 0xDB4 */ u8 glowRed;   /* unkD9C's red and green: they fade (by 4 and 2 a frame) after a random flash */
+    /* 0xD80 */ u32 sound; /* ST05_SOUND_ERUPTION's handle (st05_startSound, st05_stopSound) */
+    /* 0xD84 */ Sprite backdrop; /* drawn at the scenery's screen height (st05_drawBackdrop) */
+    /* 0xD9C */ Sprite backdropGlow; /* drawn 0x1F below backdrop, tinted by glowRed and glowGreen */
+    /* 0xDB4 */ u8 glowRed;   /* backdropGlow's red and green: they fade (by 4 and 2 a frame) after a random flash */
     /* 0xDB5 */ u8 glowGreen; /* (StageVolcano_tickScenery) */
     /* 0xDB6 */ u8 unkDB6;
     /* 0xDB7 */ u8 unkDB7;
-    /* 0xDB8 */ St05OffsetSprite unkDB8[5];
-    /* 0xE80 */ St05OffsetSpriteB unkE80[3];
+    /* 0xDB8 */ St05OffsetSprite backdropSprites[5]; /* st05_drawBackdropSprites */
+    /* 0xE80 */ St05SwayingSprite swayingSprites[3]; /* st05_swaySprites moves them, st05_drawBackdropSprites */
 } StageVolcano; /* size 0xF58 (game_main.c) */
+
+/* The stage's sounds: the eruption's (StageVolcano_tickScenery: st05_startSound when it starts, st05_stopSound when it
+ * ends), the lava's loop (St05Lava, stopped by its destructor) and each St05EruptionHit's. */
+#define ST05_SOUND_LAVA 0x66
+#define ST05_SOUND_ERUPTION 0x67
+#define ST05_SOUND_ERUPTION_HIT 0x69
 
 void st05_drawScenery(StageVolcano *this);
 
@@ -63,14 +72,14 @@ extern VtableEntry STAGE_VOLCANO_VTABLE[];
 
 void st05_stopSound(StageVolcano *this);
 
-INCLUDE_RODATA("st05/nonmatchings/st05", D_800D3824);
-INCLUDE_RODATA("st05/nonmatchings/st05", D_800D3834);
-INCLUDE_RODATA("st05/nonmatchings/st05", D_800D3844);
-INCLUDE_RODATA("st05/nonmatchings/st05", D_800D3854);
-INCLUDE_RODATA("st05/nonmatchings/st05", D_800D38A4);
-INCLUDE_RODATA("st05/nonmatchings/st05", D_800D38F4);
-INCLUDE_RODATA("st05/nonmatchings/st05", D_800D3924);
-INCLUDE_RODATA("st05/nonmatchings/st05", D_800D3954);
+INCLUDE_RODATA("st05/nonmatchings/st05", ST05_TERRAIN_LINE_ENDS);
+INCLUDE_RODATA("st05/nonmatchings/st05", ST05_BACKDROP_CLUT_RECTS);
+INCLUDE_RODATA("st05/nonmatchings/st05", ST05_BACKDROP_IMAGE_RECTS);
+INCLUDE_RODATA("st05/nonmatchings/st05", ST05_BACKDROP_SPRITE_RECTS);
+INCLUDE_RODATA("st05/nonmatchings/st05", ST05_BACKDROP_SPRITE_OFFSETS);
+INCLUDE_RODATA("st05/nonmatchings/st05", ST05_SWAYING_SPRITE_RECTS);
+INCLUDE_RODATA("st05/nonmatchings/st05", ST05_SWAYING_SPRITE_HOMES);
+INCLUDE_RODATA("st05/nonmatchings/st05", ST05_SWAYING_SPRITE_SWAYS);
 
 INCLUDE_ASM("st05/nonmatchings/st05", StageVolcano_init);
 
@@ -78,7 +87,7 @@ INCLUDE_RODATA("st05/nonmatchings/st05", ST05_BACKGROUND_CLUT_RECT);
 INCLUDE_RODATA("st05/nonmatchings/st05", ST05_BACKGROUND_IMAGE_RECT);
 INCLUDE_RODATA("st05/nonmatchings/st05", ST05_LIGHT_DIRECTION);
 INCLUDE_RODATA("st05/nonmatchings/st05", ST05_LIGHT_COLOR);
-INCLUDE_RODATA("st05/nonmatchings/st05", D_800D39B4);
+INCLUDE_RODATA("st05/nonmatchings/st05", ST05_ERUPTION_POINTS);
 INCLUDE_RODATA("st05/nonmatchings/st05", ST05_SCENERY_POINT);
 
 /* The stage's destructor: stops its sound, destroys its sprites (each array from the last), unlinks its collision
@@ -90,24 +99,24 @@ void StageVolcano_destroy(StageVolcano *this, s32 flags) {
     st05_stopSound(this);
     /* g++'s destructor of a member array, written out: the match depends on its test of the array's address and on
      * the walk from the end, compared with the array each step. */
-    if (this->unkE80 != NULL) {
-        St05OffsetSpriteB *sprite = this->unkE80 + 3;
+    if (this->swayingSprites != NULL) {
+        St05SwayingSprite *sprite = this->swayingSprites + 3;
 
-        while (this->unkE80 != sprite) {
+        while (this->swayingSprites != sprite) {
             sprite--;
             spriteDestroy(&sprite->base.sprite, DESTROY_BASES);
         }
     }
-    if (this->unkDB8 != NULL) {
-        St05OffsetSprite *sprite = this->unkDB8 + 5;
+    if (this->backdropSprites != NULL) {
+        St05OffsetSprite *sprite = this->backdropSprites + 5;
 
-        while (this->unkDB8 != sprite) {
+        while (this->backdropSprites != sprite) {
             sprite--;
             spriteDestroy(&sprite->sprite, DESTROY_BASES);
         }
     }
-    spriteDestroy(&this->unkD9C, DESTROY_BASES);
-    spriteDestroy(&this->unkD84, DESTROY_BASES);
+    spriteDestroy(&this->backdropGlow, DESTROY_BASES);
+    spriteDestroy(&this->backdrop, DESTROY_BASES);
     /* listRemove(&this->collisionLink.link), in the access order of StageShrine_destroy's */
     node = &this->collisionLink.link;
     this->collisionLink.link.next->prev = this->collisionLink.link.prev;
@@ -117,30 +126,31 @@ void StageVolcano_destroy(StageVolcano *this, s32 flags) {
     Fight_destroy(&this->base, flags);
 }
 
-/* The entity class func_800D53E4 constructs (virtual table D_800D3BE4): a 14x10 grid of vertices that the tick
- * waves, the colour tint of each vertex, then the handle of sound 0x66. A tint is a GridVertex too: vx and vy are
- * the vertex's wave offset at a smaller scale (set by the tick), pad its shade; the draw (func_800D5690) pulls the
- * corner's uv in by vx and vy and colours it a grey of the shade. */
-typedef struct Unk800D53E4 {
+/* The lava under the arena (St05Lava_init, virtual table ST05_LAVA_VTABLE; StageVolcano_startRound), whose surface
+ * st05_burnFighter burns: a 14x10 grid of vertices at y 0xC0 that the tick waves, the colour tint of each vertex,
+ * then the handle of ST05_SOUND_LAVA. A tint is a GridVertex too: vx and vy are the vertex's wave offset at a smaller
+ * scale (set by the tick), pad its shade; the draw (St05Lava_draw) pulls the corner's uv in by vx and vy and colours
+ * it a grey of the shade. */
+typedef struct St05Lava {
     /* 0x000 */ Entity entity;
     /* 0x018 */ GridVertex vertices[14][10];
     /* 0x478 */ GridVertex tints[14][10];
     /* 0x8D8 */ u32 sound; /* soundControlPlaySound's handle */
     /* 0x8DC */ s32 frame; /* counts the ticks: the waves' phase, and the CLUT's on odd frames */
-} Unk800D53E4; /* size 0x8E0 */
+} St05Lava; /* size 0x8E0 */
 
 /* the background's picture, the stage's lights and item spawn points, in its .rodata */
 extern RECT ST05_BACKGROUND_CLUT_RECT; /* the background's CLUT: 256 by 1 at (0, 0x1E0) */
 extern RECT ST05_BACKGROUND_IMAGE_RECT; /* the background's picture: 160 by 116 at (0x240, 0) */
 extern VECTOR ST05_LIGHT_DIRECTION;
 extern VECTOR ST05_LIGHT_COLOR;
-extern u8 ST05_ITEM_SPAWN_POINTS[];
+extern ItemSpawnPoint ST05_ITEM_SPAWN_POINTS[];
 extern SVECTOR ST05_SCENERY_POINT; /* projected for the scenery's screen height */
 
-Unk800D53E4 *func_800D53E4(Unk800D53E4 *this);
+St05Lava *St05Lava_init(St05Lava *this);
 
 /* The stage's round start: Fight_startRound, its own state cleared and the sound stopped, the background picture, the
- * lights (directions 1 and 2 from above, colours 1 and 2 orange), Fight_setBounds's bounds, the func_800D53E4 entity
+ * lights (directions 1 and 2 from above, colours 1 and 2 orange), Fight_setBounds's bounds, the St05Lava_init entity
  * and createItemSpawner's entity. */
 void StageVolcano_startRound(StageVolcano *this) {
     TIM_IMAGE tim;
@@ -173,7 +183,7 @@ void StageVolcano_startRound(StageVolcano *this) {
     cameraSetLightColor1(camera, &ST05_LIGHT_COLOR);
     cameraSetLightColor2(camera, &ST05_LIGHT_COLOR);
     Fight_setBounds(&this->base, -0xF00, 0xFC0, -0x1B00, 0x200, 0);
-    Fight_addStageEntity(&this->base, (Entity *)func_800D53E4(entityOperatorNew(sizeof(Unk800D53E4))));
+    Fight_addStageEntity(&this->base, (Entity *)St05Lava_init(entityOperatorNew(sizeof(St05Lava))));
     createItemSpawner(&this->base, ST05_ITEM_SPAWN_POINTS, 3);
 }
 
@@ -184,7 +194,7 @@ void st05_clampFighterX(StageVolcano *this, Fighter *fighter);
 void st05_burnFighter(StageVolcano *this, Fighter *fighter);
 
 /* The stage's override of Fight_tick: the base tick, then for each side st05_clampFighterX and, unless
- * func_8006F144 or Fight_isRoundOver holds, st05_burnFighter. */
+ * Fight_isPlayHeld or Fight_isRoundOver holds, st05_burnFighter. */
 void StageVolcano_tick(StageVolcano *this) {
     s32 held;
     s32 side;
@@ -192,7 +202,7 @@ void StageVolcano_tick(StageVolcano *this) {
 
     Fight_tick(&this->base);
     held = 0;
-    if (func_8006F144(&this->base)) {
+    if (Fight_isPlayHeld(&this->base)) {
         held = 1;
     } else if (Fight_isRoundOver(&this->base)) {
         held = 1;
@@ -242,11 +252,11 @@ typedef struct St05Fade {
 } St05Fade;
 
 St05Fade *St05Fade_init(St05Fade *this, Vec3 *position, s32 targetHalfWidth, s32 targetHeight);
-s32 func_800D4768(Fighter *fighter);
+s32 st05_getBurnDamage(Fighter *fighter);
 
 /* The lava: a fighter below y 0x80 is burnt. Every fourth frame an St05Fade rises at his x (z -0x80), sized by his
- * height; his velocity is pushed back (an eighth in x, half in y), his side takes func_800D4768's damage, he is held
- * in clip 0xD and, unless his last y was below 0x8000, takes a hit. */
+ * height; his velocity is pushed back (an eighth in x, half in y), his side takes st05_getBurnDamage's damage, he is
+ * held in clip 0xD and, unless his last y was below 0x8000, takes a hit. */
 void st05_burnFighter(StageVolcano *this, Fighter *fighter) {
     Vec3 position;
     Vec3 push;
@@ -264,7 +274,7 @@ void st05_burnFighter(StageVolcano *this, Fighter *fighter) {
     push.vx = -fighter->velocity.vx >> 3;
     push.vy = -fighter->velocity.vy >> 1;
     push.vz = 0;
-    BattleSide_takeDamage(func_8007758C(fighter), func_800D4768(fighter));
+    BattleSide_takeDamage(Fighter_getBattleSide(fighter), st05_getBurnDamage(fighter));
     /* The match depends on adding the push as vecAddInPlace does: the three force words read first. */
     {
         s32 x = fighter->force.vx;
@@ -286,7 +296,7 @@ void st05_burnFighter(StageVolcano *this, Fighter *fighter) {
 }
 
 /* A value by bits 8-9 of 0x0 of the character's table (Fighter_getParams): 0xC0, 0x40, 0x80 or 0x100. */
-s32 func_800D4768(Fighter *fighter) {
+s32 st05_getBurnDamage(Fighter *fighter) {
     switch (Fighter_getParams(fighter)->flags & 0x300) {
     case 0x000:
         return 0xC0;
@@ -339,7 +349,7 @@ void StageVolcano_updateCamera(StageVolcano *this) {
 
 /* Shakes the camera: with riseBoost not 0, adds a Vec3 of Fight_random % riseBoost in x and in y (z 0) to the target.
  * The match depends on the whole Vec3 added, z included, through locals (the target's three loads, then the sums). */
-void func_800D4A74(StageVolcano *this) {
+void st05_shakeCamera(StageVolcano *this) {
     if (this->riseBoost != 0) {
         Vec3 offset;
         s32 boost = this->riseBoost;
@@ -361,23 +371,23 @@ void func_800D4A74(StageVolcano *this) {
     }
 }
 
-/* Not matched yet. Puts each of unkE80's three sprites at its unk28 plus its unk38 scaled by the sine of
+/* Not matched yet. Puts each of swayingSprites's three sprites at its home plus its sway scaled by the sine of
  * (i << 10) + (frames << 5) + 0x10 (COS_SIN_TABLE), z 0, and also writes that point to a local Vec3 that nothing
  * reads (the game's stores to 0(sp), 4(sp) and 8(sp)). The best C, with the sprite's VECTORs as offset[0..2] and
  * the Vec3 assigned in the same statements, has the game's instructions (0xA4 bytes) but 22 differences of
- * order and registers: the game loads unk38.x before the table entry and keeps the sine in ; the sine in a local
+ * order and registers: the game loads sway.x before the table entry and keeps the sine in ; the sine in a local
  * (s16 or s32), written inline twice, and the order of the Vec3's stores did not move it (decomp-permuter: 305
  * from 605 in 4 minutes). */
-INCLUDE_ASM("st05/nonmatchings/st05", func_800D4B10);
+INCLUDE_ASM("st05/nonmatchings/st05", st05_swaySprites);
 
-void func_800D4D3C(StageVolcano *this, u_long *ot, s32 y);
+void st05_drawBackdrop(StageVolcano *this, u_long *ot, s32 y);
 void func_800D4E04(StageVolcano *this, u_long *ot, s32 y);
 void st05_loadPulsingCluts(StageVolcano *this);
 void st05_drawBackdropSprites(StageVolcano *this, u_long *ot, s32 y);
 void st05_drawRedGlow(StageVolcano *this, u_long *ot, s32 y);
 
 /* The stage's own part of the world's draw: the scenery's screen height is ST05_SCENERY_POINT's projection, and 0xA0
- * above it func_800D4D3C's backdrop, func_800D4E04, the pulsing CLUTs and the backdrop sprites are drawn into the
+ * above it st05_drawBackdrop's backdrop, func_800D4E04, the pulsing CLUTs and the backdrop sprites are drawn into the
  * camera's first-drawn slot, over a dark orange band from y 0x74 to the screen's bottom; then the red glow, at the
  * scenery's height, into its last-drawn slot. */
 void st05_drawScenery(StageVolcano *this) {
@@ -398,7 +408,7 @@ void st05_drawScenery(StageVolcano *this) {
      * extension). */
     sceneryY = ((DVECTOR *)&screen)->vy;
     backdropY = sceneryY - 0xA0;
-    func_800D4D3C(this, ot, backdropY);
+    st05_drawBackdrop(this, ot, backdropY);
     func_800D4E04(this, ot, backdropY);
     st05_loadPulsingCluts(this);
     st05_drawBackdropSprites(this, ot, backdropY);
@@ -412,16 +422,16 @@ void st05_drawScenery(StageVolcano *this) {
     st05_drawRedGlow(this, camera->ot.lastDrawn, sceneryY);
 }
 
-/* Draws the backdrop at the scenery's screen height y: unkD9C (tinted by the glow) 0x1F below unkD84, then a dark red
- * tile from 0x7B below y down to the bottom of the screen. */
-void func_800D4D3C(StageVolcano *this, u_long *ot, s32 y) {
+/* Draws the backdrop at the scenery's screen height y: backdropGlow (tinted by the glow) 0x1F below backdrop, then a
+ * dark red tile from 0x7B below y down to the bottom of the screen. */
+void st05_drawBackdrop(StageVolcano *this, u_long *ot, s32 y) {
     TILE *tile;
     s32 top;
 
-    this->unkD9C.y = y + 0x1F;
-    this->unkD9C.color = this->glowRed | (this->glowGreen << 8);
-    this->unkD84.y = y;
-    PRIM_BUFFER_FREE = spriteDraw(&this->unkD84, spriteDraw(&this->unkD9C, PRIM_BUFFER_FREE, ot), ot);
+    this->backdropGlow.y = y + 0x1F;
+    this->backdropGlow.color = this->glowRed | (this->glowGreen << 8);
+    this->backdrop.y = y;
+    PRIM_BUFFER_FREE = spriteDraw(&this->backdrop, spriteDraw(&this->backdropGlow, PRIM_BUFFER_FREE, ot), ot);
     top = y + 0x7B;
     tile = allocTile();
     setRGB0(tile, 8, 0, 0);
@@ -477,7 +487,7 @@ void st05_loadPulsingCluts(StageVolcano *this) {
     } while (rect != end);
 }
 
-/* Draws the backdrop's sprites at the scenery's screen height y: each one at its offset, unkE80's then unkDB8's. */
+/* Draws the backdrop's sprites at the scenery's screen height y: each one at its offset, the swaying ones first. */
 void st05_drawBackdropSprites(StageVolcano *this, u_long *ot, s32 y) {
     u8 *prims = PRIM_BUFFER_FREE;
     St05OffsetSprite *sprite;
@@ -485,14 +495,14 @@ void st05_drawBackdropSprites(StageVolcano *this, u_long *ot, s32 y) {
     s32 i;
 
     for (i = 0; i < 3; i++) {
-        sprite = &this->unkE80[i].base;
+        sprite = &this->swayingSprites[i].base;
         offset = sprite->offset;
         sprite->sprite.x = offset.vx;
         sprite->sprite.y = offset.vy + y;
         prims = spriteDraw(&sprite->sprite, prims, ot);
     }
     for (i = 0; i < 5; i++) {
-        sprite = &this->unkDB8[i];
+        sprite = &this->backdropSprites[i];
         offset = sprite->offset;
         sprite->sprite.x = offset.vx;
         sprite->sprite.y = offset.vy + y;
@@ -527,10 +537,10 @@ void st05_drawRedGlow(StageVolcano *this, u_long *ot, s32 y) {
     AddPrim(ot, mode);
 }
 
-/* Starts sound 0x67 into the stage's sound, unless one is playing there. */
+/* Starts ST05_SOUND_ERUPTION into the stage's sound, unless one is playing there. */
 void st05_startSound(StageVolcano *this) {
     if (this->sound == 0) {
-        this->sound = soundControlPlaySound(&SOUND_CONTROL, 0x67, 0);
+        this->sound = soundControlPlaySound(&SOUND_CONTROL, ST05_SOUND_ERUPTION, 0);
     }
 }
 
@@ -542,16 +552,16 @@ void st05_stopSound(StageVolcano *this) {
     }
 }
 
-extern EntityVtable D_800D3BE4;
+extern EntityVtable ST05_LAVA_VTABLE;
 
-/* Constructs an Unk800D53E4: the inner rows shade from 200 at column 0 down to 0 at column 9, the first and last
- * rows unshaded; then starts sound 0x66. */
-Unk800D53E4 *func_800D53E4(Unk800D53E4 *this) {
+/* Constructs an St05Lava: the inner rows shade from 200 at column 0 down to 0 at column 9, the first and last
+ * rows unshaded; then starts ST05_SOUND_LAVA. */
+St05Lava *St05Lava_init(St05Lava *this) {
     s32 row;
     s32 column;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_800D3BE4;
+    this->entity.vtable = &ST05_LAVA_VTABLE;
     for (row = 1; row < 13; row++) {
         for (column = 0; column < 10; column++) {
             this->tints[row][column].pad = (0x708 - column * 0xC8) / 9; /* the shade */
@@ -561,14 +571,14 @@ Unk800D53E4 *func_800D53E4(Unk800D53E4 *this) {
         this->tints[0][column].pad = 0;
         this->tints[13][column].pad = 0;
     }
-    this->sound = soundControlPlaySound(&SOUND_CONTROL, 0x66, 0);
+    this->sound = soundControlPlaySound(&SOUND_CONTROL, ST05_SOUND_LAVA, 0);
     this->frame = 0;
     return this;
 }
 
-/* The destructor of func_800D53E4's class: stops its sound. */
-void func_800D54B8(Unk800D53E4 *this, s32 flags) {
-    this->entity.vtable = &D_800D3BE4;
+/* St05Lava's destructor: stops its sound. */
+void St05Lava_destroy(St05Lava *this, s32 flags) {
+    this->entity.vtable = &ST05_LAVA_VTABLE;
     stopSound(this->sound);
     entityDestroy(&this->entity, 0);
     if (flags & DESTROY_FREE) {
@@ -588,15 +598,15 @@ static inline void copyGridVertex(GridVertex *dst, GridVertex *src) {
     *dst = *src;
 }
 
-INCLUDE_RODATA("st05/nonmatchings/st05", ST05_GRID_CLUT_RECT);
-INCLUDE_RODATA("st05/nonmatchings/st05", ST05_GRID_CLUT_RAMP);
+INCLUDE_RODATA("st05/nonmatchings/st05", ST05_LAVA_CLUT_RECT);
+INCLUDE_RODATA("st05/nonmatchings/st05", ST05_LAVA_CLUT_RAMP);
 
-/* func_800D53E4's tick: each vertex of the 14 by 10 grid (x from -0x1080 by 0x29D, z from -0x980 by 0x31C, y 0xC0)
+/* St05Lava's tick: each vertex of the 14 by 10 grid (x from -0x1080 by 0x29D, z from -0x980 by 0x31C, y 0xC0)
  * moves along a wave of its distance from the center: x by cos >> 5, y up and z by sin >> 6, and its tint takes
  * cos >> 9 and sin >> 9; then the frame counts. The match depends on x and z stepped in the for headers and on the
  * distance's phase computed in a statement before the frame's: sched1 then places the frame load one insn after the
  * vertex address's temporary dies, so local-alloc gives both the same register. */
-void func_800D5518(Unk800D53E4 *this) {
+void St05Lava_tick(St05Lava *this) {
     VECTOR point;
     GridVertex vertex;
     s32 row;
@@ -628,16 +638,16 @@ void func_800D5518(Unk800D53E4 *this) {
     this->frame++;
 }
 
-extern RECT ST05_GRID_CLUT_RECT;      /* the grid's CLUT: 16 by 1 at (512, 255) */
-extern u16 ST05_GRID_CLUT_RAMP[32]; /* a ramp from red to yellow and back that the grid's CLUT cycles through */
+extern RECT ST05_LAVA_CLUT_RECT;      /* the grid's CLUT: 16 by 1 at (512, 255) */
+extern u16 ST05_LAVA_CLUT_RAMP[32]; /* a ramp from red to yellow and back that the grid's CLUT cycles through */
 
-/* func_800D53E4's draw: the 13 by 9 Gouraud quads between the grid's vertices, each corner's uv pulled in by its
+/* St05Lava's draw: the 13 by 9 Gouraud quads between the grid's vertices, each corner's uv pulled in by its
  * tint's wave offset and its colour a grey of its shade, with the 4-bit picture of page x 512 and the CLUT
- * ST05_GRID_CLUT_RECT; on odd frames, also loads 16 colours of ST05_GRID_CLUT_RAMP from frame / 2 into that CLUT.
+ * ST05_LAVA_CLUT_RECT; on odd frames, also loads 16 colours of ST05_LAVA_CLUT_RAMP from frame / 2 into that CLUT.
  * The match depends on the camera taken as an s32 and copied (the game spills the copy to its own slot), on the
  * tint pointers set first in the body (the loop then sets up their one induction pointer after the corners') and
  * on the CLUT's colours indexed (a walking pointer is set up before the ramp's address). */
-void func_800D5690(Unk800D53E4 *this, s32 arg) {
+void St05Lava_draw(St05Lava *this, s32 arg) {
     Camera *camera = (Camera *)arg;
     u_long *ot;
     s32 zShift;
@@ -652,7 +662,7 @@ void func_800D5690(Unk800D53E4 *this, s32 arg) {
     packet = PRIM_BUFFER_FREE;
     shape.flags = 0;
     shape.tpage = getTPage(0, 0, 512, 0);
-    shape.clut = getClut(ST05_GRID_CLUT_RECT.x, ST05_GRID_CLUT_RECT.y);
+    shape.clut = getClut(ST05_LAVA_CLUT_RECT.x, ST05_LAVA_CLUT_RECT.y);
     for (row = 0; row < 13; row++) {
         for (column = 0; column < 9; column++) {
             GridVertex *tint0 = &this->tints[row][column];
@@ -687,11 +697,11 @@ void func_800D5690(Unk800D53E4 *this, s32 arg) {
     }
     PRIM_BUFFER_FREE = packet;
     if (this->frame & 1) {
-        DR_LOAD *load = allocDrLoad(&ST05_GRID_CLUT_RECT);
+        DR_LOAD *load = allocDrLoad(&ST05_LAVA_CLUT_RECT);
         s32 i;
 
         for (i = 0; i < 16; i++) {
-            ((u16 *)load->p)[i] = ST05_GRID_CLUT_RAMP[((this->frame >> 1) + i) & 0x1F];
+            ((u16 *)load->p)[i] = ST05_LAVA_CLUT_RAMP[((this->frame >> 1) + i) & 0x1F];
         }
         AddPrim(camera->ot.firstDrawn, load);
     }
@@ -793,9 +803,10 @@ typedef struct St05Hit {
     /* 0x8 */ Vec3 center;
 } St05Hit;
 
-/* The entity class func_800D5D54 constructs (virtual table D_800D3B94; StageVolcano_tickScenery makes one at 0xD50 and
- * one at 0xD60 of the stage): an St05Hit at a position with its CollisionSphere, which grows and fades. */
-typedef struct Unk800D5D54 {
+/* A hit of the eruption (St05EruptionHit_init, virtual table ST05_ERUPTION_HIT_VTABLE; StageVolcano_tickScenery makes
+ * one at each of eruptionPoints): an St05Hit at a position with its CollisionSphere, which grows and fades; its tick
+ * throws St05Debris, St05Fade and St05Shard. */
+typedef struct St05EruptionHit {
     /* 0x00 */ Entity entity;
     /* 0x18 */ St05Hit hit; /* centred on the position */
     /* 0x2C */ u8 unk2C[0x30 - 0x2C];
@@ -805,15 +816,15 @@ typedef struct Unk800D5D54 {
     /* 0x88 */ s32 size;   /* grows towards 0x800, then follows a cosine; the sphere leaves its list under 0x200 */
     /* 0x8C */ s32 state;  /* 0 growing, 1 waiting 120 frames, 2 shrinking */
     /* 0x90 */ s32 frames; /* in the state */
-} Unk800D5D54; /* size 0x94 */
+} St05EruptionHit; /* size 0x94 */
 
-extern EntityVtable D_800D3B94;
+extern EntityVtable ST05_ERUPTION_HIT_VTABLE;
 
-/* Unk800D5D54's constructor: an St05Hit of damage 0x41001000 centred on the position, its sphere added to the stage's
- * shapes, and sound 0x69. */
-Unk800D5D54 *func_800D5D54(Unk800D5D54 *this, Fight *stage, Vec3 *position) {
+/* St05EruptionHit's constructor: an St05Hit of damage 0x41001000 centred on the position, its sphere added to the
+ * stage's shapes, and ST05_SOUND_ERUPTION_HIT. */
+St05EruptionHit *St05EruptionHit_init(St05EruptionHit *this, Fight *stage, Vec3 *position) {
     entityInit(&this->entity, 0x40000);
-    this->entity.vtable = &D_800D3B94;
+    this->entity.vtable = &ST05_ERUPTION_HIT_VTABLE;
     this->hit.vtable = ST05_HIT_VTABLE;
     this->hit.damage = 0x41001000;
     CollisionSphere_init(&this->sphere, position, 0, &this->hit);
@@ -842,11 +853,13 @@ Unk800D5D54 *func_800D5D54(Unk800D5D54 *this, Fight *stage, Vec3 *position) {
     this->size = 0;
     this->state = 0;
     this->frames = 0;
-    soundControlPlaySound(&SOUND_CONTROL, 0x69, 0);
+    soundControlPlaySound(&SOUND_CONTROL, ST05_SOUND_ERUPTION_HIT, 0);
     return this;
 }
 
-INCLUDE_ASM("st05/nonmatchings/st05", func_800D5E3C);
+/* St05EruptionHit's tick (not matched yet): grows, waits and shrinks its sphere, throwing St05Debris, St05Fade and
+ * St05Shard. */
+INCLUDE_ASM("st05/nonmatchings/st05", St05EruptionHit_tick);
 
 /* Not matched yet. A draft that keeps the push in a Vec3 on the stack (z 0), reads the sphere's knockback first
  * and adds the push into it is 24 instructions off: the game stores the push after using it, sets its frame late,
@@ -992,32 +1005,32 @@ void St05Shard_draw(St05Shard *this, s32 arg) {
     PRIM_BUFFER_FREE = buildPolyGT3(&shape, PRIM_BUFFER_FREE, ot, zShift);
 }
 
-/* The entity class of virtual table D_800D3B1C (func_800D6740, 0x48 bytes): a sprite of one of two kinds at random,
- * turned and scaled (func_800D6814, func_800D68A4). */
-typedef struct Unk800D6740 {
+/* A piece the eruption throws (St05Debris_init, virtual table ST05_DEBRIS_VTABLE, 0x48 bytes; St05EruptionHit_tick):
+ * a sprite of one of two kinds at random, falling, turned and scaled. */
+typedef struct St05Debris {
     /* 0x00 */ Entity entity;
     /* 0x18 */ Vec3 position;
     /* 0x24 */ u8 unk24[4];
-    /* 0x28 */ Vec3 unk28;
+    /* 0x28 */ Vec3 velocity;
     /* 0x34 */ u8 unk34[4];
     /* 0x38 */ s32 kind; /* 0 or 1 at random: the row of D_800D3B0C */
     /* 0x3C */ s16 size; /* four times the row's third byte, at least 0x80 */
     /* 0x3E */ u8 pad3E[2];
-    /* 0x40 */ s32 unk40; /* random */
+    /* 0x40 */ s32 angle; /* random at first; matrixSetRotationZ's in the draw */
     /* 0x44 */ s32 unk44;
-} Unk800D6740;
+} St05Debris;
 
-extern EntityVtable D_800D3B1C;
+extern EntityVtable ST05_DEBRIS_VTABLE;
 extern u8 D_800D3B0C[2][3];
 
-/* Constructs an Unk800D6740 at position with unk28 (each read whole before it is stored, as vecCopy does), a random
- * kind and its size, and a random unk40. */
-Unk800D6740 *func_800D6740(Unk800D6740 *this, Vec3 *position, Vec3 *unk28) {
+/* Constructs an St05Debris at position with velocity (each read whole before it is stored, as vecCopy does), a random
+ * kind and its size, and a random angle. */
+St05Debris *St05Debris_init(St05Debris *this, Vec3 *position, Vec3 *velocity) {
     s32 kind;
     s32 size;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_800D3B1C;
+    this->entity.vtable = &ST05_DEBRIS_VTABLE;
     {
         s32 x = position->vx;
         s32 y = position->vy;
@@ -1028,13 +1041,13 @@ Unk800D6740 *func_800D6740(Unk800D6740 *this, Vec3 *position, Vec3 *unk28) {
         this->position.vz = z;
     }
     {
-        s32 x = unk28->vx;
-        s32 y = unk28->vy;
-        s32 z = unk28->vz;
+        s32 x = velocity->vx;
+        s32 y = velocity->vy;
+        s32 z = velocity->vz;
 
-        this->unk28.vx = x;
-        this->unk28.vy = y;
-        this->unk28.vz = z;
+        this->velocity.vx = x;
+        this->velocity.vy = y;
+        this->velocity.vz = z;
     }
     kind = mersenneTwisterGenerate(&RANDOM) & 1;
     size = D_800D3B0C[kind][2] * 4;
@@ -1043,28 +1056,29 @@ Unk800D6740 *func_800D6740(Unk800D6740 *this, Vec3 *position, Vec3 *unk28) {
         size = 0x80;
     }
     this->size = size;
-    this->unk40 = mersenneTwisterGenerate(&RANDOM);
+    this->angle = mersenneTwisterGenerate(&RANDOM);
     this->unk44 = 0;
     return this;
 }
 
-/* Tick of Unk800D6740: adds gravity (2) to unk28.vy, moves position, spins unk40, and deletes above y 0x100. */
-void func_800D6814(Unk800D6740 *this) {
+/* St05Debris's tick: adds gravity (2) to velocity.vy, moves position, spins angle by its x speed, and deletes itself
+ * below y 0x100. */
+void St05Debris_tick(St05Debris *this) {
     s32 x = this->position.vx;
     s32 y = this->position.vy;
     s32 z = this->position.vz;
-    s32 dx = this->unk28.vx;
-    s32 dy = this->unk28.vy + 2;
-    s32 dz = this->unk28.vz;
+    s32 dx = this->velocity.vx;
+    s32 dy = this->velocity.vy + 2;
+    s32 dz = this->velocity.vz;
 
-    this->unk28.vy = dy;
+    this->velocity.vy = dy;
     x += dx;
     y += dy;
     z += dz;
     this->position.vx = x;
     this->position.vy = y;
     this->position.vz = z;
-    this->unk40 += dx << 2;
+    this->angle += dx << 2;
     if (y > 0x100) {
         entityDelete(&this->entity);
     }
@@ -1072,7 +1086,7 @@ void func_800D6814(Unk800D6740 *this) {
 
 INCLUDE_RODATA("st05/nonmatchings/st05", D_800D3B14);
 
-INCLUDE_ASM("st05/nonmatchings/st05", func_800D68A4);
+INCLUDE_ASM("st05/nonmatchings/st05", St05Debris_draw);
 
 /* The stage's riseBoost. */
 s32 st05_getRiseBoost(StageVolcano *this) {
@@ -1114,13 +1128,13 @@ void St05Ember_destroy(Entity *this, s32 flags) {
     }
 }
 
-/* Unk800D5D54's destructor: its member's and its base's inlined, then entityDestroy. */
-void func_800D6AC4(Unk800D5D54 *this, s32 flags) {
+/* St05EruptionHit's destructor: its member's and its base's inlined, then entityDestroy. */
+void St05EruptionHit_destroy(St05EruptionHit *this, s32 flags) {
     ListNode *link;
 
     this->sphere.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->sphere.link) written out: the match depends on this
-     * access order (soundControlDestroy's), as in st04's func_800D8618 */
+     * access order (soundControlDestroy's), as in St04PartHit_destroy */
     link = &this->sphere.link;
     this->sphere.link.next->prev = this->sphere.link.prev;
     link->prev->next = this->sphere.link.next;
@@ -1149,8 +1163,8 @@ void St05Shard_destroy(Entity *this, s32 flags) {
     }
 }
 
-/* The destructor of the entity class of vtable D_800D3B1C, which func_800D6740 installs. */
-void func_800D6BDC(Entity *this, s32 flags) {
+/* St05Debris's destructor. */
+void St05Debris_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1158,12 +1172,12 @@ void func_800D6BDC(Entity *this, s32 flags) {
 }
 
 /* the virtual tables and the data after them, in the object's order */
-INCLUDE_RODATA("st05/nonmatchings/st05", D_800D3B1C);
+INCLUDE_RODATA("st05/nonmatchings/st05", ST05_DEBRIS_VTABLE);
 INCLUDE_RODATA("st05/nonmatchings/st05", ST05_SHARD_VTABLE);
 INCLUDE_RODATA("st05/nonmatchings/st05", ST05_FADE_VTABLE);
-INCLUDE_RODATA("st05/nonmatchings/st05", D_800D3B94);
+INCLUDE_RODATA("st05/nonmatchings/st05", ST05_ERUPTION_HIT_VTABLE);
 INCLUDE_RODATA("st05/nonmatchings/st05", ST05_EMBER_VTABLE);
-INCLUDE_RODATA("st05/nonmatchings/st05", D_800D3BE4);
+INCLUDE_RODATA("st05/nonmatchings/st05", ST05_LAVA_VTABLE);
 INCLUDE_RODATA("st05/nonmatchings/st05", ST05_HIT_VTABLE);
 INCLUDE_RODATA("st05/nonmatchings/st05", STAGE_VOLCANO_VTABLE);
 INCLUDE_RODATA("st05/nonmatchings/st05", ST05_ITEM_SPAWN_POINTS);
