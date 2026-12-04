@@ -392,7 +392,7 @@ void func_800801C4(FighterState *this) {
     Fighter *fighter = this->fighter;
     FighterVtable *vtable = GET_FIGHTER_VTABLE(fighter);
 
-    vtable->throw.func((u8 *)fighter + vtable->throw.delta, this->frame++);
+    vtable->throwAttack.func((u8 *)fighter + vtable->throwAttack.delta, this->frame++);
 }
 
 /* Runs the fighter's special1 slot (FighterVtable 0xD8) with the state's frame, then counts the frame up. */

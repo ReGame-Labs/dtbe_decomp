@@ -10,6 +10,7 @@
 #include "engine/gfx/prim/alloc_dr_mode.h"
 #include "engine/gfx/prim/alloc_poly_f3.h"
 #include "engine/gfx/prim/alloc_sprt.h"
+#include "engine/gfx/prim/build_line_g2.h"
 #include "engine/gfx/prim/build_poly_gt3.h"
 #include "engine/gfx/prim_buffer.h"
 #include "engine/gfx/sprite.h"
@@ -62,7 +63,23 @@ extern VtableEntry STAGE_VOLCANO_VTABLE[];
 
 void st05_stopSound(StageVolcano *this);
 
+INCLUDE_RODATA("st05/nonmatchings/st05", D_800D3824);
+INCLUDE_RODATA("st05/nonmatchings/st05", D_800D3834);
+INCLUDE_RODATA("st05/nonmatchings/st05", D_800D3844);
+INCLUDE_RODATA("st05/nonmatchings/st05", D_800D3854);
+INCLUDE_RODATA("st05/nonmatchings/st05", D_800D38A4);
+INCLUDE_RODATA("st05/nonmatchings/st05", D_800D38F4);
+INCLUDE_RODATA("st05/nonmatchings/st05", D_800D3924);
+INCLUDE_RODATA("st05/nonmatchings/st05", D_800D3954);
+
 INCLUDE_ASM("st05/nonmatchings/st05", StageVolcano_init);
+
+INCLUDE_RODATA("st05/nonmatchings/st05", ST05_BACKGROUND_CLUT_RECT);
+INCLUDE_RODATA("st05/nonmatchings/st05", ST05_BACKGROUND_IMAGE_RECT);
+INCLUDE_RODATA("st05/nonmatchings/st05", ST05_LIGHT_DIRECTION);
+INCLUDE_RODATA("st05/nonmatchings/st05", ST05_LIGHT_COLOR);
+INCLUDE_RODATA("st05/nonmatchings/st05", D_800D39B4);
+INCLUDE_RODATA("st05/nonmatchings/st05", ST05_SCENERY_POINT);
 
 /* The stage's destructor: stops its sound, destroys its sprites (each array from the last), unlinks its collision
  * link from COLLISION_LINKS, then Fight's destructor. */
@@ -102,14 +119,14 @@ void StageVolcano_destroy(StageVolcano *this, s32 flags) {
 
 /* The entity class func_800D53E4 constructs (virtual table D_800D3BE4): a 14x10 grid of vertices that the tick
  * waves, the colour tint of each vertex, then the handle of sound 0x66. A tint is a GridVertex too: vx and vy are
- * the vertex's wave offset at a smaller scale (set by the tick), pad its shade; the draw subtracts vx and vy from the
- * red and green and the shade as a grey. */
+ * the vertex's wave offset at a smaller scale (set by the tick), pad its shade; the draw (func_800D5690) pulls the
+ * corner's uv in by vx and vy and colours it a grey of the shade. */
 typedef struct Unk800D53E4 {
     /* 0x000 */ Entity entity;
     /* 0x018 */ GridVertex vertices[14][10];
     /* 0x478 */ GridVertex tints[14][10];
     /* 0x8D8 */ u32 sound; /* soundControlPlaySound's handle */
-    /* 0x8DC */ s32 unk8DC;
+    /* 0x8DC */ s32 frame; /* counts the ticks: the waves' phase, and the CLUT's on odd frames */
 } Unk800D53E4; /* size 0x8E0 */
 
 /* the background's picture, the stage's lights and item spawn points, in its .rodata */
@@ -413,7 +430,11 @@ void func_800D4D3C(StageVolcano *this, u_long *ot, s32 y) {
     AddPrim(ot, tile);
 }
 
+INCLUDE_RODATA("st05/nonmatchings/st05", D_800D3A7C);
+
 INCLUDE_ASM("st05/nonmatchings/st05", func_800D4E04);
+
+INCLUDE_RODATA("st05/nonmatchings/st05", ST05_PULSING_CLUT_RECTS);
 
 void func_800D4FFC(void) {
 }
@@ -541,7 +562,7 @@ Unk800D53E4 *func_800D53E4(Unk800D53E4 *this) {
         this->tints[13][column].pad = 0;
     }
     this->sound = soundControlPlaySound(&SOUND_CONTROL, 0x66, 0);
-    this->unk8DC = 0;
+    this->frame = 0;
     return this;
 }
 
@@ -555,9 +576,126 @@ void func_800D54B8(Unk800D53E4 *this, s32 flags) {
     }
 }
 
-INCLUDE_ASM("st05/nonmatchings/st05", func_800D5518);
+/* A grid point's length, which is its distance from the grid's center. The match depends on reading it through this
+ * inline: its pointer parameter keeps &point in one saved register for the whole loop. */
+static inline s32 distanceFromCenter(VECTOR *point) {
+    return vecGetLength12(point);
+}
 
-INCLUDE_ASM("st05/nonmatchings/st05", func_800D5690);
+/* The match depends on the vertex copy going through this inline: the destination parameter keeps the vertices'
+ * 0x18 offset as an add of its own instead of folding it into the stores. */
+static inline void copyGridVertex(GridVertex *dst, GridVertex *src) {
+    *dst = *src;
+}
+
+INCLUDE_RODATA("st05/nonmatchings/st05", ST05_GRID_CLUT_RECT);
+INCLUDE_RODATA("st05/nonmatchings/st05", ST05_GRID_CLUT_RAMP);
+
+/* func_800D53E4's tick: each vertex of the 14 by 10 grid (x from -0x1080 by 0x29D, z from -0x980 by 0x31C, y 0xC0)
+ * moves along a wave of its distance from the center: x by cos >> 5, y up and z by sin >> 6, and its tint takes
+ * cos >> 9 and sin >> 9; then the frame counts. The match depends on x and z stepped in the for headers and on the
+ * distance's phase computed in a statement before the frame's: sched1 then places the frame load one insn after the
+ * vertex address's temporary dies, so local-alloc gives both the same register. */
+void func_800D5518(Unk800D53E4 *this) {
+    VECTOR point;
+    GridVertex vertex;
+    s32 row;
+    s32 column;
+    s32 x;
+    s32 z;
+    s32 distancePhase;
+    s32 angle;
+    s16 cos;
+    s16 sin;
+
+    for (x = -0x1080, row = 0; row < 14; row++, x += 0x29D) {
+        for (z = -0x980, column = 0; column < 10; column++, z += 0x31C) {
+            point.vx = x;
+            point.vy = 0xC0;
+            point.vz = z;
+            distancePhase = distanceFromCenter(&point) * 2;
+            angle = ((this->frame << 4) + distancePhase) & 0xFFF;
+            cos = COS_SIN_TABLE[angle].cos;
+            sin = COS_SIN_TABLE[angle].sin;
+            vertex.vx = point.vx + (cos >> 5);
+            vertex.vy = point.vy - (sin >> 6);
+            vertex.vz = point.vz + (sin >> 6);
+            copyGridVertex(&this->vertices[row][column], &vertex);
+            this->tints[row][column].vx = cos >> 9;
+            this->tints[row][column].vy = sin >> 9;
+        }
+    }
+    this->frame++;
+}
+
+extern RECT ST05_GRID_CLUT_RECT;      /* the grid's CLUT: 16 by 1 at (512, 255) */
+extern u16 ST05_GRID_CLUT_RAMP[32]; /* a ramp from red to yellow and back that the grid's CLUT cycles through */
+
+/* func_800D53E4's draw: the 13 by 9 Gouraud quads between the grid's vertices, each corner's uv pulled in by its
+ * tint's wave offset and its colour a grey of its shade, with the 4-bit picture of page x 512 and the CLUT
+ * ST05_GRID_CLUT_RECT; on odd frames, also loads 16 colours of ST05_GRID_CLUT_RAMP from frame / 2 into that CLUT.
+ * The match depends on the camera taken as an s32 and copied (the game spills the copy to its own slot), on the
+ * tint pointers set first in the body (the loop then sets up their one induction pointer after the corners') and
+ * on the CLUT's colours indexed (a walking pointer is set up before the ramp's address). */
+void func_800D5690(Unk800D53E4 *this, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    u_long *ot;
+    s32 zShift;
+    u8 *packet;
+    PolyGT4Shape shape;
+    s32 row;
+    s32 column;
+
+    gte_loadRotTrans(SCRATCH_VIEW_MATRIX);
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    packet = PRIM_BUFFER_FREE;
+    shape.flags = 0;
+    shape.tpage = getTPage(0, 0, 512, 0);
+    shape.clut = getClut(ST05_GRID_CLUT_RECT.x, ST05_GRID_CLUT_RECT.y);
+    for (row = 0; row < 13; row++) {
+        for (column = 0; column < 9; column++) {
+            GridVertex *tint0 = &this->tints[row][column];
+            GridVertex *tint1 = &this->tints[row + 1][column];
+            GridVertex *tint2 = &this->tints[row][column + 1];
+            GridVertex *tint3 = &this->tints[row + 1][column + 1];
+            u8 shade0, shade1, shade2, shade3;
+
+            /* buildPolyGT4 reads a corner's vx, vy and vz: a GridVertex is laid out as an SVECTOR */
+            shape.corners[0] = (SVECTOR *)&this->vertices[row][column];
+            shape.corners[1] = (SVECTOR *)&this->vertices[row + 1][column];
+            shape.corners[2] = (SVECTOR *)&this->vertices[row][column + 1];
+            shape.corners[3] = (SVECTOR *)&this->vertices[row + 1][column + 1];
+            shape.u0 = 8 - tint0->vx;
+            shape.v0 = 8 - tint0->vy;
+            shape.u1 = 0x37 - tint1->vx;
+            shape.v1 = 8 - tint1->vy;
+            shape.u2 = 8 - tint2->vx;
+            shape.v2 = 0x37 - tint2->vy;
+            shape.u3 = 0x37 - tint3->vx;
+            shape.v3 = 0x37 - tint3->vy;
+            shade0 = tint0->pad;
+            shade1 = tint1->pad;
+            shade2 = tint2->pad;
+            shade3 = tint3->pad;
+            shape.colors[0] = shade0 | (shade0 << 8) | (shade0 << 16);
+            shape.colors[1] = shade1 | (shade1 << 8) | (shade1 << 16);
+            shape.colors[2] = shade2 | (shade2 << 8) | (shade2 << 16);
+            shape.colors[3] = shade3 | (shade3 << 8) | (shade3 << 16);
+            packet = buildPolyGT4(&shape, packet, ot, zShift);
+        }
+    }
+    PRIM_BUFFER_FREE = packet;
+    if (this->frame & 1) {
+        DR_LOAD *load = allocDrLoad(&ST05_GRID_CLUT_RECT);
+        s32 i;
+
+        for (i = 0; i < 16; i++) {
+            ((u16 *)load->p)[i] = ST05_GRID_CLUT_RAMP[((this->frame >> 1) + i) & 0x1F];
+        }
+        AddPrim(camera->ot.firstDrawn, load);
+    }
+}
 
 /* An ember: a rising particle that keeps its last four positions, drawn as a line strip (St05Ember_init, virtual
  * table ST05_EMBER_VTABLE). */
@@ -797,6 +935,8 @@ void St05Shard_tick(St05Shard *this) {
     }
 }
 
+INCLUDE_RODATA("st05/nonmatchings/st05", D_800D3B0C);
+
 /* St05Shard's draw: turned about z by angle at position, a triangle with its top edge (x -0x40..0x40) at height and
  * its bottom point a quarter of the way up, black at the top and grey by brightness at the bottom, additive, with the
  * picture (0xD0, 0)-(0xDF, 0x1F) of the 4-bit page at x 512 and the CLUT at (512, 254). */
@@ -930,6 +1070,8 @@ void func_800D6814(Unk800D6740 *this) {
     }
 }
 
+INCLUDE_RODATA("st05/nonmatchings/st05", D_800D3B14);
+
 INCLUDE_ASM("st05/nonmatchings/st05", func_800D68A4);
 
 /* The stage's riseBoost. */
@@ -1014,3 +1156,14 @@ void func_800D6BDC(Entity *this, s32 flags) {
         entityOperatorDelete(this);
     }
 }
+
+/* the virtual tables and the data after them, in the object's order */
+INCLUDE_RODATA("st05/nonmatchings/st05", D_800D3B1C);
+INCLUDE_RODATA("st05/nonmatchings/st05", ST05_SHARD_VTABLE);
+INCLUDE_RODATA("st05/nonmatchings/st05", ST05_FADE_VTABLE);
+INCLUDE_RODATA("st05/nonmatchings/st05", D_800D3B94);
+INCLUDE_RODATA("st05/nonmatchings/st05", ST05_EMBER_VTABLE);
+INCLUDE_RODATA("st05/nonmatchings/st05", D_800D3BE4);
+INCLUDE_RODATA("st05/nonmatchings/st05", ST05_HIT_VTABLE);
+INCLUDE_RODATA("st05/nonmatchings/st05", STAGE_VOLCANO_VTABLE);
+INCLUDE_RODATA("st05/nonmatchings/st05", ST05_ITEM_SPAWN_POINTS);

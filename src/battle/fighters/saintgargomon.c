@@ -325,13 +325,13 @@ void SaintGargomon_spawnSpecial1Hitbox(Fighter *this, s32 velocityY) {
 }
 
 void func_800AADB0(SaintGargomon *this, s32 arg);
-void func_800AB09C(SaintGargomon *this, s32 step);
+void SaintGargomon_spawnSpecial3Barrage(SaintGargomon *this, s32 step);
 void func_800AAF30(SaintGargomon *this, s32 step);
 void func_800AB4EC(SaintGargomon *this, s32 step);
 
 /* Special move 3: Fighter's; frame 0 spends a gauge bar, plays the voice and sets 10 invulnerable frames; frame 0x13
- * starts the sound, which frame 0x47 stops; in between it spawns the hitboxes: func_800AB09C every frame (after
- * func_800AADB0 on odd frames), and func_800AAF30 and func_800AB4EC every eighth frame. */
+ * starts the sound, which frame 0x47 stops; in between it spawns the hitboxes: SaintGargomon_spawnSpecial3Barrage
+ * every frame (after func_800AADB0 on odd frames), and func_800AAF30 and func_800AB4EC every eighth frame. */
 void SaintGargomon_special3(SaintGargomon *this, s32 frame) {
     Fighter_special3(&this->base, frame);
     func_80079AE4(&this->base);
@@ -350,7 +350,7 @@ void SaintGargomon_special3(SaintGargomon *this, s32 frame) {
         if (frame & 1) {
             func_800AADB0(this, frame);
         }
-        func_800AB09C(this, frame - 0x13);
+        SaintGargomon_spawnSpecial3Barrage(this, frame - 0x13);
         if ((frame & 7) == 0) {
             func_800AAF30(this, frame - 0x13);
             func_800AB4EC(this, frame >> 3);
@@ -439,9 +439,99 @@ void func_800AAF30(SaintGargomon *this, s32 step) {
     Fighter_addEntity(&this->base, child);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", D_8006B224);
+INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_BARRAGE_MUZZLES);
 
-INCLUDE_ASM("game/nonmatchings/fighters/saintgargomon", func_800AB09C);
+/* The nine node offsets SaintGargomon_spawnSpecial3Barrage fires from: three by node 16 (mirrored by node 15),
+ * six by node 4. */
+typedef struct SaintGargomonMuzzles {
+    VECTOR offsets[9];
+} SaintGargomonMuzzles;
+
+extern SaintGargomonMuzzles SAINTGARGOMON_BARRAGE_MUZZLES;
+
+Unk800AC470 *func_800AC470(Unk800AC470 *this, Fighter *owner, VECTOR *pos, VECTOR *vel, Fight *arg4);
+
+/* Special move 3's barrage, every fourth step (shot = step / 4 % 8): shots 0-2 fire an Unk800AC470 backward from
+ * node 16 by muzzle `shot` and one from node 15 by its mirror, shots 0-5 fire two forward from node 4 by muzzle
+ * shot + 3; each with a burst of particles and climbing 8 per shot from -16.
+ * The match depends on muzzle being one variable for both groups and the forward group's climb being written from
+ * the shot again: the game keeps the shot and the muzzle in two registers there. */
+void SaintGargomon_spawnSpecial3Barrage(SaintGargomon *this, s32 step) {
+    VECTOR position;
+    VECTOR velocity;
+    SaintGargomonMuzzles muzzles;
+    VECTOR mirrored;
+    s32 facing;
+    Fight *list;
+    Entity *child;
+    s32 muzzle;
+
+    facing = Fighter_getFacing(&this->base);
+    list = Fighter_getScene(&this->base);
+    muzzles = SAINTGARGOMON_BARRAGE_MUZZLES;
+    if ((step & 3) == 0 && ((step >> 2) & 7) < 3) {
+        muzzle = (step >> 2) & 7;
+        velocity.vx = -(facing * 96);
+        velocity.vy = (muzzle - 2) * 8;
+        velocity.vz = 0;
+        Fighter_getNodePosition(&this->base, &position, 16, &muzzles.offsets[muzzle]);
+        child = allocEntityMemory(0xB0);
+        if (child != NULL) {
+            func_800AC470(entityOperatorNewAt(0xB0, child), &this->base, &position, &velocity, list);
+        }
+        Fighter_addEntity(&this->base, child);
+        child = allocEntityMemory(0x3C);
+        if (child != NULL) {
+            ParticleBurst_init(entityOperatorNewAt(0x3C, child), 6, (Vec3 *)&position, 0x20, 0x80, -2, 0x808080);
+        }
+        Fighter_addEntity(&this->base, child);
+        mirrored.vx = -muzzles.offsets[muzzle].vx;
+        mirrored.vy = muzzles.offsets[muzzle].vy - 15;
+        mirrored.vz = muzzles.offsets[muzzle].vz;
+        Fighter_getNodePosition(&this->base, &position, 15, &mirrored);
+        child = allocEntityMemory(0xB0);
+        if (child != NULL) {
+            func_800AC470(entityOperatorNewAt(0xB0, child), &this->base, &position, &velocity, list);
+        }
+        Fighter_addEntity(&this->base, child);
+        child = allocEntityMemory(0x3C);
+        if (child != NULL) {
+            ParticleBurst_init(entityOperatorNewAt(0x3C, child), 6, (Vec3 *)&position, 0x20, 0x80, -2, 0x808080);
+        }
+        Fighter_addEntity(&this->base, child);
+    }
+    if ((step & 3) == 0 && ((step >> 2) & 7) < 6) {
+        muzzle = ((step >> 2) & 7) + 3;
+        velocity.vx = facing * 96;
+        velocity.vy = (((step >> 2) & 7) - 2) * 8;
+        velocity.vz = 0;
+        Fighter_getNodePosition(&this->base, &position, 4, &muzzles.offsets[muzzle]);
+        child = allocEntityMemory(0xB0);
+        if (child != NULL) {
+            func_800AC470(entityOperatorNewAt(0xB0, child), &this->base, &position, &velocity, list);
+        }
+        Fighter_addEntity(&this->base, child);
+        child = allocEntityMemory(0x3C);
+        if (child != NULL) {
+            ParticleBurst_init(entityOperatorNewAt(0x3C, child), 6, (Vec3 *)&position, 0x20, 0x80, -2, 0x808080);
+        }
+        Fighter_addEntity(&this->base, child);
+        mirrored.vx = -muzzles.offsets[muzzle].vx;
+        mirrored.vy = muzzles.offsets[muzzle].vy - 15;
+        mirrored.vz = muzzles.offsets[muzzle].vz;
+        Fighter_getNodePosition(&this->base, &position, 4, &mirrored);
+        child = allocEntityMemory(0xB0);
+        if (child != NULL) {
+            func_800AC470(entityOperatorNewAt(0xB0, child), &this->base, &position, &velocity, list);
+        }
+        Fighter_addEntity(&this->base, child);
+        child = allocEntityMemory(0x3C);
+        if (child != NULL) {
+            ParticleBurst_init(entityOperatorNewAt(0x3C, child), 6, (Vec3 *)&position, 0x20, 0x80, -2, 0x808080);
+        }
+        Fighter_addEntity(&this->base, child);
+    }
+}
 
 Unk800ACA60 *func_800ACA60(Unk800ACA60 *this, Fighter *owner, VECTOR *pos, VECTOR *vel, Fight *arg4);
 

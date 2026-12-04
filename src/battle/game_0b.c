@@ -2,8 +2,10 @@
  * collision shapes. The boundary is unproven: nothing in .rodata or .data marks it. */
 
 #include "common.h"
+#include <abs.h>
 #include "battle/game_classes.h"
 #include "engine/pad/pad.h"
+#include "gte.h"
 
 void InputHistory_clear(InputHistory *this);
 /* buttons with PAD_LEFT and PAD_RIGHT swapped, when mirrored and only one of them is in it */
@@ -378,7 +380,41 @@ void boxGetCorners(Box *this, SVECTOR *corners) {
     corners[7].vz = this->max.vz;
 }
 
-INCLUDE_ASM("game/nonmatchings/game_0b", func_80075968);
+/* The SXY word of the screen point (x, y): y in the high half, x in the low. */
+#define packSxy(x, y) (((y) << 16) | ((x) & 0xFFFF))
+
+/* Whether the screen point p lies inside (or on) the triangle abc (no caller in jp or us). The GTE's NCLIP gives
+ * twice the signed area of three points; the triangle's area minus the areas p makes with each of its edges is
+ * >= 0 only when p is inside. A flat triangle (area 0) gives 0. The match depends on the last edge's area being its
+ * own variable: it dies once, so local-alloc keeps it in v1 for its abs and gives the second abs a1. */
+s32 pointInTriangle(DVECTOR *a, DVECTOR *b, DVECTOR *c, DVECTOR *p) {
+    s32 area, slack, edgeArea, lastEdgeArea;
+    s32 ap, bp, cp;
+    s16 px, py;
+
+    gte_normalClipOf(packSxy((u16)b->vx - (u16)a->vx, (u16)b->vy - (u16)a->vy),
+                     packSxy((u16)c->vx - (u16)a->vx, (u16)c->vy - (u16)a->vy));
+    px = p->vx;
+    py = p->vy;
+    gte_getMac0Wait(area);
+    if (area == 0) {
+        return 0;
+    }
+    slack = ABS(area);
+    ap = packSxy((u16)a->vx - px, (u16)a->vy - py);
+    bp = packSxy((u16)b->vx - px, (u16)b->vy - py);
+    gte_normalClipOf(ap, bp);
+    cp = packSxy((u16)c->vx - px, (u16)c->vy - py);
+    gte_getMac0(edgeArea);
+    gte_normalClipOf(bp, cp);
+    slack -= ABS(edgeArea);
+    gte_getMac0(edgeArea);
+    gte_normalClipOf(cp, ap);
+    slack -= ABS(edgeArea);
+    gte_getMac0Wait(lastEdgeArea);
+    slack -= ABS(lastEdgeArea);
+    return slack >= 0;
+}
 
 /* Copies the matrix of box to out; returns out. */
 MATRIX *boxGetMatrix(MATRIX *out, Box *box) {

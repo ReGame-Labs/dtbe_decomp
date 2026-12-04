@@ -5,7 +5,11 @@
 #include "common.h"
 #include "battle/game_classes.h"
 #include "engine/game/game_state.h"
+#include "engine/gfx/display.h"
+#include "engine/gfx/prim/build_line_g2.h"
+#include "engine/gfx/prim_buffer.h"
 #include "engine/math/sin_cos.h"
+#include "gte.h"
 
 extern FaceEntry PATAMON_FACES[];
 extern EntityVtable D_8006A784;
@@ -360,6 +364,10 @@ void Patamon_spawnSpecial1Hitbox(Fighter *this) {
     func_80079B0C(this, 40);
 }
 
+Fighter *func_800A1CDC(Fighter *this);
+s32 func_800A1D84(Fighter *this);
+void func_800A1DFC(Fighter *this);
+
 /* Special move 2: a lunge at the opponent. At frame 0 a push forward and up; until frame 15 (when the opponent is in
  * reach, func_800A1CDC) it is pulled along, with the hit at frame 4; at frame 15 it catches the opponent if one is in
  * reach (else the move is cut short), braking both and launching the opponent up unless it guards; then every 6
@@ -494,13 +502,12 @@ typedef struct PatamonSpecial1Hitbox {
     /* 0x98 */ Vec3 velocity;
     /* 0xA4 */ s32 velocityPad;
     /* 0xA8 */ s32 ticks;
-    /* 0xAC */ s32 unkAC;  /* bit 0 once it stops hitting (tick 36, unkC2 -1 or a touch); bit 1 after a touch */
-    /* 0xB0 */ s32 unkB0; /* 0x100 at first */
-    /* 0xB4 */ s32 unkB4; /* 0xC0 at first */
+    /* 0xAC */ s32 unkAC;  /* bit 0 once it stops hitting (tick 36, off screen or a touch); bit 1 after a touch */
+    /* 0xB0 */ s32 scale[2]; /* x and y of the drawn ring and glow, 0x100 = 1 (0x100 and 0xC0) */
     /* 0xB8 */ s32 radius; /* the sphere's: grows by 0x33 to 0xC0 while it hits, then shrinks to its end */
-    /* 0xBC */ s32 unkBC;
-    /* 0xC0 */ s16 unkC0;
-    /* 0xC2 */ s16 unkC2;
+    /* 0xBC */ s32 grabDepth; /* RotTransPers's depth at the last grab: the ring draws only when nonzero */
+    /* 0xC0 */ s16 grabNow;   /* set by every tick: the next draw grabs the framebuffer square around it */
+    /* 0xC2 */ s16 grabbed;   /* 1 grabbed, 0 too close to the screen's edge, -1 off screen */
     /* 0xC4 */ u16 vramY; /* Fighter_getVramY of the fighter */
 } PatamonSpecial1Hitbox;
 
@@ -537,11 +544,11 @@ PatamonSpecial1Hitbox *PatamonSpecial1Hitbox_init(PatamonSpecial1Hitbox *this, F
     vz = velocity->vz;
     this->ticks = 0;
     this->unkAC = 0;
-    this->unkB0 = 0x100;
-    this->unkB4 = 0xC0;
+    this->scale[0] = 0x100;
+    this->scale[1] = 0xC0;
     this->radius = 0;
-    this->unkC0 = 0;
-    this->unkC2 = 0;
+    this->grabNow = 0;
+    this->grabbed = 0;
     this->velocity.vx = vx;
     this->velocity.vy = vy;
     this->velocity.vz = vz;
@@ -578,9 +585,9 @@ void PatamonSpecial1Hitbox_destroy(PatamonSpecial1Hitbox *this, s32 flags) {
 
 struct PatamonSpecial1Effect *PatamonSpecial1Effect_init(struct PatamonSpecial1Effect *this, Vec3 *position);
 
-/* Moves by the velocity (braking x for its first 3 ticks). While it hits, its sphere follows it and grows; a touch, tick
- * 36 or unkC2 -1 disables the sphere. Then it shrinks with an effect a tick and deletes itself once its radius is
- * gone. */
+/* Moves by the velocity (braking x for its first 3 ticks). While it hits, its sphere follows it and grows; a touch,
+ * tick 36 or going off screen disables the sphere. Then it shrinks with an effect a tick and deletes itself once its
+ * radius is gone. */
 void PatamonSpecial1Hitbox_tick(PatamonSpecial1Hitbox *this) {
     s32 x, y, z;
     Entity *child;
@@ -598,7 +605,7 @@ void PatamonSpecial1Hitbox_tick(PatamonSpecial1Hitbox *this) {
     if (this->ticks < 3) {
         this->velocity.vx -= this->velocity.vx >> 3;
     }
-    if (this->ticks >= 36 || this->unkC2 == -1) {
+    if (this->ticks >= 36 || this->grabbed == -1) {
         this->unkAC |= 1;
         this->parts.part.flags.bits.disabled = 1;
     }
@@ -634,7 +641,7 @@ void PatamonSpecial1Hitbox_tick(PatamonSpecial1Hitbox *this) {
         }
         entityAddSibling(&this->parts.entity, child);
     }
-    this->unkC0 = 1;
+    this->grabNow = 1;
     this->ticks++;
 }
 
@@ -700,7 +707,111 @@ void PatamonSpecial1Effect_tick(PatamonSpecial1Effect *this) {
     }
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/patamon", PatamonSpecial1Effect_draw);
+/* Draws the special move 1 effect once per tick: a ring of quads between radius[0] and radius[1] around its
+ * position, each textured with the framebuffer under it (a 15-bit page at the quad's leftmost screen x, 8 lines up),
+ * which makes the air ripple. */
+void PatamonSpecial1Effect_draw(PatamonSpecial1Effect *this, Camera *camera) {
+    VECTOR position;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    long screen;
+    long depth;
+    long flag;
+    u_long *ot;
+    s32 zShift;
+    void *packet;
+    s16 vramY;
+    s32 outer;
+    s32 inner;
+    s32 angleStep;
+    s32 quads;
+    s32 i;
+    s32 outerV;
+    s32 innerV;
+    s32 angle;
+    s32 outerX, innerX;
+    s32 outerPrevX, innerPrevX;
+    s32 outerPrevV, innerPrevV;
+    s32 cos, sin;
+    s32 left;
+
+    if (this->ticked == 0) {
+        return;
+    }
+    this->ticked = 0;
+    gte_loadRotTrans(SCRATCH_VIEW_MATRIX);
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    vramY = (getShownBufferRect()->y + 0xFF) & ~0xFF;
+    outerV = 0;
+    innerV = 0;
+    angle = this->angle;
+    shape.flags = 0;
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    position = this->position;
+    corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = position.vz;
+    shape.color = this->color;
+    quads = (u16)this->quads;
+    outer = this->radius[0];
+    inner = this->radius[1];
+    angleStep = this->angleStep;
+    outerX = 0;
+    innerX = 0;
+    for (i = 0; i <= quads; i++) {
+        angle &= 0xFFF;
+        sin = COS_SIN_TABLE[angle].sin;
+        cos = COS_SIN_TABLE[angle].cos;
+        corners[0].vx = corners[1].vx;
+        corners[0].vy = corners[1].vy;
+        corners[2].vx = corners[3].vx;
+        corners[2].vy = corners[3].vy;
+        corners[1].vx = position.vx + ((outer * sin * this->scale[0]) >> 20);
+        corners[1].vy = position.vy - ((outer * cos * this->scale[1]) >> 20);
+        corners[3].vx = position.vx + ((inner * sin * this->scale[0]) >> 20);
+        corners[3].vy = position.vy - ((inner * cos * this->scale[1]) >> 20);
+        angle += angleStep;
+        RotTransPers(&corners[1], &screen, &depth, &flag);
+        outerPrevX = outerX;
+        outerX = ((DVECTOR *)&screen)->vx;
+        outerPrevV = outerV;
+        outerV = (s16)(((DVECTOR *)&screen)->vy - 8);
+        /* the inner copies are taken before the second projection (they cross the call in the game) */
+        innerPrevX = innerX;
+        innerPrevV = innerV;
+        RotTransPers(&corners[3], &screen, &depth, &flag);
+        innerX = ((DVECTOR *)&screen)->vx;
+        innerV = (s16)(((DVECTOR *)&screen)->vy - 8);
+        if (i != 0) {
+            left = outerPrevX;
+            if (outerX < left) {
+                left = outerX;
+            }
+            if (innerPrevX < left) {
+                left = innerPrevX;
+            }
+            if (innerX < left) {
+                left = innerX;
+            }
+            /* the page x is the s16 value again: (s16) gives the game's srl/ori order, as u32 or u16 do not */
+            left = (s16)(left & ~0x3F);
+            UV_BYTES(shape.uv0)[0] = outerPrevX - left;
+            UV_BYTES(shape.uv0)[1] = outerPrevV;
+            UV_BYTES(shape.uv1)[0] = outerX - left;
+            UV_BYTES(shape.uv1)[1] = outerV;
+            UV_BYTES(shape.uv2)[0] = innerPrevX - left;
+            UV_BYTES(shape.uv2)[1] = innerPrevV;
+            UV_BYTES(shape.uv3)[0] = innerX - left;
+            UV_BYTES(shape.uv3)[1] = innerV;
+            shape.tpage = getTPage(2, 0, (s16)left, vramY);
+            packet = buildPolyFT4(&shape, packet, ot, zShift);
+        }
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 INCLUDE_ASM("game/nonmatchings/fighters/patamon", func_800A2C70);
 

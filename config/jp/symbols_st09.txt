@@ -1,6 +1,7 @@
 // st09.bin's own names (config/jp/st09.yaml)
 
 // the names tools/rename.py gave (tools/renames/), in address order
+ST09_KIND_NODES = 0x800D3824;
 ST09_LIGHT_DIRECTION0 = 0x800D3830;
 ST09_LIGHT_DIRECTION1 = 0x800D3840;
 ST09_LIGHT_DIRECTION2 = 0x800D3850;
@@ -33,6 +34,7 @@ StageJewelHunt_drawWorld = 0x800D4458; // type:func
 st09_endOnTimeUp = 0x800D45F8; // type:func
 st09_resetCharge = 0x800D46D0; // type:func
 st09_createThrowers = 0x800D46EC; // type:func
+st09_resetJewels = 0x800D476C; // type:func
 st09_updateCharge = 0x800D48A4; // type:func
 St09Throw_init = 0x800D4B78; // type:func
 St09Throw_destroy = 0x800D4CDC; // type:func

@@ -70,3 +70,8 @@ D_800D3824 ST03_TERRAIN_LINE_ENDS
 D_800D8E54 ST03_TERRAIN_LINES
 D_800D3834 ST03_SPRITE_CLUT_RECT
 D_800D383C ST03_SPRITE_IMAGE_RECT
+D_800D3DDC ST03_ITEM_SPAWN_POINTS
+
+# the stage's own part of the world's draw (as st05_drawScenery: sprite, tile and sky band at a projected point)
+func_800D4640 st03_drawScenery
+D_800D38D4 ST03_SCENERY_POINT

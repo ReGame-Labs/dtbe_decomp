@@ -28,14 +28,12 @@ typedef struct StageEvolution {
     /* 0xFBC */ s16 winner; /* the side whose meter reached 0, -1 for none (st08_checkWinner) */
     /* 0xFBE */ s16 evolutions; /* the evolutions st08_checkWinner requested: 180 frames to wait each */
     /* 0xFC0 */ u8 unkFC0[0xFC8 - 0xFC0];
-    /* 0xFC8 */ s16 unkFC8;
-    /* 0xFCA */ s16 unkFCA;
-    /* 0xFCC */ s16 unkFCC;
+    /* 0xFC8 */ u16 pressFrames; /* frames of the current press count, up to 31 (func_800D40DC) */
+    /* 0xFCA */ u16 bestPresses[2]; /* by side: the highest presses of a 31-frame window */
     /* 0xFCE */ u8 unkFCE[0xFD0 - 0xFCE];
     /* 0xFD0 */ u32 sounds[2]; /* by side: the sound func_800D40DC plays while holding the fighter */
     /* 0xFD8 */ MeshScene *meshScene; /* Fight_getMeshScene's, at the round's start */
-    /* 0xFDC */ s16 unkFDC;
-    /* 0xFDE */ s16 unkFDE;
+    /* 0xFDC */ u16 presses[2]; /* by side: button 0x80 presses in the current 31 frames, shown in the gauge */
     /* 0xFE0 */ s16 meters[2]; /* by side: ST08_METER_START at the round's start, copied to BonusFight.counts */
 } StageEvolution;
 
@@ -149,6 +147,9 @@ void StageEvolution_startRound(StageEvolution *this) {
 EvolutionController *StageEvolution_createController(void *this, s32 unk, BattleSide *battleSide) {
     return EvolutionController_init(operatorNew(0x14), battleSide);
 }
+
+INCLUDE_RODATA("st08/nonmatchings/st08", ST08_VIEW_TARGET);
+INCLUDE_RODATA("st08/nonmatchings/st08", ST08_VIEW_EYE);
 
 /* Clears the frames, hudHidden and evolutions (StageEvolution_startRound calls it after BonusFight_startRound). */
 void st08_clearState(StageEvolution *this) {
@@ -310,19 +311,28 @@ void st08_cycleClut(StageEvolution *this) {
     }
 }
 
-/* Clears the halfwords at 0xFDC, 0xFDE and 0xFC8-0xFCC and sets the gauge's maximum (as st07_resetCharge). */
+/* Clears the press counts, their window's frames and the best counts, and sets the gauge's maximum (as
+ * st07_resetCharge). */
 void st08_resetCounts(StageEvolution *this) {
-    this->unkFDC = 0;
-    this->unkFDE = 0;
-    this->unkFC8 = 0;
-    this->unkFCC = 0;
-    this->unkFCA = 0;
+    this->presses[0] = 0;
+    this->presses[1] = 0;
+    this->pressFrames = 0;
+    this->bestPresses[1] = 0;
+    this->bestPresses[0] = 0;
     this->base.gaugeMax = ST08_GAUGE_MAX;
 }
 
+INCLUDE_RODATA("st08/nonmatchings/st08", D_800D3844);
+
 INCLUDE_ASM("st08/nonmatchings/st08", func_800D40DC);
 
+INCLUDE_RODATA("st08/nonmatchings/st08", D_800D384C);
+INCLUDE_RODATA("st08/nonmatchings/st08", D_800D3854);
+INCLUDE_RODATA("st08/nonmatchings/st08", D_800D385C);
+
 INCLUDE_ASM("st08/nonmatchings/st08", func_800D4390);
+
+INCLUDE_RODATA("st08/nonmatchings/st08", D_800D3864);
 
 INCLUDE_ASM("st08/nonmatchings/st08", func_800D4590);
 
@@ -354,3 +364,7 @@ void st08_copyMeters(StageEvolution *this) {
 void EvolutionController_destroy(EvolutionController *this, s32 flags) {
     Controller_destroy(&this->base, flags);
 }
+
+/* the virtual tables and the data after them, in the object's order */
+INCLUDE_RODATA("st08/nonmatchings/st08", EVOLUTION_CONTROLLER_VTABLE);
+INCLUDE_RODATA("st08/nonmatchings/st08", STAGE_EVOLUTION_VTABLE);

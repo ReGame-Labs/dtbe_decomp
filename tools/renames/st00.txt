@@ -81,3 +81,11 @@ func_800D7A70 St00BackdropGrid_init
 func_800D7BCC St00BackdropGrid_tick
 func_800D7BD4 St00BackdropGrid_draw
 func_800D7B78 St00BackdropGrid_destroy
+D_800DA1D8 ST00_SCROLL_DELAYS
+
+# r37 agent A: St00LandingBurst, what a falling object leaves where it lands hard (func_800D70E4 makes it)
+D_800D39C4 ST00_LANDING_BURST_VTABLE
+func_800D8470 St00LandingBurst_init
+func_800D85F4 St00LandingBurst_destroy
+func_800D8648 St00LandingBurst_tick
+func_800D875C St00LandingBurst_draw

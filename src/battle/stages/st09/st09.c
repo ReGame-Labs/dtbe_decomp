@@ -6,22 +6,28 @@
 #include "battle/stage_objects.h"
 #include "engine/gfx/camera.h"
 #include "engine/gfx/look_at.h"
+#include "engine/gfx/mesh_scene.h"
 #include "engine/gfx/ordering_table.h"
 #include "engine/gfx/scene_graph.h"
 #include "engine/lib/list.h"
+#include "engine/pad/pad.h"
 #include "engine/system/memory.h"
 #include "engine/sound/sound_control.h"
 
 /* The stage's computer player (StageJewelHunt_createController), derived from Controller. */
 typedef struct JewelHuntController {
     /* 0x00 */ Controller base;
-    /* 0x08 */ s32 unk8;
-    /* 0x0C */ s32 unkC;
-    /* 0x10 */ s32 unk10;
-    /* 0x14 */ s32 unk14;
-    /* 0x18 */ s32 unk18;
-    /* 0x1C */ s32 unk1C;
+    /* 0x08 */ s32 unk8;   /* 0 when a new spell starts; one more at its start (JewelHuntController_getButtons) */
+    /* 0x0C */ s32 frames; /* of the spell */
+    /* 0x10 */ s32 period; /* the spell's length */
+    /* 0x14 */ s32 action; /* the spell's JEWEL_HUNT_*: what it presses */
+    /* 0x18 */ s32 charge; /* set when a walk or a wait ends: the next spell holds the button */
+    /* 0x1C */ s32 waits;  /* random at a spell's start: wait rather than walk toward the fullest column */
 } JewelHuntController;
+
+/* The spells of JewelHuntController_getButtons: hold button 0x80 (PADRleft) to charge a throw, walk right or left
+ * (until 0x480 from the middle, where the fighter turns back), or press nothing. */
+enum { JEWEL_HUNT_CHARGE, JEWEL_HUNT_RIGHT, JEWEL_HUNT_LEFT, JEWEL_HUNT_WAIT };
 
 /* the constructor st09_createThrowers calls, and what that constructor calls last */
 BonusThrower *BonusThrower_init(BonusThrower *this, Fight *owner, s32 side);
@@ -41,11 +47,11 @@ JewelHuntController *JewelHuntController_init(JewelHuntController *this, BattleS
     Controller_init(&this->base, side);
     this->base.vtable = JEWEL_HUNT_CONTROLLER_VTABLE;
     this->unk8 = 0;
-    this->unkC = 0;
-    this->unk10 = 0;
-    this->unk14 = 0;
-    this->unk18 = 0;
-    this->unk1C = 0;
+    this->frames = 0;
+    this->period = 0;
+    this->action = JEWEL_HUNT_CHARGE;
+    this->charge = 0;
+    this->waits = 0;
     return this;
 }
 
@@ -75,13 +81,117 @@ typedef struct StageJewelHunt {
 void st09_clearFrames(StageJewelHunt *this);
 void st09_resetCharge(StageJewelHunt *this);
 void st09_createThrowers(Fight *this);
-void func_800D476C(StageJewelHunt *this);
+void st09_resetJewels(StageJewelHunt *this);
 void st09_keepFightersInside(StageJewelHunt *this);
 void st09_updateCharge(StageJewelHunt *this);
 void func_800D49A0(StageJewelHunt *this);
 void st09_endOnTimeUp(StageJewelHunt *this);
 
-INCLUDE_ASM("st09/nonmatchings/st09", JewelHuntController_getButtons);
+s32 st09_getFullestColumnX(StageJewelHunt *this);
+
+INCLUDE_RODATA("st09/nonmatchings/st09", ST09_KIND_NODES);
+INCLUDE_RODATA("st09/nonmatchings/st09", ST09_LIGHT_DIRECTION0);
+INCLUDE_RODATA("st09/nonmatchings/st09", ST09_LIGHT_DIRECTION1);
+INCLUDE_RODATA("st09/nonmatchings/st09", ST09_LIGHT_DIRECTION2);
+INCLUDE_RODATA("st09/nonmatchings/st09", ST09_LIGHT_COLOR0);
+INCLUDE_RODATA("st09/nonmatchings/st09", ST09_LIGHT_COLOR1);
+INCLUDE_RODATA("st09/nonmatchings/st09", ST09_LIGHT_COLOR2);
+INCLUDE_RODATA("st09/nonmatchings/st09", ST09_BACK_COLOR0);
+INCLUDE_RODATA("st09/nonmatchings/st09", ST09_BACK_COLOR1);
+INCLUDE_RODATA("st09/nonmatchings/st09", ST09_BACK_COLOR2);
+INCLUDE_RODATA("st09/nonmatchings/st09", ST09_TERRAIN_LINE_ENDS);
+
+/* JewelHuntController's getButtons: in spells of random length, charges a throw (15 to 31 frames) after a walk or a
+ * wait, else walks toward the column with the most jewels (when more than 0x200 away) or waits (15 to 46 frames on
+ * easy, 7 to 10 on normal, none on hard); a walk past 0x480 from the middle turns the fighter and ends the spell.
+ * The match depends on the spell's end returning on its own (that use of buttons gives it the lower saved register). */
+s32 JewelHuntController_getButtons(JewelHuntController *this, Fighter *fighter) {
+    s32 buttons = 0;
+    s32 targetX;
+    Vec3 position;
+    s32 level;
+
+    targetX = st09_getFullestColumnX((StageJewelHunt *)CURRENT_FIGHT);
+    Fighter_getPosition(fighter, &position);
+    level = GAME_STATE.level;
+    if (this->unk8 == 0) {
+        if (this->charge == 0) {
+            this->waits = mersenneTwisterGenerate(&RANDOM) & 1;
+            if (this->waits == 0) {
+                if (position.vx > targetX + 0x200) {
+                    this->action = JEWEL_HUNT_LEFT;
+                }
+                if (position.vx < targetX - 0x200) {
+                    this->action = JEWEL_HUNT_RIGHT;
+                }
+            } else {
+                this->action = JEWEL_HUNT_WAIT;
+                switch (level) {
+                case LEVEL_EASY:
+                    this->period = (mersenneTwisterGenerate(&RANDOM) & 0x1F) + 0xF;
+                    break;
+                case LEVEL_NORMAL:
+                    this->period = (mersenneTwisterGenerate(&RANDOM) & 3) + 7;
+                    break;
+                case LEVEL_HARD:
+                    this->period = 0;
+                    break;
+                }
+            }
+        } else {
+            s32 roll;
+
+            this->action = JEWEL_HUNT_CHARGE;
+            roll = mersenneTwisterGenerate(&RANDOM);
+            roll %= 17;
+            this->period = (roll < 0 ? -roll : roll) + 0xF;
+        }
+        this->frames = 0;
+        this->unk8++;
+    }
+    this->frames++;
+    switch (this->action) {
+    case JEWEL_HUNT_RIGHT:
+        if (position.vx > 0x480) {
+            Fighter_faceLeft(fighter, 0);
+            this->period = 0xF;
+            this->charge = 1;
+            this->frames = 0;
+            return 0;
+        }
+        break;
+    case JEWEL_HUNT_LEFT:
+        if (position.vx < -0x480) {
+            Fighter_faceRight(fighter, 0);
+            this->period = 0xF;
+            this->charge = 1;
+            this->frames = 0;
+            return 0;
+        }
+        break;
+    }
+    switch (this->action) {
+    case JEWEL_HUNT_CHARGE:
+        buttons = PADRleft;
+        break;
+    case JEWEL_HUNT_RIGHT:
+        buttons = PAD_RIGHT;
+        break;
+    case JEWEL_HUNT_LEFT:
+        buttons = PAD_LEFT;
+        break;
+    }
+    if (this->frames >= this->period) {
+        if (this->action == JEWEL_HUNT_CHARGE) {
+            this->charge = 0;
+        } else {
+            this->charge = 1;
+        }
+        this->unk8 = 0;
+        return buttons;
+    }
+    return buttons;
+}
 
 extern VtableEntry STAGE_JEWEL_HUNT_VTABLE[];
 
@@ -213,7 +323,7 @@ s32 st09_getFullestColumnX(StageJewelHunt *this) {
 }
 
 /* The stage's override of Fight_startRound: BonusFight's, then the frames cleared, the arena's bounds, the scene, the
- * hold counts and the HUD reset, the throwers and func_800D476C; the result waits 90 frames. */
+ * hold counts and the HUD reset, the throwers and st09_resetJewels; the result waits 90 frames. */
 void StageJewelHunt_startRound(StageJewelHunt *this) {
     BonusFight_startRound(&this->base);
     st09_clearFrames(this);
@@ -224,7 +334,7 @@ void StageJewelHunt_startRound(StageJewelHunt *this) {
     this->base.hudHidden = 0;
     st09_resetCharge(this);
     st09_createThrowers(&this->base.base);
-    func_800D476C(this);
+    st09_resetJewels(this);
     this->base.resultDelay = 90;
 }
 
@@ -245,6 +355,9 @@ void StageJewelHunt_tickScenery(StageJewelHunt *this) {
     st09_endOnTimeUp(this);
     this->frames++;
 }
+
+INCLUDE_RODATA("st09/nonmatchings/st09", ST09_VIEW_TARGET);
+INCLUDE_RODATA("st09/nonmatchings/st09", ST09_VIEW_EYE);
 
 /* Keeps both fighters inside the arena: x within 0x500 less the character's height on either side. */
 void st09_keepFightersInside(StageJewelHunt *this) {
@@ -392,7 +505,47 @@ void st09_createThrowers(Fight *this) {
     }
 }
 
-INCLUDE_ASM("st09/nonmatchings/st09", func_800D476C);
+extern const s32 ST09_KIND_NODES[3]; /* the scene node of each kind of func_800D5BA0 entity (in .rodata) */
+
+/* vector_ops.c's vecClear, inlined: the match depends on clearing through a pointer. */
+static inline VECTOR *clearVector(VECTOR *v) {
+    v->vx = 0;
+    v->vy = 0;
+    v->vz = 0;
+    v->pad = 0;
+    return v;
+}
+
+/* Takes the mesh of a table's node out of the scene's group. The match depends on reading the node through the
+ * pointer: that read is not of the const table, so the stores reload the node for meshSceneHideNode, which reads
+ * the const table and is free to move above them. */
+static inline void meshSceneUnlinkNode(MeshScene *scene, const s32 *node) {
+    listRemove(&scene->meshes[*node]->object.link);
+}
+
+/* Resets the jewels for a round: each kind's node out of the scene's group and hidden, the throw positions, flags
+ * and slots, the count of made func_800D5BA0 entities and the jewel counts of every cell cleared. */
+void st09_resetJewels(StageJewelHunt *this) {
+    s32 i, j;
+
+    for (i = 0; i < 3; i++) {
+        meshSceneUnlinkNode(this->scene, &ST09_KIND_NODES[i]);
+        meshSceneHideNode(this->scene, ST09_KIND_NODES[i]);
+    }
+    for (j = 0; j < 2; j++) {
+        for (i = 0; i < 30; i++) {
+            clearVector(&this->throwPositions[j][i]);
+            this->unk1408[j][i] = 0;
+        }
+        this->nextThrowSlot[j] = 0;
+    }
+    this->unk15A0 = 0;
+    for (i = 0; i < 10; i++) {
+        for (j = 0; j < 4; j++) {
+            this->jewelCounts[i][j] = 0;
+        }
+    }
+}
 
 /* Sets a side's gauge: BonusFight's setter, out of line in game.bin as func_800D3284. The match
  * depends on its s16 value parameter: promoted to int, it loads the u16 count with lh before the store. */
@@ -631,6 +784,8 @@ void BonusThrower_throw(BonusThrower *this) {
 }
 
 
+INCLUDE_RODATA("st09/nonmatchings/st09", D_800D38F0);
+
 INCLUDE_ASM("st09/nonmatchings/st09", BonusThrower_place);
 
 INCLUDE_ASM("st09/nonmatchings/st09", BonusThrower_draw);
@@ -741,7 +896,7 @@ typedef struct Unk800D5BA0 {
     /* 0x00 */ Entity entity;
     /* 0x18 */ MeshScene *scene;
     /* 0x1C */ StageJewelHunt *stage;
-    /* 0x20 */ Mesh *mesh; /* of the kind's node of the scene (D_800D3824), in the stage's group of the kind */
+    /* 0x20 */ Mesh *mesh; /* of the kind's node of the scene (ST09_KIND_NODES), in the stage's group of the kind */
     /* 0x24 */ Vec3 position;
     /* 0x30 */ u8 unk30[0x34 - 0x30];
     /* 0x34 */ u16 column; /* its jewelCounts cell: (x + 0x480) >> 8 */
@@ -851,3 +1006,12 @@ void StageJewelHunt_removeFromGroup(StageJewelHunt *this, SceneObject *child) {
 void JewelHuntController_destroy(Controller *this, s32 flags) {
     Controller_destroy(this, flags);
 }
+
+/* the virtual tables and the data after them, in the object's order */
+INCLUDE_RODATA("st09/nonmatchings/st09", JEWEL_HUNT_CONTROLLER_VTABLE);
+INCLUDE_RODATA("st09/nonmatchings/st09", BONUS_LANDING_MARK_VTABLE);
+INCLUDE_RODATA("st09/nonmatchings/st09", BONUS_THROWER_VTABLE);
+INCLUDE_RODATA("st09/nonmatchings/st09", ST09_THROW_VTABLE);
+INCLUDE_RODATA("st09/nonmatchings/st09", D_800D399C);
+INCLUDE_RODATA("st09/nonmatchings/st09", D_800D39C4);
+INCLUDE_RODATA("st09/nonmatchings/st09", STAGE_JEWEL_HUNT_VTABLE);

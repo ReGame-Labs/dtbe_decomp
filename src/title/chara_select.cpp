@@ -14,6 +14,7 @@
 #include "engine/gfx/prim/alloc_poly_ft4.h"
 #include "engine/gfx/prim/alloc_sprt.h"
 #include "engine/math/matrix.h"
+#include "engine/math/sin_cos.h"
 #include "engine/pad/pad.h"
 #include "engine/sound/sound.h"
 #include "engine/sound/sound_control.h"
@@ -81,6 +82,9 @@ void getCellPosition(DVECTOR *pos, s32 x, s32 y, s32 cell);
 void drawGridBackdrop(u_long *ot, s32 x, s32 y);
 void drawScrollingStrip(u_long *ot, s32 x, s32 y, s32 frame);
 void drawSelectSideStrips(u_long *ot, s32 frame);
+/* scrolls drawSingleFightSideStrips' strips, 0 to 0x9F */
+extern s32 SINGLE_FIGHT_STRIP_SCROLL;
+void drawSingleFightSideStrips(u_long *ot, s32 frame);
 void drawCharacterPortrait(u_long *ot, s32 x, s32 y, s32 index, s32 side);
 void func_8006E1A0(u_long *ot, s32 x, s32 y);
 void func_8006E368(u_long *ot, s32 x, s32 y);
@@ -232,7 +236,39 @@ extern CharacterTamers CHARACTER_TAMERS[CHARACTER_COUNT];
 /* by kind (SIDE_PICTURE_*) and side: where a picture's image and CLUT go in VRAM */
 extern RECT SIDE_PICTURE_PLACES[4][FIGHTER_COUNT][2];
 
-INCLUDE_ASM("title/nonmatchings/chara_select", uploadSidePictures);
+/* Uploads a side's pictures from its l/r TIM file: the rookie's picture first for a rookie, the character's, then
+ * the picture of its tamer (the second one for tamer 1 when it has two), wide for a tamer pair and for tamer 0 of
+ * Holydramon and Tailmon, tamer 1 of Stingmon and Wormmon. */
+void uploadSidePictures(u32 *file, s32 character, s32 tamer, s32 side) {
+    s32 index;
+    RECT *places;
+
+    if (CHARACTER_TAMERS[character].rookie == 1) {
+        /* the match depends on the rookie row in a variable: the game loads the table before side * 16 */
+        RECT (*rookiePlaces)[2] = SIDE_PICTURE_PLACES[SIDE_PICTURE_ROOKIE];
+
+        uploadTimAt(file, rookiePlaces[side], 0);
+        uploadTimAt(file, SIDE_PICTURE_PLACES[SIDE_PICTURE_CHARACTER][side], 1);
+        index = 2;
+    } else {
+        uploadTimAt(file, SIDE_PICTURE_PLACES[SIDE_PICTURE_CHARACTER][side], 0);
+        index = 1;
+    }
+    if (CHARACTER_TAMERS[character].tamerCount != 0) {
+        if (CHARACTER_TAMERS[character].tamerPair == 1 || (character == CHARACTER_HOLYDRAMON && tamer == 0) ||
+            (character == CHARACTER_TAILMON && tamer == 0) || (character == CHARACTER_STINGMON && tamer == 1) ||
+            (character == CHARACTER_WORMMON && tamer == 1)) {
+            places = SIDE_PICTURE_PLACES[SIDE_PICTURE_WIDE_TAMER][side];
+        } else {
+            places = SIDE_PICTURE_PLACES[SIDE_PICTURE_TAMER][side];
+        }
+        if (CHARACTER_TAMERS[character].tamerCount == 1 || tamer == 0) {
+            uploadTimAt(file, places, index);
+        } else {
+            uploadTimAt(file, places, index + 1);
+        }
+    }
+}
 
 /* where the run's name plate picture goes */
 extern RECT NAME_PLATE_PLACE[2];
@@ -974,9 +1010,76 @@ void drawCharacterPortrait(u_long *ot, s32 x, s32 y, s32 index, s32 side) {
     AddPrim(ot, tpage);
 }
 
-INCLUDE_ASM("title/nonmatchings/chara_select", func_8006E1A0);
+/* Shades the screen from its left edge to a half circle of radius 12 around (x, y): 16 black semi-transparent
+ * quads, one per 1/32 turn of the arc from -1/4 to 1/4 turn. The match depends on each end's x and y computed right
+ * after its table reads (sched1 then keeps the reversed counter's decrement before the second end's sin read). */
+void func_8006E1A0(u_long *ot, s32 x, s32 y) {
+    s32 i;
 
-INCLUDE_ASM("title/nonmatchings/chara_select", func_8006E368);
+    for (i = 0; i < 16; i++) {
+        s32 from = (i - 8) * 0x80;
+        s32 to = (i - 7) * 0x80;
+        s32 cos0 = COS_SIN_TABLE[from & 0xFFF].cos;
+        s32 sin0 = COS_SIN_TABLE[from & 0xFFF].sin;
+        s32 x0 = x + cos0 / 340;
+        s32 y0 = y + sin0 / 340;
+        s32 cos1 = COS_SIN_TABLE[to & 0xFFF].cos;
+        s32 sin1 = COS_SIN_TABLE[to & 0xFFF].sin;
+        s32 x1 = x + cos1 / 340;
+        s32 y1 = y + sin1 / 340;
+        POLY_F4 *quad = allocPolyF4();
+
+        quad->r0 = 0;
+        quad->g0 = 0;
+        quad->b0 = 0;
+        quad->x0 = x0;
+        quad->y0 = y0;
+        quad->x1 = 0;
+        quad->y1 = y0;
+        quad->x2 = x1;
+        quad->y2 = y1;
+        quad->x3 = 0;
+        quad->y3 = y1;
+        SetSemiTrans(quad, 1);
+        AddPrim(ot, quad);
+    }
+    AddPrim(ot, allocDrTpage(0x15));
+}
+
+/* func_8006E1A0's mirror: shades the screen from its right edge (SCREEN_WIDTH) to the half circle of radius 12
+ * around (x, y). The match depends on each end's x and y computed right after its table reads, as there. */
+void func_8006E368(u_long *ot, s32 x, s32 y) {
+    s32 i;
+
+    for (i = 0; i < 16; i++) {
+        s32 from = (i - 8) * 0x80;
+        s32 to = (i - 7) * 0x80;
+        s32 cos0 = COS_SIN_TABLE[from & 0xFFF].cos;
+        s32 sin0 = COS_SIN_TABLE[from & 0xFFF].sin;
+        s32 x0 = x - cos0 / 340;
+        s32 y0 = y + sin0 / 340;
+        s32 cos1 = COS_SIN_TABLE[to & 0xFFF].cos;
+        s32 sin1 = COS_SIN_TABLE[to & 0xFFF].sin;
+        s32 x1 = x - cos1 / 340;
+        s32 y1 = y + sin1 / 340;
+        POLY_F4 *quad = allocPolyF4();
+
+        quad->r0 = 0;
+        quad->g0 = 0;
+        quad->b0 = 0;
+        quad->x0 = x0;
+        quad->y0 = y0;
+        quad->x1 = SCREEN_WIDTH;
+        quad->y1 = y0;
+        quad->x2 = x1;
+        quad->y2 = y1;
+        quad->x3 = SCREEN_WIDTH;
+        quad->y3 = y1;
+        SetSemiTrans(quad, 1);
+        AddPrim(ot, quad);
+    }
+    AddPrim(ot, allocDrTpage(0x15));
+}
 
 /* Draws entry index's picture (128 x 24, from GRID_CELLS) sliding in from the left with frame, then
  * func_8006E1A0 at its x and drawCharacterPortrait for the entry. */
@@ -1192,7 +1295,55 @@ void drawSelectBackground(CharacterSelectTask *task, u_long *ot) {
     }
 }
 
-INCLUDE_ASM("title/nonmatchings/chara_select", func_8006EF94);
+/* The single fight select's side strips (drawn only when GAME_STATE.singleFight), drawSelectSideStrips' shape: three
+ * 16 x 0x80 strips a side, 0xA0 apart (pages 7 and 6), scrolling by one a frame (down on the right at x 0x138, up on
+ * the left at x 8) and opening to their full width over the first 8 frames, then the two dark bars beside them. The
+ * match depends on one poly variable for both loops (a pseudo set in two blocks, so global) and on the scroll read
+ * as a u16. */
+void drawSingleFightSideStrips(u_long *ot, s32 frame) {
+    s32 halfWidth = frame;
+    s32 i;
+    POLY_FT4 *poly;
+    POLY_F4 *bar;
+
+    if (halfWidth > 8) {
+        halfWidth = 8;
+    }
+    if (++SINGLE_FIGHT_STRIP_SCROLL >= 0xA0) {
+        SINGLE_FIGHT_STRIP_SCROLL = 0;
+    }
+    for (i = 0; i < 3; i++) {
+        poly = allocPolyFT4();
+        setRGB0(poly, 0x80, 0x80, 0x80);
+        setXYWH(poly, 0x138 - halfWidth, (u16)SINGLE_FIGHT_STRIP_SCROLL + i * 0xA0 - 0xA0, halfWidth * 2, 0x80);
+        setUV4(poly, 0xE8, 0, 0xF8, 0, 0xE8, 0xA0, 0xF8, 0xA0);
+        poly->tpage = 7;
+        poly->clut = 0x3D58;
+        SetSemiTrans(poly, 0);
+        AddPrim(ot, poly);
+    }
+    for (i = 0; i < 3; i++) {
+        poly = allocPolyFT4();
+        setRGB0(poly, 0x80, 0x80, 0x80);
+        setXYWH(poly, 8 - halfWidth, i * 0xA0 - (u16)SINGLE_FIGHT_STRIP_SCROLL, halfWidth * 2, 0x80);
+        setUV4(poly, 0xE8, 0, 0xF8, 0, 0xE8, 0xA0, 0xF8, 0xA0);
+        poly->tpage = 6;
+        poly->clut = 0x3D18;
+        SetSemiTrans(poly, 0);
+        AddPrim(ot, poly);
+    }
+    bar = allocPolyF4();
+    setRGB0(bar, 0, 0, 0);
+    setXY4(bar, 2, 0, 14, 0, 2, 0xFF, 14, 0xFF);
+    SetSemiTrans(bar, 1);
+    AddPrim(ot, bar);
+    bar = allocPolyF4();
+    setRGB0(bar, 0, 0, 0);
+    setXY4(bar, 0x132, 0, 0x13E, 0, 0x132, 0xFF, 0x13E, 0xFF);
+    SetSemiTrans(bar, 1);
+    AddPrim(ot, bar);
+    AddPrim(ot, allocDrTpage(0x15));
+}
 
 /* Draws sprites 7, 14 (when flag is set) and 16 of the title's table at (x, y) in ot. */
 void func_8006F274(u_long *ot, s32 x, s32 y, s32 flag) {
@@ -1228,15 +1379,18 @@ void func_8006F31C(u_long *ot, s32 x, s32 y, s32 flag) {
     drawSelectSprite(ot, &pos, 17, 0);
 }
 
-/* An arena's picture in VRAM: its place in the texture page, its palette and the page. */
+/* A sprite of the select screens (SELECT_SPRITES, then ARENA_PICTURES by arena): its place and size in the
+ * texture page, its palette and the page. */
 typedef struct SelectSprite {
     /* 0x0 */ u8 u;
     /* 0x1 */ u8 v;
-    /* 0x2 */ u8 unk2[2];
+    /* 0x2 */ u8 w;
+    /* 0x3 */ u8 h;
     /* 0x4 */ u16 clut;
     /* 0x6 */ u16 tpage;
 } SelectSprite;
 
+extern SelectSprite SELECT_SPRITES[];
 /* by arena */
 extern SelectSprite ARENA_PICTURES[];
 
@@ -1539,9 +1693,88 @@ void func_8006FE5C(Unk8006FE5C *object, Camera *camera) {
     sceneObjectDrawInView(&model->group.object, camera);
 }
 
-INCLUDE_ASM("title/nonmatchings/chara_select", drawSelectSprite);
+/* Draws SELECT_SPRITES[sprite] at pos: a POLY_FT4 mirrored left to right when poly is set, else a SPRT. */
+void drawSelectSprite(u_long *ot, DVECTOR *pos, s32 sprite, s32 poly) {
+    /* The match depends on the table in its own local: its address is set before the index's shift. */
+    SelectSprite *sprites = SELECT_SPRITES;
+    SelectSprite *image = &sprites[sprite];
 
-INCLUDE_ASM("title/nonmatchings/chara_select", drawSelectSpriteShaded);
+    if (poly) {
+        POLY_FT4 *quad = allocPolyFT4();
+
+        setRGB0(quad, 0x80, 0x80, 0x80);
+        quad->x0 = pos->vx;
+        quad->y0 = pos->vy;
+        quad->x1 = pos->vx + image->w;
+        quad->y1 = pos->vy;
+        quad->x2 = pos->vx;
+        quad->y2 = pos->vy + image->h;
+        quad->x3 = pos->vx + image->w;
+        quad->y3 = pos->vy + image->h;
+        quad->u0 = quad->u2 = image->u + image->w - 1;
+        quad->u1 = quad->u3 = image->u - 1;
+        quad->v0 = quad->v1 = image->v;
+        quad->v2 = quad->v3 = image->v + image->h;
+        quad->tpage = image->tpage;
+        quad->clut = image->clut;
+        AddPrim(ot, quad);
+    } else {
+        DR_TPAGE *tpage = allocDrTpage(image->tpage);
+        SPRT *sprt = allocSprt();
+
+        setRGB0(sprt, 0x80, 0x80, 0x80);
+        sprt->x0 = pos->vx;
+        sprt->y0 = pos->vy;
+        sprt->u0 = image->u;
+        sprt->v0 = image->v;
+        sprt->clut = image->clut;
+        sprt->w = image->w;
+        sprt->h = image->h;
+        AddPrim(ot, sprt);
+        AddPrim(ot, tpage);
+    }
+}
+
+/* drawSelectSprite with a grey of shade instead of 0x80. */
+void drawSelectSpriteShaded(u_long *ot, DVECTOR *pos, s32 sprite, s32 shade, s32 poly) {
+    SelectSprite *sprites = SELECT_SPRITES;
+    SelectSprite *image = &sprites[sprite];
+
+    if (poly) {
+        POLY_FT4 *quad = allocPolyFT4();
+
+        setRGB0(quad, shade, shade, shade);
+        quad->x0 = pos->vx;
+        quad->y0 = pos->vy;
+        quad->x1 = pos->vx + image->w;
+        quad->y1 = pos->vy;
+        quad->x2 = pos->vx;
+        quad->y2 = pos->vy + image->h;
+        quad->x3 = pos->vx + image->w;
+        quad->y3 = pos->vy + image->h;
+        quad->u0 = quad->u2 = image->u + image->w - 1;
+        quad->u1 = quad->u3 = image->u - 1;
+        quad->v0 = quad->v1 = image->v;
+        quad->v2 = quad->v3 = image->v + image->h;
+        quad->tpage = image->tpage;
+        quad->clut = image->clut;
+        AddPrim(ot, quad);
+    } else {
+        DR_TPAGE *tpage = allocDrTpage(image->tpage);
+        SPRT *sprt = allocSprt();
+
+        setRGB0(sprt, shade, shade, shade);
+        sprt->x0 = pos->vx;
+        sprt->y0 = pos->vy;
+        sprt->u0 = image->u;
+        sprt->v0 = image->v;
+        sprt->clut = image->clut;
+        sprt->w = image->w;
+        sprt->h = image->h;
+        AddPrim(ot, sprt);
+        AddPrim(ot, tpage);
+    }
+}
 
 /* The sum 0 + 1 + ... + count - 1. */
 u32 getTriangularSum(s32 count) {

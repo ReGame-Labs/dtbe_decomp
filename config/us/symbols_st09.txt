@@ -3,7 +3,7 @@
 // The JP build's names that splat gave after their JP address, at their
 // US address: the sources share them (generated from config/jp/)
 D_800D3820 = 0x800D3B00;
-D_800D3824 = 0x800D3B04;
+ST09_KIND_NODES = 0x800D3B04;
 ST09_LIGHT_DIRECTION0 = 0x800D3B10;
 ST09_LIGHT_DIRECTION1 = 0x800D3B20;
 ST09_LIGHT_DIRECTION2 = 0x800D3B30;
@@ -39,7 +39,7 @@ StageJewelHunt_drawWorld = 0x800D4738; // type:func
 st09_endOnTimeUp = 0x800D48D8; // type:func
 st09_resetCharge = 0x800D49B0; // type:func
 st09_createThrowers = 0x800D49CC; // type:func
-func_800D476C = 0x800D4A4C; // type:func
+st09_resetJewels = 0x800D4A4C; // type:func
 st09_updateCharge = 0x800D4B84; // type:func
 func_800D49A0 = 0x800D4C80; // type:func
 St09Throw_init = 0x800D4E58; // type:func

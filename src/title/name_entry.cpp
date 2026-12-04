@@ -512,7 +512,53 @@ void NameEntry_stepCursorMove(NameEntry *entry) {
     entry->moveLastY = y;
 }
 
-INCLUDE_ASM("title/nonmatchings/name_entry", NameEntry_readCell);
+/* Finds the grid cell under the cursor (20 by 20 pixels a cell) and reads it: a letter 'A' to 'Z' is a button
+ * (0x40 - letter, its second byte '0' or '2' marks the cell left or right of its middle), anything else a two-byte
+ * character (the full-width space 0x8140 is a blank, 0). Returns the button or the character, 0 outside. */
+s32 NameEntry_readCell(NameEntry *entry) {
+    u8 *cell;
+    s32 first;
+    s32 second;
+    s32 value;
+    s32 column;
+    s32 row;
+
+    /* The match depends on value also holding the column's pixel offset: set in several blocks, it is a global
+     * pseudo (a3), which leaves the block's first registers to the coordinates. */
+    value = entry->scrollX + (entry->cursorX - entry->windowX);
+    column = value / 20;
+    row = (entry->scrollY + (entry->cursorY - entry->windowY)) / 20;
+
+    entry->column = column;
+    entry->row = row;
+    if (column < 0 || column >= entry->columns || row < 0 || row >= entry->rows) {
+        entry->cellButton = 0;
+        entry->cellCode = 0;
+        return 0;
+    }
+    cell = &entry->grid[row][column * 2];
+    first = cell[0];
+    second = cell[1];
+    if ((u32)(first - 'A') < 26) {
+        value = 0x40 - first;
+        entry->cellCode = 0;
+        entry->cellButton = value;
+        if (second == '0') {
+            entry->column++;
+        }
+        if (second == '2') {
+            entry->column--;
+        }
+        return value;
+    }
+    value = (first << 8) | second;
+    if (value == 0x8140) {
+        value = 0;
+    }
+    entry->cellCode = value;
+    entry->cellButton = 0;
+    return value;
+}
 
 /* NameEntry_input's action for confirm on a character: enter it */
 #define NAME_ENTRY_ENTER_CHAR (-9)

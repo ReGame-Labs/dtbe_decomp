@@ -1,10 +1,15 @@
 # title.bin's names. Run with the overlay's scope, then make regenerate:
 #   python3 tools/rename.py --overlay title -f tools/renames/title.txt
-# The g++ mangled names of option.cpp's, memory_card.cpp's and chara_select.cpp's classes (_vt.<length><class>.7Stepper,
-# _vt.<length><class>, _._<length><class>) are not C identifiers: they were renamed by hand with their class,
-# length prefix included, in config/*/symbols_title.txt and the INCLUDE_RODATA lines (ResetLock_destroy is
-# _._9ResetLock, MemoryCardTask_destroy _._14MemoryCardTask, MEMORY_CARD_TASK_VTABLE _vt.14MemoryCardTask,
-# CharacterSelectTask_destroy _._19CharacterSelectTask, CHARACTER_SELECT_TASK_VTABLE _vt.19CharacterSelectTask).
+# The g++ mangled names of option.cpp's, memory_card.cpp's, chara_select.cpp's, ranking.cpp's, credits.cpp's,
+# guide.cpp's and title_logo.cpp's classes (_vt.<length><class>.7Stepper, _vt.<length><class>,
+# _._<length><class>) are not C identifiers: they were renamed by hand with their class, length prefix
+# included, in config/*/symbols_title.txt and the INCLUDE_RODATA lines (ResetLock_destroy is _._9ResetLock,
+# MemoryCardTask_destroy _._14MemoryCardTask, MEMORY_CARD_TASK_VTABLE _vt.14MemoryCardTask,
+# CharacterSelectTask_destroy _._19CharacterSelectTask, CHARACTER_SELECT_TASK_VTABLE _vt.19CharacterSelectTask,
+# RankingTask_destroy _._11RankingTask, RANKING_TASK_VTABLE _vt.11RankingTask,
+# CreditsTask_destroy _._11CreditsTask, CREDITS_TASK_VTABLE _vt.11CreditsTask,
+# GuideLogoTask_destroy _._13GuideLogoTask, GUIDE_LOGO_TASK_VTABLE _vt.13GuideLogoTask,
+# TitleLogoTask_destroy _._13TitleLogoTask, TITLE_LOGO_TASK_VTABLE _vt.13TitleLogoTask).
 
 # option.cpp: the options' rows and menus, from the rows optionTaskInit and the button menu add, the save
 # fields each row reads and writes, and the memory card task and name entry they start
@@ -106,10 +111,10 @@ D_80064404 BOOT_LOGO_TASK_VTABLE
 D_80064434 BOOT_LOGO_SPRITES
 D_80064444 BOOT_LOGO_KEYS
 
-# title_logo.c: the task "Title Logo" (titleLogoTaskInit, title/title.tim): its steps by the pointer-to-member
+# title_logo.cpp: the task "Title Logo" (titleLogoTaskInit, title/title.tim): its steps by the pointer-to-member
 # table TITLE_LOGO_STEPS, its draws by the title.tim picture each one's CLUT picks, its entities by their vtables
 Unk800674F0 TitleLogoTask
-func_800673F8 TitleLogoTask_destroy
+# func_800673F8 TitleLogoTask_destroy: now the C++ _._13TitleLogoTask (the unit became C++)
 func_80069910 TitleLogoTask_update
 func_800674F0 TitleLogoTask_tick
 func_80067808 TitleLogoTask_stepWait
@@ -139,7 +144,7 @@ D_80065B14 TITLE_CAMERA_TARGET
 D_80065B24 TITLE_CAMERA_EYE
 D_80065B34 PATH_TITLE_TIM
 D_80065B44 TITLE_LOGO_STEPS
-# title_logo.c: the entities
+# title_logo.cpp: the entities
 Unk80069218 TitleStreak
 func_80069218 TitleStreak_init
 func_80069314 TitleStreak_tick
@@ -154,7 +159,7 @@ func_800687CC TitleLogoPiece_init
 func_8006893C TitleLogoPiece_tick
 func_80068BB4 TitleLogoPiece_draw
 func_800688E8 TitleLogoPiece_destroy
-# title_logo.c: data
+# title_logo.cpp: data
 D_80064454 STR_TITLE_LOGO
 D_80064490 PATH_TITLE_TIM
 D_80064460 TITLE_CAMERA_UP
@@ -166,7 +171,7 @@ D_80064530 SPARKLE_CORNERS
 D_80064594 TITLE_SPARKLE_VTABLE
 D_800645BC TITLE_STREAK_VTABLE
 D_8006460C TITLE_LOGO_PIECE_VTABLE
-D_80064634 TITLE_LOGO_TASK_VTABLE
+# D_80064634 TITLE_LOGO_TASK_VTABLE: now the C++ _vt.13TitleLogoTask (the unit became C++)
 D_8007B334 TITLE_SPIN_PHASE
 D_8007B330 TITLE_SPIN
 
@@ -251,6 +256,7 @@ func_8006E6F0 drawRightCellInfo
 func_8006E8BC drawGaugeFromRight
 func_8006E9D8 drawGaugeFromLeft
 func_8006EED4 drawSelectBackground
+func_8006EF94 drawSingleFightSideStrips
 func_8006FEB8 drawSelectSprite
 func_800700A4 drawSelectSpriteShaded
 func_80070298 getTriangularSum
@@ -274,6 +280,7 @@ D_800651A0 NAME_PLATE_PLACE
 D_800651B0 SELECT_SPRITES
 D_80065268 ARENA_PICTURES
 D_8007B234 EVOLVED_ROW_PICKABLE
+D_8007B340 SINGLE_FIGHT_STRIP_SCROLL
 
 # memory_card.cpp: the memory card task (memoryCardTaskInit) and its two windows, by their vtables' slots
 # (0x08 tick, 0x10 draw, 0x18 destroy), the libmcrd calls each method makes and the message it shows;
@@ -375,11 +382,11 @@ D_80065950 STR_CARD_NOT_FORMATTED
 D_8006597C STR_CARD_ALREADY_FORMATTED
 D_800659A8 STR_CARD_FORMATTED
 
-# ranking.c: the task rankingTaskInit builds (title/ranking.tim, vtable D_80065FE8 slots 0x08/0x10/0x20), its
+# ranking.cpp: the task rankingTaskInit builds (title/ranking.tim, vtable D_80065FE8 slots 0x08/0x10/0x20), its
 # lines (sprintf of D_80065FCC, the line format, per record: rank, name, score clamped to 999999 as full-width digits, the face)
 # and the shared draw helpers (a TitleImage SPRT, the two scrolling side strips, %0*d to full-width digits)
 Unk80073818 RankingTask
-func_80073784 RankingTask_destroy
+# func_80073784 RankingTask_destroy: now the C++ _._11RankingTask (the unit became C++)
 func_800740FC RankingTask_update
 func_80073818 RankingTask_tick
 func_80073918 RankingTask_isSkipPressed
@@ -392,7 +399,7 @@ func_80073390 drawImage
 func_8007342C drawSideStrips
 func_80073960 loadRankingTexture
 func_8007399C writeWideNumber
-D_80065FE8 RANKING_TASK_VTABLE
+# D_80065FE8 RANKING_TASK_VTABLE: now the C++ _vt.11RankingTask (the unit became C++)
 D_80066024 RANKING_IMAGES
 D_80065FCC STR_RANKING_LINE_FORMAT
 
@@ -523,11 +530,11 @@ func_8007B210 ZasciiPrinter_destroy
 D_80066B88 ZASCII_PRINTER_VTABLE
 D_80066BB8 ZASCII_CODES
 
-# credits.c: the task creditsTaskInit builds (vtable D_800664CC, 0x44 bytes): it scrolls /credit.txt's lines
+# credits.cpp: the task creditsTaskInit builds (vtable D_800664CC, 0x44 bytes): it scrolls /credit.txt's lines
 # in the /credit.k15 font over the slides and the end picture of /title/credit.tim; the helpers by what they
 # do to the TIMs (STP bit in the CLUTs) and the text ('\n' count, split into lines)
 Unk800767AC CreditsTask
-func_800767AC CreditsTask_destroy
+# func_800767AC CreditsTask_destroy: now the C++ _._11CreditsTask (the unit became C++)
 func_80076DF0 CreditsTask_update
 func_80076858 CreditsTask_tick
 func_800766A4 setTimClutsStp
@@ -538,14 +545,14 @@ func_80076CC4 drawCreditsSlide
 D_8007B2D8 CREDITS_TEXT_PATH
 D_800664A8 PATH_CREDIT_K15
 D_800664B4 PATH_CREDIT_TIM
-D_800664CC CREDITS_TASK_VTABLE
+# D_800664CC CREDITS_TASK_VTABLE: now the C++ _vt.11CreditsTask (the unit became C++)
 D_80066494 STR_CREDITS_TASK_NAME
 
-# guide.c: the task "Guide Logo" (guideLogoTaskInit, title/guide.tim, vtable D_80065EC4: 0x08 destroy,
+# guide.cpp: the task "Guide Logo" (guideLogoTaskInit, title/guide.tim, vtable D_80065EC4: 0x08 destroy,
 # 0x10 update, 0x20 tick) that explains the bonus game guideLogoTaskInit is given; its methods by what they
 # draw (the window's corners, the game's picture and title) and how they type the text (a character a
 # frame, 4 lines a page, <cN>/<i..>/<vN> tags); the texts JP/US by bonus game
-func_80072100 GuideLogoTask_destroy
+# func_80072100 GuideLogoTask_destroy: now the C++ _._13GuideLogoTask (the unit became C++)
 func_8007335C GuideLogoTask_update
 func_800721C0 GuideLogoTask_tick
 func_800722CC GuideLogoTask_readPads
@@ -572,10 +579,11 @@ D_80065DB0 GUIDE_CAMERA_EYE
 D_80065DC0 GUIDE_PICTURE_UVS
 D_80065DCC GUIDE_PICTURE_CLUTS
 D_80065DD8 GUIDE_WINDOW_CORNERS
-D_80065EC4 GUIDE_LOGO_TASK_VTABLE
+# D_80065EC4 GUIDE_LOGO_TASK_VTABLE: now the C++ _vt.13GuideLogoTask (the unit became C++)
 D_80065EF4 GUIDE_IMAGES
 func_8006DBA4 drawScrollingStrip
 func_8006DA20 drawGridBackdrop
 D_80066660 OPTION_STRIP_WINDOW
 D_80066668 OPTION_HEADER_WINDOW
 func_80069A58 mainMenuDrawRail
+func_8007236C TitleLogoTask_pulseClut

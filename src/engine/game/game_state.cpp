@@ -550,14 +550,23 @@ void gameStateStoreFighters(GameState *gameState) {
  * them all but puts the base first (get_inner_reference). */
 INCLUDE_ASM("main/nonmatchings/game/game_state", gameStateRestoreFighters);
 
-/* Gives a side the other colors when both sides look alike. Register
- * allocation of the look comparison differs (14 lines, C and C++ alike):
- * the game loads each look into the register of its address, which
- * local-alloc only does by tying a load to its dying address register, and
- * it never ties through a MEM operand. Global pseudos for the looks would give
- * it (global-alloc's set_preference looks through the MEM); no source found
- * that makes them global. */
-INCLUDE_ASM("main/nonmatchings/game/game_state", gameStateSetAltColor);
+/* Gives a side the other colors when both sides look alike (the same CHARACTER_EVOLUTIONS entry): the flipped
+ * colors of the other side, else the normal ones. The match depends on each look read into the variable that held
+ * its side's character: set twice, it is a global pseudo, and global-alloc puts each load in its address register. */
+void gameStateSetAltColor(GameState *gameState, s32 side) {
+    s32 look0;
+    s32 look1;
+
+    look0 = gameState->fighters[0].character;
+    look0 = CHARACTER_EVOLUTIONS[look0];
+    look1 = gameState->fighters[1].character;
+    look1 = CHARACTER_EVOLUTIONS[look1];
+    if (look0 != look1) {
+        gameState->fighters[side].altColor = 0;
+    } else {
+        gameState->fighters[side].altColor = gameState->fighters[side ^ 1].altColor ^ 1;
+    }
+}
 
 /* Gives the computer's side character. */
 void gameStateSetOpponent(GameState *gameState, s32 character) {

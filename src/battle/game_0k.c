@@ -5,6 +5,8 @@
 #include "battle/game_classes.h"
 #include "engine/game/game_state.h"
 #include "engine/gfx/display.h"
+#include "engine/gfx/prim/alloc_dr_mode.h"
+#include "engine/gfx/prim/alloc_poly_ft4.h"
 #include "engine/gfx/prim/alloc_sprt.h"
 #include "engine/math/sin_cos.h"
 #include "engine/sound/sound_control.h"
@@ -122,7 +124,67 @@ void BonusFight_startRound(BonusFight *this) {
     }
 }
 
-INCLUDE_ASM("game/nonmatchings/game_0k", BonusFight_tick);
+/* Sets the fighter's last position (from a VECTOR's first three words), each word read before the stores. */
+static inline void Fighter_setLastPosition(Fighter *fighter, VECTOR *position) {
+    s32 x = position->vx;
+    s32 y = position->vy;
+    s32 z = position->vz;
+
+    fighter->lastPosition.vx = x;
+    fighter->lastPosition.vy = y;
+    fighter->lastPosition.vz = z;
+}
+
+/* Stops the fighter's velocity. */
+static inline void Fighter_clearVelocity(Fighter *fighter) {
+    fighter->velocity.vx = 0;
+    fighter->velocity.vy = 0;
+    fighter->velocity.vz = 0;
+    fighter->velocityPad = 0;
+}
+
+/* Clears the force gathered for the fighter's next step. */
+static inline void Fighter_clearForce(Fighter *fighter) {
+    fighter->force.vx = 0;
+    fighter->force.vy = 0;
+    fighter->force.vz = 0;
+    fighter->forcePad = 0;
+}
+
+/* The bonus fight's frame: the base's tick; a held fighter stays at its holdPos at rest until its clip ends
+ * (func_80079AE4 each frame), then it is let go at rest; and both fighters regain life (0x10000 a frame), the ones
+ * that evolve gauge too. The match depends on the three inlines taking the fighter (fighters[i] read once for each
+ * of the copy, the velocity and the force). */
+void BonusFight_tick(BonusFight *this) {
+    Fighter *fighters[2];
+    s32 i;
+
+    Fight_tick(&this->base);
+    fighters[0] = Fight_getFighter(&this->base, 0);
+    fighters[1] = Fight_getFighter(&this->base, 1);
+    for (i = 0; i < 2; i++) {
+        if (this->holding[i]) {
+            if (!Fighter_isActionClipDone(fighters[i])) {
+                /* holdPos is a VECTOR; the position fills its first three words */
+                Fighter_setPosition(fighters[i], (Vec3 *)&this->holdPos[i]);
+                Fighter_setLastPosition(fighters[i], &this->holdPos[i]);
+                Fighter_clearVelocity(fighters[i]);
+                Fighter_clearForce(fighters[i]);
+                func_80079AE4(fighters[i]);
+            } else {
+                Fighter_clearVelocity(fighters[i]);
+                Fighter_clearForce(fighters[i]);
+                this->holding[i] = 0;
+            }
+        }
+    }
+    for (i = 0; i < 2; i++) {
+        if (FIGHTER_PARAMS[Fighter_getCharacter(fighters[i])].flags & FIGHTER_PARAM_EVOLVED) {
+            Fighter_addGauge(fighters[i], 0x10000);
+        }
+        Fighter_addLife(fighters[i], 0x10000);
+    }
+}
 
 void func_800D110C(BonusFight *this);
 
@@ -381,7 +443,77 @@ void func_800D1370(Entity *this, s32 flags) {
     }
 }
 
-INCLUDE_ASM("game/nonmatchings/game_0k", func_800D13C4);
+/* The fight a bonus HUD of BonusFight_spawnModeHud was made for. */
+static inline BonusFight *modeHudOwner(Unk800D1328 *this) {
+    return (BonusFight *)this->unk18;
+}
+
+/* Draws the gauges of modes 0 and 2 (st07, st09) unless hudHidden: each side's frame (side 0's mirrored), its bar
+ * out to gauges[side] over gaugeMax (120 wide when full, semi-transparent, redder as it fills) and a
+ * semi-transparent grey band behind both (draw mode 0x45). */
+void func_800D13C4(Unk800D1328 *this, Camera *camera) {
+    BonusFight *fight = modeHudOwner(this);
+    u_long *ot;
+    POLY_FT4 *poly;
+    TILE *tile;
+    DR_MODE *mode;
+    s16 bar0;
+    s16 bar1;
+    s32 red; /* one variable for both bars: the match depends on it (set twice, so global-allocated) */
+
+    if (fight->hudHidden) {
+        return;
+    }
+    ot = camera->ot.slots;
+    bar0 = (fight->gauges[0] << 6) / fight->gaugeMax * 15 >> 3;
+    bar1 = (fight->gauges[1] << 6) / fight->gaugeMax * 15 >> 3;
+    poly = allocPolyFT4();
+    setXYWH(poly, 0x10, 0xC3, 0x90, 0x21);
+    setUV4(poly, 0x90, 0x80, 0, 0x80, 0x90, 0xA1, 0, 0xA1);
+    setRGB0(poly, 0x80, 0x80, 0x80);
+    poly->tpage = 0xA;
+    poly->clut = 0x3EA8;
+    AddPrim(ot, poly);
+    poly = allocPolyFT4();
+    setXYWH(poly, 0xA0, 0xC3, 0x90, 0x21);
+    setUVWH(poly, 0, 0x80, 0x90, 0x21);
+    setRGB0(poly, 0x80, 0x80, 0x80);
+    poly->tpage = 0xA;
+    poly->clut = 0x3EA8;
+    AddPrim(ot, poly);
+    poly = allocPolyFT4();
+    setXY4(poly, 0x87, 0xC3, 0x87 - bar0, 0xC3, 0x87, 0xE4, 0x87 - bar0, 0xE4);
+    setUV4(poly, 0x88, 0x80, 0x88 - bar0, 0x80, 0x88, 0xA1, 0x88 - bar0, 0xA1);
+    red = (bar0 << 11) / 120 >> 4;
+    setRGB0(poly, red, 0x40, 0x60);
+    poly->tpage = 0x2A;
+    poly->clut = 0x3EE8;
+    setSemiTrans(poly, 1);
+    AddPrim(ot, poly);
+    poly = allocPolyFT4();
+    setXY4(poly, 0xBA, 0xC3, 0xBA + bar1, 0xC3, 0xBA, 0xE4, 0xBA + bar1, 0xE4);
+    setUV4(poly, 0x88, 0x80, 0x88 - bar1, 0x80, 0x88, 0xA1, 0x88 - bar1, 0xA1);
+    red = (bar1 << 11) / 120 >> 4;
+    setRGB0(poly, red, 0x40, 0x60);
+    poly->tpage = 0x2A;
+    poly->clut = 0x3EE8;
+    setSemiTrans(poly, 1);
+    AddPrim(ot, poly);
+    mode = allocDrMode(0x45, NULL);
+    tile = allocTile();
+    setRGB0(tile, 0x60, 0x60, 0x60);
+    setXY0(tile, 0x14, 0xCB);
+    setWH(tile, 0x94, 0x11);
+    setSemiTrans(tile, 1);
+    AddPrim(ot, tile);
+    tile = allocTile();
+    setRGB0(tile, 0x60, 0x60, 0x60);
+    setXY0(tile, 0x9F, 0xCB);
+    setWH(tile, 0x8E, 0x11);
+    setSemiTrans(tile, 1);
+    AddPrim(ot, tile);
+    AddPrim(ot, mode);
+}
 
 /* Constructs an entity of the class of virtual table D_8006E104, for the fight. */
 Unk800D1328 *func_800D17E4(Unk800D1328 *this, Fight *arg) {
@@ -400,7 +532,67 @@ void func_800D182C(Entity *this, s32 flags) {
     }
 }
 
-INCLUDE_ASM("game/nonmatchings/game_0k", func_800D1880);
+/* Draws the evolution race's (mode 1, st08) gauges unless hudHidden: each side's frame (side 1's mirrored), a
+ * cover over the part its count has not filled yet (0x74 wide at 0, none at countMax) and a semi-transparent grey
+ * band behind both (draw mode 0x45). */
+void RaceGauges_draw(Unk800D1328 *this, Camera *camera) {
+    BonusFight *fight = modeHudOwner(this);
+    u_long *ot;
+    POLY_FT4 *poly;
+    TILE *tile;
+    DR_MODE *mode;
+    s16 empty0;
+    s16 empty1;
+
+    if (fight->hudHidden) {
+        return;
+    }
+    ot = camera->ot.slots;
+    empty0 = 0x74 - ((fight->counts[0] << 6) / fight->countMax * 29 >> 4);
+    empty1 = 0x74 - ((fight->counts[1] << 6) / fight->countMax * 29 >> 4);
+    poly = allocPolyFT4();
+    setXYWH(poly, 0x12, 0xC3, 0x8E, 0x21);
+    setUVWH(poly, 0, 0x40, 0x8F, 0x21);
+    setRGB0(poly, 0x80, 0x80, 0x80);
+    poly->tpage = 0xB;
+    poly->clut = 0x3FAF;
+    AddPrim(ot, poly);
+    poly = allocPolyFT4();
+    setXYWH(poly, 0x9F, 0xC3, 0x8E, 0x21);
+    setUV4(poly, 0x8F, 0x40, 0, 0x40, 0x8F, 0x61, 0, 0x61);
+    setRGB0(poly, 0x80, 0x80, 0x80);
+    poly->tpage = 0xB;
+    poly->clut = 0x3FAF;
+    AddPrim(ot, poly);
+    poly = allocPolyFT4();
+    setXY4(poly, 0x8C, 0xC3, 0x8C - empty0, 0xC3, 0x8C, 0xE4, 0x8C - empty0, 0xE4);
+    setUV4(poly, 0x7A, 0x40, 0x7A - empty0, 0x40, 0x7A, 0x61, 0x7A - empty0, 0x61);
+    setRGB0(poly, 0x80, 0x80, 0x80);
+    poly->tpage = 0xB;
+    poly->clut = 0x3FEF;
+    AddPrim(ot, poly);
+    poly = allocPolyFT4();
+    setXY4(poly, 0xB4, 0xC3, 0xB4 + empty1, 0xC3, 0xB4, 0xE4, 0xB4 + empty1, 0xE4);
+    setUV4(poly, 0x79, 0x40, 0x79 - empty1, 0x40, 0x79, 0x61, 0x79 - empty1, 0x61);
+    setRGB0(poly, 0x80, 0x80, 0x80);
+    poly->tpage = 0xB;
+    poly->clut = 0x3FEF;
+    AddPrim(ot, poly);
+    mode = allocDrMode(0x45, NULL);
+    tile = allocTile();
+    setRGB0(tile, 0x60, 0x60, 0x60);
+    setXY0(tile, 0x16, 0xCB);
+    setWH(tile, 0x8A, 0x11);
+    setSemiTrans(tile, 1);
+    AddPrim(ot, tile);
+    tile = allocTile();
+    setRGB0(tile, 0x60, 0x60, 0x60);
+    setXY0(tile, 0xA0, 0xCB);
+    setWH(tile, 0x8A, 0x11);
+    setSemiTrans(tile, 1);
+    AddPrim(ot, tile);
+    AddPrim(ot, mode);
+}
 
 /* Constructs an entity of the class of virtual table D_8006E0B4, for the fight. */
 Unk800D1C50 *func_800D1C50(Unk800D1C50 *this, Fight *arg) {
@@ -425,7 +617,60 @@ void func_800D1CF0(Unk800D1C50 *this) {
     this->unk1C++;
 }
 
-INCLUDE_ASM("game/nonmatchings/game_0k", func_800D1D04);
+/* The owner of the marks board, as the BonusFight it is (the constructor takes a Fight). */
+static inline BonusFight *marksOwner(Unk800D1C50 *this) {
+    return (BonusFight *)this->unk18;
+}
+
+/* Draws mode 0's (st07) marks board: for each of a side's ten marks still unset, a 16 x 16 frame (the picture at
+ * (0, 0x40) of texture page 10, semi-transparent), in two rows of five under the side's gauge: side 0's from the
+ * left, side 1's from the right and mirrored. The match depends on left, the picture's left u, held in a variable
+ * (the game keeps 0 in a register) and on the frame written out in both branches (an inline draws it otherwise). */
+void BonusMarks_draw(Unk800D1C50 *this, Camera *camera) {
+    u_long *ot = camera->ot.head;
+    u8 left = 0;
+    POLY_FT4 *poly;
+    s16 x;
+    s16 y;
+    s32 i;
+
+    for (i = 0; i < 10; i++) {
+        if (marksOwner(this)->marks[0][i] == 0) {
+            if (i < 5) {
+                x = 0x1B + i * 16;
+                y = 0xA8;
+            } else {
+                x = 0x2B + (i - 5) * 16;
+                y = 0xBA;
+            }
+            poly = allocPolyFT4();
+            setXY4(poly, x, y, x + 15, y, x, y + 15, x + 15, y + 15);
+            setUV4(poly, left, 0x40, 0x1F, 0x40, left, 0x5F, 0x1F, 0x5F);
+            setRGB0(poly, 0x80, 0x80, 0x80);
+            poly->tpage = 0xA;
+            poly->clut = 0x3F68;
+            setSemiTrans(poly, 1);
+            AddPrim(ot, poly);
+        }
+        if (marksOwner(this)->marks[1][i] == 0) {
+            if (i < 5) {
+                x = 0x11B - i * 16;
+                y = 0xA8;
+            } else {
+                x = 0x10B - (i - 5) * 16;
+                y = 0xBA;
+            }
+            poly = allocPolyFT4();
+            setXY4(poly, x, y, x + 15, y, x, y + 15, x + 15, y + 15);
+            setUV4(poly, 0x1F, 0x40, left, 0x40, 0x1F, 0x5F, left, 0x5F);
+            setRGB0(poly, 0x80, 0x80, 0x80);
+            poly->tpage = 0xA;
+            poly->clut = 0x3F68;
+            setSemiTrans(poly, 1);
+            AddPrim(ot, poly);
+        }
+    }
+}
 
 /* Constructs an Unk800D1F8C (vtable D_8006E08C) of owner: copies the 16-color palettes at x 640, y 245 and 244 of
  * VRAM. */
@@ -733,7 +978,58 @@ void BonusTimer_draw(Unk800D1328 *this, Camera *camera) {
     AddPrim(ot, mode);
 }
 
-INCLUDE_ASM("game/nonmatchings/game_0k", Confetti_init);
+/* Puts a piece at (x, y) on the z = 0 plane. */
+static inline void placePiece(VECTOR *position, s32 x, s32 y) {
+    position->vx = x;
+    position->vy = y;
+    position->vz = 0;
+}
+
+/* Constructs the confetti for scene at origin: 128 pieces at the top (0x400 above the ground, at origin's x) with
+ * a random angle, color (0-3) and fall (x and z 0-6, y 8-23 a frame); then the shape's corners. The match depends
+ * on the origin read before its stores, on the start height in a local set with i (the game keeps it in a saved
+ * register across the loop's calls; a literal is not hoisted), and on each triangle's z cleared in one chained
+ * assignment (stored last to first). */
+Confetti *Confetti_init(Confetti *this, Fight *scene, Vec3 *origin) {
+    s32 x;
+    s32 y;
+    s32 z;
+    s32 top; /* where the pieces start */
+    s32 i;
+
+    entityInit(&this->entity, 0);
+    this->entity.vtable = &CONFETTI_VTABLE;
+    this->scene = scene;
+    x = origin->vx;
+    y = origin->vy;
+    z = origin->vz;
+    this->origin.vx = x;
+    this->origin.vy = y;
+    this->origin.vz = z;
+    for (i = 0, top = -0x400; i < 128; i++) {
+        this->angles[i] = Fight_random(this->scene);
+        this->colors[i] = Fight_random(this->scene) & 3;
+        placePiece(&this->positions[i], origin->vx, top);
+        this->velocities[i].vx = (s32)Fight_random(this->scene) % 7;
+        this->velocities[i].vy = (Fight_random(this->scene) & 0xF) + 8;
+        this->velocities[i].vz = (s32)Fight_random(this->scene) % 7;
+    }
+    this->shape[0].vx = 0;
+    this->shape[0].vy = -0x20;
+    this->shape[1].vx = -0x20;
+    this->shape[1].vy = 0x20;
+    this->shape[2].vx = 0x20;
+    this->shape[2].vy = 0x20;
+    this->shape[0].vz = this->shape[1].vz = this->shape[2].vz = 0;
+    this->shape[3].vx = 0;
+    this->shape[3].vy = 0;
+    this->shape[4].vx = -0x100;
+    this->shape[4].vy = 0x400;
+    this->shape[5].vx = 0x100;
+    this->shape[5].vy = 0x400;
+    this->shape[3].vz = this->shape[4].vz = this->shape[5].vz = 0;
+    return this;
+}
 
 /* Destroys the confetti. */
 void Confetti_destroy(Entity *this, s32 flags) {
@@ -776,7 +1072,37 @@ INCLUDE_RODATA("game/nonmatchings/game_0k", D_8006DFE4);
 
 INCLUDE_ASM("game/nonmatchings/game_0k", Confetti_draw);
 
-INCLUDE_ASM("game/nonmatchings/game_0k", func_800D2E98);
+static inline s16 getSinInline(s32 angle) {
+    return COS_SIN_TABLE[angle & 0xFFF].sin;
+}
+
+/* The entity class of virtual table D_8006E014 (func_800D2E98, 0xE0 bytes, made by func_800D0F7C): a ring of 12
+ * points around the origin that its draw (func_800D2FE8) turns into quads. */
+typedef struct Unk800D2E98 {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ Fight *scene;
+    /* 0x1C */ VECTOR points[12]; /* radius 608 (19/128 of the unit), z -64 */
+    /* 0xDC */ s16 unkDC;         /* func_800D0F7C passes 2 */
+} Unk800D2E98;
+
+/* Constructs the ring: its 12 points at every twelfth of a turn.
+ * The match depends on the sine read through getSinInline and the cosine read in place: that makes the loop 46
+ * insns long, so loop.c's first pass hoists only vx's base and reduces it to a pointer of its own, and its second
+ * pass folds vy into vz's (the game's two pointers, this + 0x1C and this + 0x24). */
+Unk800D2E98 *func_800D2E98(Unk800D2E98 *this, Fight *scene, s32 arg2) {
+    s32 i;
+
+    entityInit(&this->entity, 0);
+    this->entity.vtable = &D_8006E014;
+    this->scene = scene;
+    this->unkDC = arg2;
+    for (i = 0; i < 12; i++) {
+        this->points[i].vx = getSinInline((i << 12) / 12) * 19 >> 7;
+        this->points[i].vy = COS_SIN_TABLE[((i << 12) / 12) & 0xFFF].cos * 19 >> 7;
+        this->points[i].vz = -64;
+    }
+    return this;
+}
 
 /* The destructor of the entity class of vtable D_8006E014, which func_800D2E98 installs. */
 void func_800D2F8C(Entity *this, s32 flags) {

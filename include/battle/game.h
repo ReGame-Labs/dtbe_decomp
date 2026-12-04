@@ -180,54 +180,55 @@ typedef struct BonusFight {
     /* 0xF6E */ u8 unkF6E[0xF70 - 0xF6E];
 } BonusFight;
 
-Fight *Fight_init(Fight *this);
-void Fight_destroy(Fight *this, s32 flags);
+Fight *Fight_init(Fight *fight);
+void Fight_destroy(Fight *fight, s32 flags);
 
 /* the fight's camera and its look-at */
-Camera *Fight_getCamera(Fight *this);
-LookAt *Fight_getLookAt(Fight *this);
+Camera *Fight_getCamera(Fight *fight);
+LookAt *Fight_getLookAt(Fight *fight);
 /* sets the camera's view from the look-at (the stages call it after moving the look-at) */
-void Fight_applyView(Fight *this);
+void Fight_applyView(Fight *fight);
 
 /* a random number from the fight's own generator */
-u32 Fight_random(Fight *this);
+u32 Fight_random(Fight *fight);
 
 /* add a collision shape of side 1's fighter, of side 0's, of the stage (or an item) */
-void Fight_addSide1Shape(Fight *this, ListNode *node);
-void Fight_addSide0Shape(Fight *this, ListNode *node);
-void Fight_addStageShape(Fight *this, ListNode *node);
+void Fight_addSide1Shape(Fight *fight, ListNode *node);
+void Fight_addSide0Shape(Fight *fight, ListNode *node);
+void Fight_addStageShape(Fight *fight, ListNode *node);
 
 /* add an entity (when not NULL) to the stage entities, or to the entities; return it */
-Entity *Fight_addStageEntity(Fight *this, Entity *entity);
-Entity *Fight_addEntity(Fight *this, Entity *entity);
+Entity *Fight_addStageEntity(Fight *fight, Entity *entity);
+Entity *Fight_addEntity(Fight *fight, Entity *entity);
 
-EntityGroup *func_8006F0E4(Fight *this, Entity *entity);
-s32 func_8006F104(Fight *this);
-s32 func_8006F144(Fight *this);
-s32 Fight_isRoundOver(Fight *this);
-void Fight_respawnFighter(Fight *this, s32 side);
-s32 Fight_getScore(Fight *this, s32 side);
-s32 Fight_getBonus(Fight *this, s32 side, s32 kind);
+EntityGroup *func_8006F0E4(Fight *fight, Entity *entity);
+s32 func_8006F104(Fight *fight);
+s32 func_8006F144(Fight *fight);
+s32 Fight_isRoundOver(Fight *fight);
+void func_8006F1C4(Fight *fight, s32 angle);
+void Fight_respawnFighter(Fight *fight, s32 side);
+s32 Fight_getScore(Fight *fight, s32 side);
+s32 Fight_getBonus(Fight *fight, s32 side, s32 kind);
 void unlockBonusGame(s16 arena);
-s32 Fight_computeBonus(Fight *this, s32 side);
-s32 Fight_getWins(Fight *this, s32 side);
-void Fight_updatePauseMenu(Fight *this);
-void Fight_draw(Fight *this);
-s32 Fight_isContinueShown(Fight *this);
-MeshScene *Fight_getMeshScene(Fight *this);
+s32 Fight_computeBonus(Fight *fight, s32 side);
+s32 Fight_getWins(Fight *fight, s32 side);
+void Fight_updatePauseMenu(Fight *fight);
+void Fight_draw(Fight *fight);
+s32 Fight_isContinueShown(Fight *fight);
+MeshScene *Fight_getMeshScene(Fight *fight);
 
 /* the fighter of a side (0 or 1) */
-struct Fighter *Fight_getFighter(Fight *this, s32 side);
-void Fight_setBounds(Fight *this, s32 left, s32 right, s32 top, s32 bottom, s32 depth);
+struct Fighter *Fight_getFighter(Fight *fight, s32 side);
+void Fight_setBounds(Fight *fight, s32 left, s32 right, s32 top, s32 bottom, s32 depth);
 
 /* the virtual methods the stages override and call from theirs */
-void Fight_startRound(Fight *this);
-void Fight_createNodeEntities(Fight *this);
-void Fight_tick(Fight *this);
-void Fight_tickScenery(Fight *this);
-void Fight_stopRound(Fight *this);
-void Fight_updateCamera(Fight *this);
-void Fight_drawWorld(void *this);
+void Fight_startRound(Fight *fight);
+void Fight_createNodeEntities(Fight *fight);
+void Fight_tick(Fight *fight);
+void Fight_tickScenery(Fight *fight);
+void Fight_stopRound(Fight *fight);
+void Fight_updateCamera(Fight *fight);
+void Fight_drawWorld(void *object);
 
 /* whether the segment from from to to hits the map, moving to to the hit */
 s32 castMapRay(Vec3 *to, Vec3 *from);
@@ -236,20 +237,20 @@ s32 func_80072FE0(Vec3 *start, Vec3 *end);
 /* integrates velocity by force over mass (divide16), setting move to the mean of the old and new velocity */
 void func_80079C1C(Vec3 *move, Vec3 *velocity, Vec3 *force, s32 mass);
 
-BonusFight *BonusFight_init(BonusFight *this);
-void BonusFight_destroy(BonusFight *this, s32 flags);
+BonusFight *BonusFight_init(BonusFight *fight);
+void BonusFight_destroy(BonusFight *fight, s32 flags);
 /* its virtual slots, which the stages call from theirs */
-void BonusFight_startRound(BonusFight *this);
-void BonusFight_tick(BonusFight *this);
-void BonusFight_tickScenery(BonusFight *this);
-void BonusFight_prepareNextRound(BonusFight *this);
+void BonusFight_startRound(BonusFight *fight);
+void BonusFight_tick(BonusFight *fight);
+void BonusFight_tickScenery(BonusFight *fight);
+void BonusFight_prepareNextRound(BonusFight *fight);
 /* the ends of a bonus game, and holding a side's fighter in place while its clip plays */
-void BonusFight_endWithWinner(BonusFight *this, struct Fighter *winner, struct Fighter *loser);
-void BonusFight_endInDraw(BonusFight *this);
-void BonusFight_holdFighter(BonusFight *this, u16 side);
-void BonusFight_addMark(BonusFight *this, s16 side);
-Controller *Controller_init(Controller *this, struct BattleSide *side);
-void Controller_destroy(Controller *this, s32 flags);
+void BonusFight_endWithWinner(BonusFight *fight, struct Fighter *winner, struct Fighter *loser);
+void BonusFight_endInDraw(BonusFight *fight);
+void BonusFight_holdFighter(BonusFight *fight, u16 side);
+void BonusFight_addMark(BonusFight *fight, s16 side);
+Controller *Controller_init(Controller *controller, struct BattleSide *side);
+void Controller_destroy(Controller *controller, s32 flags);
 
 EXTERN_C_END
 

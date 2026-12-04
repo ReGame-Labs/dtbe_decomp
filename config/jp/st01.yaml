@@ -38,9 +38,9 @@ options:
 
   ld_bss_is_noload: True
 
-  # the whole overlay is one file until it is split into its modules, so its
-  # .rodata stays one piece in its order, not spread over the functions
-  migrate_rodata_to_functions: False
+  # the overlay is one object: a function's own rodata goes with its assembly,
+  # the rest is included by the C (INCLUDE_RODATA) where the object had it
+  migrate_rodata_to_functions: True
   create_data_pads: False
 
 segments:
@@ -51,7 +51,9 @@ segments:
     align: 4
     subalign: 4
     subsegments:
-      - [0x0, rodata, st01]
-      - [0x59C, c, st01]
+      # the overlay's own first word (8; see movie.yaml)
+      - [0x0, rodata, header]
+      - [0x4, .rodata, st01]
+      - [0x59C, cpp, st01]
       - [0x67A4, data, st01]
   - [0x6948]

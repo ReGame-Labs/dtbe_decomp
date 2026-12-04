@@ -16,7 +16,7 @@ void Sakuyamon_spawnTrail(Fighter *this, s32 arg);
 struct Unk800A6EB8;
 void func_800A7290(struct Unk800A6EB8 *this, Camera *camera);
 void func_800A7458(struct Unk800A6EB8 *this, Camera *camera);
-void func_800A8C24(Entity *this, s32 arg);
+void SakuyamonSpecial3Effect_drawDisc(Entity *this, s32 arg);
 void func_800A8F80(Entity *this, s32 arg);
 extern VtableEntry D_8006AF2C[];
 extern EntityVtable D_8006AF4C;
@@ -1850,15 +1850,127 @@ void SakuyamonSpecial3Effect_tick(SakuyamonSpecial3Effect *this) {
     this->frames++;
 }
 
-/* The draw of the entities of SAKUYAMON_SPECIAL3_EFFECT_VTABLE: func_800A8C24, then func_800A8F80. */
+/* The draw of the entities of SAKUYAMON_SPECIAL3_EFFECT_VTABLE: SakuyamonSpecial3Effect_drawDisc, then
+ * func_800A8F80. */
 void SakuyamonSpecial3Effect_draw(Entity *this, s32 arg) {
-    func_800A8C24(this, arg);
+    SakuyamonSpecial3Effect_drawDisc(this, arg);
     func_800A8F80(this, arg);
 }
 
 INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006AC7C);
 
-INCLUDE_ASM("game/nonmatchings/fighters/sakuyamon", func_800A8C24);
+/* The 3 by 3 grid of points the four quads of SakuyamonSpecial3Effect_drawDisc span. */
+extern SVECTOR D_8006AC7C[3][3];
+
+static inline void setMatrixTranslation(long *t, VECTOR *v) {
+    s32 x = v->vx;
+    s32 y = v->vy;
+    s32 z = v->vz;
+
+    t[0] = x;
+    t[1] = y;
+    t[2] = z;
+}
+
+/* Draws the special move 3 effect's disc: a 2 by 2 grid of quads (one 64 by 64 picture) turned four times by a
+ * quarter about y, scaled by unk2C and turned by unk38, then again tinted and turned the other way. */
+void SakuyamonSpecial3Effect_drawDisc(Entity *arg, s32 cameraArg) {
+    SakuyamonSpecial3Effect *this = (SakuyamonSpecial3Effect *)arg;
+    Camera *camera = (Camera *)cameraArg;
+    PolyFT4Shape shapes[4];
+    MatrixWords m;
+    u8 *packet;
+    u_long *ot;
+    s32 zShift;
+    s32 vramY;
+    u16 clut;
+    u16 tintClut;
+    u16 tpage;
+    s32 scale;
+    s32 angle;
+    PolyFT4Shape *cell;
+    PolyFT4Shape *shape;
+    s32 left;
+    s32 i;
+    s32 row;
+    s32 column;
+
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    vramY = this->vramY;
+    packet = PRIM_BUFFER_FREE;
+    clut = getClut(0x1C0, vramY + 0xFB);
+    tintClut = getClut(0x1C0, vramY + 0xFC);
+    tpage = getTPage(0, 1, 0x1C0, vramY);
+    /* The shapes' constructor, inlined: its own cursor (the game's a2; the fill below walks a1). */
+    for (cell = shapes, left = 3; left != -1; left--, cell++) {
+        cell->flags = 0;
+    }
+    /* The match depends on the row loop's shape: the game computes row + 1 at the top of a row, after the column
+     * reset, and copies it back at the end (the row is not a biv, so row * 24 is recomputed per row). */
+    shape = shapes;
+    row = 0;
+    while (row < 2) {
+        s32 nextRow;
+        u8 v;
+
+        column = 0;
+        nextRow = row + 1;
+        v = row * 32;
+        while (column < 2) {
+            u8 u = column * 32;
+
+            shape->corners[0] = &D_8006AC7C[row][column];
+            shape->corners[1] = &D_8006AC7C[row][column + 1];
+            shape->corners[2] = &D_8006AC7C[row + 1][column];
+            shape->corners[3] = &D_8006AC7C[row + 1][column + 1];
+            UV_BYTES(shape->uv0)[0] = UV_BYTES(shape->uv2)[0] = u;
+            UV_BYTES(shape->uv1)[0] = UV_BYTES(shape->uv3)[0] = u | 0x1F; /* the game ors the 31 in */
+            shape->color = 0x4080FF;
+            UV_BYTES(shape->uv0)[1] = UV_BYTES(shape->uv1)[1] = v;
+            UV_BYTES(shape->uv2)[1] = UV_BYTES(shape->uv3)[1] = v | 0x1F;
+            shape->clut = clut;
+            shape->tpage = tpage;
+            shape->flags = (shape->flags & ~3) | 9;
+            column++;
+            shape++;
+        }
+        row = nextRow;
+    }
+    scale = this->unk2C;
+    m.words[0] = 0x1000;
+    m.words[1] = 0;
+    m.words[2] = 0x1000;
+    m.words[3] = 0;
+    m.words[4] = 0x1000;
+    setMatrixTranslation(m.m.t, &this->position);
+    angle = this->unk38;
+    matrixScale(&m.m, scale, scale, scale);
+    matrixRotateY(&m.m, angle);
+    for (i = 0; i < 4; i++) {
+        setModelMatrix(&m.m);
+        packet = buildPolyFT4(&shapes[0], packet, ot, zShift);
+        packet = buildPolyFT4(&shapes[1], packet, ot, zShift);
+        packet = buildPolyFT4(&shapes[2], packet, ot, zShift);
+        packet = buildPolyFT4(&shapes[3], packet, ot, zShift);
+        matrixRotateY(&m.m, 0x400);
+    }
+    for (i = 0; i < 4; i++) {
+        shapes[i].color = 0xFF8040;
+        shapes[i].clut = tintClut;
+    }
+    matrixRotateY(&m.m, -angle * 2);
+    for (i = 0; i < 4; i++) {
+        setModelMatrix(&m.m);
+        packet = buildPolyFT4(&shapes[0], packet, ot, zShift);
+        packet = buildPolyFT4(&shapes[1], packet, ot, zShift);
+        packet = buildPolyFT4(&shapes[2], packet, ot, zShift);
+        packet = buildPolyFT4(&shapes[3], packet, ot, zShift);
+        matrixRotateY(&m.m, 0x400);
+    }
+    PRIM_BUFFER_FREE = packet;
+}
+
 
 INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006ACC4);
 INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006ACCC);
@@ -1995,22 +2107,22 @@ Unk800A9944 *func_800A926C(Unk800A9944 *this, Fighter *fighter, Vec3 *position) 
     this->position.vy = y;
     this->position.vz = z;
     this->color = color;
-    this->unk98 = 0x40;
-    this->unk9A = 0;
-    this->unk9C = 0x40;
-    this->unk9E = 0x40;
+    this->window.x = 0x40;
+    this->window.y = 0;
+    this->window.w = 0x40;
+    this->window.h = 0x40;
     this->facing = Fighter_getFacing(fighter);
-    this->unkB4 = 0x6000;
-    this->unkB8 = 0;
-    this->unkBC = 0x80;
-    this->unkC0 = 0;
-    this->unkC4 = 0;
-    this->unkC8 = 0;
-    this->unkCC = 0;
+    this->damage = 0x6000;
+    this->radius = 0;
+    this->shade = 0x80;
+    this->radiusWobble = 0;
+    this->shadeWobble = 0;
+    this->state = 0;
+    this->frame = 0;
     this->vramY = Fighter_getVramY(fighter);
     i = 4;
     this->clut = getClut(0x1C0, (u16)this->vramY + 0xFD);
-    p = &this->unkA4[4];
+    p = &this->columnU[4];
     for (; i >= 0; i--) {
         *p-- = 0;
     }
@@ -2019,7 +2131,7 @@ Unk800A9944 *func_800A926C(Unk800A9944 *this, Fighter *fighter, Vec3 *position) 
         u8 *p2;
 
         i = 8;
-        p2 = &this->unkA9[8];
+        p2 = &this->rowV[8];
         for (; i >= 0; i--) {
             *p2-- = 0;
         }
@@ -2061,13 +2173,152 @@ void func_800A94D0(Unk800A9944 *this) {
     this->unkD4 = soundControlPlaySound(&SOUND_CONTROL, 0xD4, 0);
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/sakuyamon", func_800A9508);
+/* The class func_800A9C4C constructs (virtual table D_8006AE64). */
+typedef struct Unk800A9C4C {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ Vec3 position;
+    /* 0x24 */ s32 unk24;
+    /* 0x28 */ s32 unk28; /* three RANDOM values */
+    /* 0x2C */ s32 unk2C;
+    /* 0x30 */ s32 unk30;
+    /* 0x34 */ s32 unk34;
+    /* 0x38 */ s32 unk38; /* eases towards 0x804 (func_800A9D0C) */
+    /* 0x3C */ s32 unk3C;
+    /* 0x40 */ s32 vramY; /* Fighter_getVramY of the owner */
+} Unk800A9C4C;
 
-/* The second base's Hit_apply with arg, then halves 0xB4 when getHitFighter finds an entity in arg. */
+Unk800A9C4C *func_800A9C4C(Unk800A9C4C *this, Fighter *fighter, Vec3 *position);
+
+/* listRemove(&this->unk38.link), in the access order the game's compiler used */
+static inline void unlinkSphere(Unk800A9944 *this) {
+    ListNode *node = &this->unk38.link;
+
+    this->unk38.link.next->prev = this->unk38.link.prev;
+    node->prev->next = this->unk38.link.next;
+    this->unk38.link.next = node;
+    this->unk38.link.prev = node;
+}
+
+/* Normalizes v in place (vecNormalize). The match depends on it: its pointer parameter is the pseudo gcse hoists
+ * into s1 for both calls that take the knockback's address. */
+static inline void vecNormalizeSelf(VECTOR *v) {
+    vecNormalize(v, v);
+}
+
+/* The tick of func_800A926C's ball: follows the character's node 19 until the move ends (then bursts, state 2); it
+ * grows to 0x700 (state 0), sheds a func_800A9C4C spark every 4 frames (state 1), and fades out (state 2), deleted
+ * under shade 8. Every frame it scrolls its texture, knocks toward the opponent, wobbles and updates its sphere. */
+void func_800A9508(Unk800A9944 *this) {
+    s32 done = 0;
+    Entity *child;
+    s32 target;
+    s32 diff;
+    s32 fade;
+    s32 shade;
+    s32 u;
+    s32 i;
+    VECTOR knockback;
+    s32 x, y, z;
+
+    if (Fighter_isAttackIdle(this->fighter) || !Fighter_isOnGround(this->fighter) ||
+        Fighter_getBodyStateId(this->fighter) == FIGHTER_STATE_HELD) {
+        done = 1;
+    }
+    if (this->state < 2) {
+        Fighter_getNodePosition(this->fighter, (VECTOR *)&this->position, 19, &D_8006B198);
+        if (done != 0) {
+            child = allocEntityMemory(0x3C);
+            if (child != NULL) {
+                func_800C6088(entityOperatorNewAt(0x3C, child), 9, &this->position, this->radius, 0x20, -0x50,
+                              *(s32 *)&this->color);
+            }
+            entityAddSibling(&this->entity, child);
+            if (this->state > 0) {
+                unlinkSphere(this);
+            }
+            this->state = 2;
+        }
+    }
+    switch (this->state) {
+    case 0:
+        this->radius += (0x704 - this->radius) >> 2;
+        if (this->radius >= 0x700) {
+            this->state = 1;
+        }
+        break;
+    case 1:
+        if ((this->frame & 3) == 0) {
+            child = allocEntityMemory(0x44);
+            if (child != NULL) {
+                func_800A9C4C(entityOperatorNewAt(0x44, child), this->fighter, &this->position);
+            }
+            entityAddSibling(&this->entity, child);
+        }
+        break;
+    case 2:
+        if (this->radius >= 0x700) {
+            target = 0x900;
+        } else {
+            target = 0x400;
+        }
+        diff = target - this->radius;
+        this->radius += diff >> 3;
+        fade = abs(diff) >> 2;
+        if (fade < 0x80) {
+            shade = fade;
+        } else {
+            shade = 0x80;
+        }
+        this->shade = shade;
+        if (shade < 0x40) {
+            unlinkSphere(this);
+        }
+        if (this->shade < 8) {
+            entityDelete(&this->entity);
+            return;
+        }
+        break;
+    }
+    /* scrolls the texture: columns 0x10 apart, rows 8 apart, mirrored when facing left */
+    u = (u8)this->frame & 0x3F;
+    if (this->facing < 0) {
+        u = (0x3F - u) & 0xFF;
+    }
+    for (i = 0; i < 5; i++) {
+        this->columnU[i] = u + i * 0x10;
+    }
+    for (i = 0; i < 9; i++) {
+        this->rowV[i] = u + i * 8;
+    }
+    func_8007A6CC(this->fighter, (Vec3 *)&knockback);
+    x = knockback.vx;
+    y = knockback.vy;
+    z = knockback.vz;
+    x -= this->position.vx;
+    y -= this->position.vy;
+    z -= this->position.vz;
+    knockback.vx = x;
+    knockback.vy = y;
+    knockback.vz = z;
+    vecNormalizeSelf(&knockback);
+    knockback.vz = 0;
+    knockback.vx <<= 2;
+    knockback.vy <<= 2;
+    Hit_setKnockback(&this->unk18, &knockback);
+    Hit_set(&this->unk18, this->damage | 0x47B00000, 1);
+    this->unk38.flags.bits.disabled = (this->frame & 3) != 0;
+    this->unk38.position = this->position;
+    this->unk38.radius = this->radius;
+    this->radiusWobble = COS_SIN_TABLE[(this->frame << 10) & 0xFFF].sin >> 9;
+    this->shadeWobble = ((this->shade >> 2) * COS_SIN_TABLE[(this->frame << 7) & 0xFFF].sin) >> 12;
+    this->frame++;
+}
+
+/* The second base's Hit_apply with arg, then halves its damage when getHitFighter finds an entity in arg. */
 void func_800A9944(Unk800A9944 *this, void *arg) {
     Hit_apply(&this->unk18, arg);
     if (getHitFighter(arg) != NULL) {
-        this->unkB4 >>= 1;
+        this->damage >>= 1;
     }
 }
 
@@ -2082,6 +2333,8 @@ static inline void setTranslationSK(long *dst, Vec3 *src) {
     dst[2] = z;
 }
 
+/* Draws func_800A926C's ball: the 8 x 4 quads of the D_8006ACD4 grid, scaled by radius + radiusWobble (half of it
+ * in z) at the position, textured from columnU and rowV inside its window, at shade + shadeWobble. */
 void func_800A9998(Entity *arg, s32 cameraArg) {
     Unk800A9944 *this = (Unk800A9944 *)arg;
     Camera *camera = (Camera *)cameraArg;
@@ -2097,9 +2350,9 @@ void func_800A9998(Entity *arg, s32 cameraArg) {
     s32 i, j;
 
     packet = PRIM_BUFFER_FREE;
-    scale = this->unkB8 + this->unkC0;
+    scale = this->radius + this->radiusWobble;
     m = camera->view->rotation;
-    shade = this->unkBC + this->unkC4;
+    shade = this->shade + this->shadeWobble;
     setTranslationSK(m.t, &this->position);
     ot = camera->ot.slots;
     shift = camera->zShift;
@@ -2121,33 +2374,19 @@ void func_800A9998(Entity *arg, s32 cameraArg) {
             shape.corners[1] = &D_8006ACD4[i][j + 1];
             shape.corners[2] = &D_8006ACD4[i + 1][j];
             shape.corners[3] = &D_8006ACD4[i + 1][j + 1];
-            u0 = this->unkA4[j];
-            v0 = this->unkA9[i];
-            u1 = this->unkA4[j + 1];
-            v1 = this->unkA9[i + 1];
+            u0 = this->columnU[j];
+            v0 = this->rowV[i];
+            u1 = this->columnU[j + 1];
+            v1 = this->rowV[i + 1];
             UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = u0;
             UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = u1;
             UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = v0;
             UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = v1;
-            packet = buildPolyFT4Windowed(&shape, packet, ot, shift, (RECT *)&this->unk98);
+            packet = buildPolyFT4Windowed(&shape, packet, ot, shift, &this->window);
         }
     }
     PRIM_BUFFER_FREE = packet;
 }
-
-/* The class func_800A9C4C constructs (virtual table D_8006AE64). */
-typedef struct Unk800A9C4C {
-    /* 0x00 */ Entity entity;
-    /* 0x18 */ Vec3 position;
-    /* 0x24 */ s32 unk24;
-    /* 0x28 */ s32 unk28; /* three RANDOM values */
-    /* 0x2C */ s32 unk2C;
-    /* 0x30 */ s32 unk30;
-    /* 0x34 */ s32 unk34;
-    /* 0x38 */ s32 unk38; /* eases towards 0x804 (func_800A9D0C) */
-    /* 0x3C */ s32 unk3C;
-    /* 0x40 */ s32 vramY; /* Fighter_getVramY of the owner */
-} Unk800A9C4C;
 
 extern EntityVtable D_8006AE64;
 

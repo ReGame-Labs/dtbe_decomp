@@ -6,6 +6,7 @@
 #include "psyq.h"
 #include "gte.h"
 #include "engine/gfx/lights.h"
+#include "engine/gfx/prim/alloc_poly_f3.h"
 #include "engine/gfx/prim/build_line_g2.h"
 #include "engine/gfx/prim_buffer.h"
 #include "engine/gfx/sprite.h"
@@ -83,14 +84,13 @@ typedef struct St04SideSquare {
  * edge func_800D6BB8 moves by state. */
 typedef struct Unk800D6A9C {
     /* 0x00 */ Entity entity;
-    /* 0x18 */ Vec3 position;
-    /* 0x24 */ u8 unk24[0x28 - 0x24];
-    /* 0x28 */ u8 unk28; /* 0x80 at construction; func_800D6BB8 fades it into unk29 */
-    /* 0x29 */ u8 unk29;
+    /* 0x18 */ VECTOR position; /* the draw's sphere centre */
+    /* 0x28 */ u8 greys[2]; /* of the two pictures drawn over each other: 0x80 and 0 at construction;
+                             * func_800D6BB8 fades the first into the second */
     /* 0x2A */ u16 state; /* func_800D6BB8's switch */
     /* 0x2C */ u16 timer; /* frames in the state */
-    /* 0x2E */ u16 unk2E; /* set to 1 and 2 by func_800D6BB8, read by the draw */
-    /* 0x30 */ SVECTOR unk30; /* the middle of the bottom edge */
+    /* 0x2E */ u16 picture; /* the first picture drawn (of the table D_800D8A24), set to 1 and 2 by func_800D6BB8 */
+    /* 0x30 */ SVECTOR bottom; /* the middle of the bottom edge at construction: the base func_800D6BB8 measures from */
     /* 0x38 */ SVECTOR corners[4]; /* top left, top right, bottom left, bottom right */
 } Unk800D6A9C;
 
@@ -322,6 +322,10 @@ void st04_clearPlunged(StageIceberg *this) {
     this->plunged[0] = 0;
 }
 
+/* The states of St04Plunge's quads (St04Plunge_tick): each rises to 0x200 high, falls back spreading out and fading,
+ * then steps to done; the draw shows only the rising and falling ones. */
+enum { SPLASH_RISING, SPLASH_FALLING, SPLASH_LANDED, SPLASH_DONE };
+
 /* The splash of a fighter who goes below the water: four quads 0x200 wide around random points near where he went
  * in. */
 typedef struct St04Plunge {
@@ -330,10 +334,10 @@ typedef struct St04Plunge {
     /* 0x1C */ SVECTOR origin; /* the fighter's x and z when he went in, y 0 */
     /* 0x24 */ u16 side;
     /* 0x26 */ u16 frames;
-    /* 0x28 */ s16 unk28[4];
-    /* 0x30 */ u8 shades[4]; /* the draw's color, 0x80 at first */
-    /* 0x34 */ s16 unk34[4]; /* random, 0x1F to 0x22 */
-    /* 0x3C */ s16 unk3C[4];
+    /* 0x28 */ u16 states[4]; /* by quad: SPLASH_* */
+    /* 0x30 */ u8 shades[4]; /* the draw's color, 0x80 at first, fading while the quad falls */
+    /* 0x34 */ u16 speeds[4]; /* by quad: random, 0x1F to 0x22, taken from or added to its corners' y */
+    /* 0x3C */ s16 heights[4]; /* by quad: how far its top corners are from its center in y, up to 0x200 */
     /* 0x44 */ GridVertex centers[4]; /* within 0x80 of the origin in x and z; word-aligned like the grids' */
     /* 0x64 */ GridVertex corners[4][4];
 } St04Plunge; /* size 0xE4 */
@@ -454,6 +458,8 @@ void st04_tickLiftBack(StageIceberg *this) {
         }
     }
 }
+
+INCLUDE_RODATA("st04/nonmatchings/st04", D_800D3824);
 
 INCLUDE_ASM("st04/nonmatchings/st04", func_800D4BE0);
 
@@ -610,21 +616,49 @@ s32 st04_stepFall(StageIceberg *this, s32 side) {
     return landed;
 }
 
+/* The states of Unk800D5F94's quads (func_800D613C); they are drawn until done. */
+enum { QUAD_SHOWING, QUAD_FADING, QUAD_DONE };
+
 /* The entity class of virtual table D_800D3A24 (func_800D5F94, 0xE4 bytes): four 0x80-wide quads around a position,
  * each at a random x within 0x40 of it. */
 typedef struct Unk800D5F94 {
     /* 0x00 */ Entity entity;
     /* 0x18 */ VECTOR position; /* cut to 16 bits at construction */
-    /* 0x28 */ u16 states[4];   /* by quad: drawn while below 2 */
+    /* 0x28 */ u16 states[4];   /* by quad: QUAD_*, drawn until QUAD_DONE */
     /* 0x30 */ s16 greys[4];    /* by quad: its color's grey (the low byte) */
-    /* 0x38 */ s16 unk38;
-    /* 0x3A */ s16 unk3A[4];    /* by quad: 3 to 10 at random */
+    /* 0x38 */ u16 frames;      /* one more a tick (func_800D613C) */
+    /* 0x3A */ u16 speeds[4];   /* by quad: 3 to 10 at random, added to its corners' y */
     /* 0x42 */ s16 unk42;
-    /* 0x44 */ SVECTOR centers[4];
-    /* 0x64 */ SVECTOR corners[4][4];
+    /* 0x44 */ GridVertex centers[4];    /* word-aligned: see GridVertex (func_800D613C's match depends on it) */
+    /* 0x64 */ GridVertex corners[4][4];
 } Unk800D5F94; /* size 0xE4 */
 
-INCLUDE_ASM("st04/nonmatchings/st04", func_800D5F94);
+/* Constructs the quads at a part's position (cut to 16 bits): per quad a random speed of 3 to 10, a center at a random
+ * x within 0x40 of the position and the 0x80 square around it at z -0x100. */
+Unk800D5F94 *func_800D5F94(Unk800D5F94 *this, StageIceberg *stage, VECTOR position) {
+    s32 i;
+
+    entityInit(&this->entity, 0);
+    this->entity.vtable = &D_800D3A24;
+    this->frames = 0;
+    this->position.vx = (s16)position.vx;
+    this->position.vy = (s16)position.vy;
+    this->position.vz = (s16)position.vz;
+    for (i = 0; i < 4; i++) {
+        this->states[i] = QUAD_SHOWING;
+        this->speeds[i] = (Fight_random(&stage->base) & 7) + 3;
+        this->greys[i] = 0;
+        /* The match depends on a signed random (St04Plunge_init's sum: fold makes it random + (x - 0x40)). */
+        this->centers[i].vx = ((s32)Fight_random(&stage->base) & 0x7F) - 0x40 + this->position.vx;
+        this->centers[i].vy = this->position.vy;
+        this->corners[i][0].vx = this->corners[i][2].vx = this->centers[i].vx - 0x40;
+        this->corners[i][1].vx = this->corners[i][3].vx = this->centers[i].vx + 0x40;
+        this->corners[i][0].vy = this->corners[i][1].vy = this->centers[i].vy - 0x40;
+        this->corners[i][2].vy = this->corners[i][3].vy = this->centers[i].vy + 0x40;
+        this->corners[i][0].vz = this->corners[i][1].vz = this->corners[i][2].vz = this->corners[i][3].vz = -0x100;
+    }
+    return this;
+}
 
 /* The destructor of the entity class of vtable D_800D3A24, which func_800D5F94 installs. */
 void func_800D60E8(Entity *this, s32 flags) {
@@ -635,9 +669,72 @@ void func_800D60E8(Entity *this, s32 flags) {
     }
 }
 
-INCLUDE_ASM("st04/nonmatchings/st04", func_800D613C);
+/* Unk800D5F94's tick. Each showing quad moves by its speed and brightens (twice its distance from its center, at most
+ * 0x80) until it is 0x80 away, then fades as it moves on over the next 0x80; there it goes back around its center, to
+ * show again while the entity is younger than 41 frames, else done. Once no quad moves and the entity is 41 frames
+ * old, it deletes itself. The match depends on the parameter copied into this (the game's this keeps the lower
+ * register) and on the done state's own case (GCC then pivots the switch's compare tree on 1). */
+void func_800D613C(Unk800D5F94 *entity) {
+    Unk800D5F94 *this = entity;
+    s32 moving = 0;
+    s32 i;
+    s16 distance;
+    s32 speed;
 
-/* Unk800D5F94's draw, when a sphere of radius 0x5A at its position is in view: each quad whose state is below 2,
+    for (i = 0; i < 4; i++) {
+        switch (this->states[i]) {
+        case QUAD_SHOWING:
+            moving = 1;
+            distance = ABS(this->corners[i][0].vy - this->centers[i].vy);
+            speed = this->speeds[i];
+            this->greys[i] = distance * 2;
+            if (this->greys[i] > 0x80) {
+                this->greys[i] = 0x80;
+            }
+            this->corners[i][0].vy += speed;
+            this->corners[i][1].vy += speed;
+            this->corners[i][2].vy += speed;
+            this->corners[i][3].vy += speed;
+            if (distance < 0x80) {
+                break;
+            }
+            this->states[i]++;
+            /* fall through */
+        case QUAD_FADING:
+            moving = 1;
+            distance = ABS(this->corners[i][0].vy - this->centers[i].vy) - 0x80;
+            speed = this->speeds[i];
+            this->greys[i] = 0x80 - distance;
+            if (this->greys[i] < 0) {
+                this->greys[i] = 0;
+            }
+            this->corners[i][0].vy += speed;
+            this->corners[i][1].vy += speed;
+            this->corners[i][2].vy += speed;
+            this->corners[i][3].vy += speed;
+            if (distance >= 0x80) {
+                if (this->frames < 41) {
+                    this->states[i] = QUAD_SHOWING;
+                } else {
+                    this->states[i]++;
+                }
+                this->corners[i][0].vy = this->corners[i][1].vy = this->centers[i].vy - 0x40;
+                this->corners[i][2].vy = this->corners[i][3].vy = this->centers[i].vy + 0x40;
+                this->greys[i] = 0;
+            }
+            break;
+        case QUAD_DONE:
+            break;
+        }
+    }
+    if (this->frames >= 41 && !moving) {
+        entityDelete(&this->entity);
+    } else {
+        this->frames++;
+    }
+}
+
+/* Unk800D5F94's draw, when a sphere of radius 0x5A at its position is in view: each quad not done yet,
  * in its grey, with the 32 by 32 picture at (0, 0x20) of the texture page at x 0x200 and the CLUT at (0x230, 0xF6),
  * semi-transparent (abr 3: a quarter of it added). */
 void func_800D6384(Unk800D5F94 *this, Camera *camera) {
@@ -660,11 +757,12 @@ void func_800D6384(Unk800D5F94 *this, Camera *camera) {
         shape.clut = getClut(0x230, 0xF6);
         shape.flags |= SPRITE_SEMI_TRANS | 3;
         for (i = 0; i < 4; i++) {
-            if (this->states[i] < 2) {
-                shape.corners[0] = &this->corners[i][0];
-                shape.corners[1] = &this->corners[i][1];
-                shape.corners[2] = &this->corners[i][2];
-                shape.corners[3] = &this->corners[i][3];
+            if (this->states[i] < QUAD_DONE) {
+                /* a GridVertex has an SVECTOR's layout */
+                shape.corners[0] = (SVECTOR *)&this->corners[i][0];
+                shape.corners[1] = (SVECTOR *)&this->corners[i][1];
+                shape.corners[2] = (SVECTOR *)&this->corners[i][2];
+                shape.corners[3] = (SVECTOR *)&this->corners[i][3];
                 grey = this->greys[i];
                 shape.color = grey | grey << 8 | grey << 16;
                 PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift);
@@ -680,12 +778,12 @@ typedef struct Unk800D6520 {
     /* 0x018 */ StageIceberg *stage;
     /* 0x01C */ u16 timer; /* the state's frames (0x200 in state 0, 0x400 in state 2) */
     /* 0x01E */ u16 state; /* 0 to 3 (func_800D66D0) */
-    /* 0x020 */ VECTOR unk20; /* random x and y in state 1, which unk30 eases toward */
-    /* 0x030 */ VECTOR unk30;
+    /* 0x020 */ VECTOR target; /* random x and y in state 1, which drift eases toward */
+    /* 0x030 */ VECTOR drift; /* added to every point's x each tick */
     /* 0x040 */ u16 phases[32];
     /* 0x080 */ u8 greys[32]; /* each point's grey (func_800D6938) */
-    /* 0x0A0 */ s16 unkA0[32]; /* 8 to 39 at random */
-    /* 0x0E0 */ s16 unkE0[32]; /* each point's start x */
+    /* 0x0A0 */ u16 speeds[32]; /* 8 to 39 at random: added to the point's y and phase each tick */
+    /* 0x0E0 */ s16 startXs[32]; /* each point's start x */
     /* 0x120 */ VECTOR points[32];
 } Unk800D6520; /* size 0x320 */
 
@@ -703,6 +801,7 @@ void func_800D667C(Entity *this, s32 flags) {
 INCLUDE_ASM("st04/nonmatchings/st04", func_800D66D0);
 
 extern SVECTOR D_800D38B0[4];
+INCLUDE_RODATA("st04/nonmatchings/st04", D_800D38B0);
 
 /* func_800D6520's draw: unless the continue prompt is shown, each of the 32 points as a square with the 32 by 32
  * picture at (0, 0) of the texture page at x 0x200 and the CLUT at (0x230, 0xFF), added in the point's grey.
@@ -762,20 +861,20 @@ Unk800D6A9C *func_800D6A9C(Unk800D6A9C *this, StageIceberg *stage, VECTOR positi
     entityInit(&this->entity, 0);
     this->entity.vtable = &D_800D39D4;
     this->state = this->timer = 0;
-    this->unk2E = 0;
+    this->picture = 0;
     this->position.vx = (s16)position.vx;
     this->position.vy = (s16)position.vy;
     this->position.vz = (s16)position.vz;
-    this->unk28 = 0x80;
-    this->unk29 = 0;
-    this->unk30.vx = this->position.vx;
-    this->unk30.vy = this->position.vy + 0x180;
-    this->unk30.vz = this->position.vz;
+    this->greys[0] = 0x80;
+    this->greys[1] = 0;
+    this->bottom.vx = this->position.vx;
+    this->bottom.vy = this->position.vy + 0x180;
+    this->bottom.vz = this->position.vz;
     this->corners[0].vx = this->corners[2].vx = this->position.vx - 0x100;
     this->corners[1].vx = this->corners[3].vx = this->position.vx + 0x100;
-    this->corners[0].vy = this->corners[1].vy = this->unk30.vy - 0x200;
-    this->corners[2].vy = this->corners[3].vy = this->unk30.vy;
-    this->corners[0].vz = this->corners[1].vz = this->corners[2].vz = this->corners[3].vz = this->unk30.vz;
+    this->corners[0].vy = this->corners[1].vy = this->bottom.vy - 0x200;
+    this->corners[2].vy = this->corners[3].vy = this->bottom.vy;
+    this->corners[0].vz = this->corners[1].vz = this->corners[2].vz = this->corners[3].vz = this->bottom.vz;
     return this;
 }
 
@@ -788,7 +887,65 @@ void func_800D6B64(Entity *this, s32 flags) {
     }
 }
 
-INCLUDE_ASM("st04/nonmatchings/st04", func_800D6BB8);
+/* Unk800D6A9C's tick: the quad rises off its base and sinks back. State 0 waits two frames and shows picture 1;
+ * state 1 moves the four corners up (y less) by a quarter of what the rise lacks to 0x79, the first picture's grey
+ * 0x80 less the rise and the second's the rise; state 2 moves them up by 1 and, while the timer is below 9 (always:
+ * state 1 clears it), shows picture 2 and goes on to state 3 at once; state 3 moves them down by 8 a frame, the second
+ * picture's grey the height above the base, until it is back, then deletes the quad. */
+void func_800D6BB8(Unk800D6A9C *this) {
+    s16 height;
+    s32 step;
+
+    switch (this->state) {
+    case 0:
+        if (++this->timer < 2) {
+            break;
+        }
+        this->picture = 1;
+        this->state++;
+    case 1:
+        height = ABS(this->bottom.vy - this->corners[3].vy);
+        this->greys[0] = 0x80 - height;
+        step = (0x79 - height) >> 2;
+        this->greys[1] = height;
+        this->corners[0].vy -= step;
+        this->corners[1].vy -= step;
+        this->corners[2].vy -= step;
+        this->corners[3].vy -= step;
+        if (step > 0) {
+            break;
+        }
+        this->greys[0] = 0;
+        this->greys[1] = 0x80;
+        this->timer = 0;
+        this->state++;
+    case 2:
+        this->corners[0].vy--;
+        this->corners[1].vy--;
+        this->corners[2].vy--;
+        this->corners[3].vy--;
+        if (++this->timer >= 9) {
+            break;
+        }
+        this->picture = 2;
+        this->state++;
+    case 3:
+        height = this->bottom.vy - this->corners[3].vy;
+        this->greys[1] = height;
+        this->corners[0].vy += 8;
+        this->corners[1].vy += 8;
+        this->corners[2].vy += 8;
+        this->corners[3].vy += 8;
+        if (height > 0) {
+            break;
+        }
+        this->greys[1] = 0;
+        this->greys[0] = 0;
+        this->state++;
+        entityDelete(&this->entity);
+        break;
+    }
+}
 
 INCLUDE_ASM("st04/nonmatchings/st04", func_800D6DC0);
 
@@ -913,10 +1070,10 @@ St04Plunge *St04Plunge_init(St04Plunge *this, StageIceberg *stage, u16 side) {
     this->origin.vy = 0;
     this->frames = 0;
     for (i = 0; i < 4; i++) {
-        this->unk28[i] = 0;
-        this->unk34[i] = (Fight_random(&stage->base) & 3) + 0x1F;
+        this->states[i] = SPLASH_RISING;
+        this->speeds[i] = (Fight_random(&stage->base) & 3) + 0x1F;
         this->shades[i] = 0x80;
-        this->unk3C[i] = 0;
+        this->heights[i] = 0;
         /* The match depends on a signed random byte (with a u32 one, the sum narrowed to a halfword loads 0xFF80 into a register) and on
          * this order of the sum (fold turns it into random + (origin - 0x80)). */
         this->centers[i].vx = ((s32)Fight_random(&stage->base) & 0xFF) - 0x80 + this->origin.vx;
@@ -941,11 +1098,115 @@ void St04Plunge_destroy(Entity *this, s32 flags) {
     }
 }
 
-INCLUDE_ASM("st04/nonmatchings/st04", St04Plunge_tick);
+/* The splash's tick: raises each quad's top corners to 0x200 above its center, then lets them fall back while the
+ * quad widens and fades; once no quad moves and the side's fighter is above the water again (his y negative), the
+ * side may plunge again and the splash deletes itself. */
+void St04Plunge_tick(St04Plunge *this) {
+    s32 moving = 0;
+    s32 i;
+    s32 speed;
+
+    for (i = 0; i < 4; i++) {
+        switch (this->states[i]) {
+        case SPLASH_RISING:
+            moving = 1;
+            this->heights[i] = ABS(this->centers[i].vy - this->corners[i][1].vy);
+            speed = this->speeds[i];
+            this->corners[i][0].vy -= speed;
+            this->corners[i][1].vy -= speed;
+            if (this->heights[i] < 0x200) {
+                break;
+            }
+            this->heights[i] = 0x200;
+            this->shades[i] = 0x80;
+            this->states[i]++;
+            /* fall through */
+        case SPLASH_FALLING:
+            moving = 1;
+            speed = this->speeds[i];
+            this->heights[i] = ABS(this->centers[i].vy - this->corners[i][1].vy);
+            this->corners[i][0].vy += speed;
+            this->corners[i][1].vy += speed;
+            this->corners[i][0].vx -= speed;
+            this->corners[i][2].vx -= speed;
+            this->corners[i][1].vx += speed;
+            this->corners[i][3].vx += speed;
+            this->shades[i] -= this->shades[i] >> 2;
+            if (this->heights[i] > 0) {
+                break;
+            }
+            this->heights[i] = 0;
+            this->shades[i] = 0;
+            this->states[i]++;
+            /* fall through */
+        case SPLASH_LANDED:
+            this->states[i]++;
+            break;
+        }
+    }
+    if (!moving && this->stage->fighterPositions[this->side].vy < 0) {
+        this->stage->plunged[this->side] = 0;
+        entityDelete(&this->entity);
+    } else {
+        this->frames++;
+    }
+}
 
 INCLUDE_ASM("st04/nonmatchings/st04", St04Plunge_draw);
 
-INCLUDE_ASM("st04/nonmatchings/st04", func_800D7900);
+/* The entity class func_800D7900 constructs (virtual table D_800D395C, 0x6C bytes), which func_800D58C0 drops: a
+ * splash of one quad and two points around a random center near a position. Its tick (func_800D7AB8) raises the
+ * quad's top corners, waits, lets them fall back and lowers the points before deleting it. */
+typedef struct Unk800D7900 {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ StageIceberg *stage;
+    /* 0x1C */ GridVertex origin; /* the position it was made at, height 0 */
+    /* 0x24 */ s16 unk24;
+    /* 0x26 */ u16 stateFrames;   /* the frames of the current state (the wait lasts 6) */
+    /* 0x28 */ u16 frames;        /* one more a tick */
+    /* 0x2A */ u16 state;         /* 0 rising, 1 waiting, 2 falling, 3 lowering the points, then deleted */
+    /* 0x2C */ u16 speed;         /* 0x1F to 0x22 at random, taken from or added to the corners' y */
+    /* 0x2E */ s16 height;        /* how far the top corners are from the center in y, up to 0x200 */
+    /* 0x30 */ GridVertex center; /* origin moved by -0x80 to 0x7F in x and z at random */
+    /* 0x38 */ GridVertex corners[4]; /* center's x -0x180 and +0x180 */
+    /* 0x58 */ GridVertex points[2];  /* center's x moved at random, 0x200 nearer; word-aligned (see GridVertex) */
+    /* 0x68 */ s16 pointsHeight;      /* 0xFF at first, lowered by 8 a tick in state 3 */
+    /* 0x6A */ u8 unk6A[0x6C - 0x6A];
+} Unk800D7900; /* size 0x6C */
+
+/* Constructs a splash for the stage at position (its x and z): a center moved from it at random, a quad 0x300 wide
+ * about the center and two points near the center, 0x200 nearer. */
+Unk800D7900 *func_800D7900(Unk800D7900 *this, StageIceberg *stage, VECTOR position) {
+    s32 i;
+
+    entityInit(&this->entity, 0);
+    this->entity.vtable = &D_800D395C;
+    this->stage = stage;
+    this->origin.vx = position.vx;
+    this->origin.vy = 0;
+    this->origin.vz = position.vz;
+    this->stateFrames = 0;
+    this->frames = 0;
+    this->state = 0;
+    this->speed = (Fight_random(&stage->base) & 3) + 0x1F;
+    this->height = 0;
+    this->pointsHeight = 0xFF;
+    /* The match depends on these two sums (fold makes the first random + (x - 0x80), keeps the second
+     * (x - 0x80) + random) and on a signed random (St04Plunge_init). */
+    this->center.vx = ((s32)Fight_random(&stage->base) & 0xFF) - 0x80 + this->origin.vx;
+    this->center.vy = 0;
+    this->center.vz = ((s32)Fight_random(&stage->base) & 0xFF) - 0x80 + this->origin.vz;
+    this->corners[0].vx = this->corners[2].vx = this->center.vx - 0x180;
+    this->corners[1].vx = this->corners[3].vx = this->center.vx + 0x180;
+    this->corners[0].vy = this->corners[1].vy = this->corners[2].vy = this->corners[3].vy = this->center.vy;
+    this->corners[0].vz = this->corners[1].vz = this->corners[2].vz = this->corners[3].vz = this->center.vz;
+    for (i = 0; i < 2; i++) {
+        this->points[i].vx = this->center.vx + (((s32)Fight_random(&stage->base) & 0xFF) - 0x80);
+        this->points[i].vy = this->center.vy;
+        this->points[i].vz = this->center.vz - 0x200;
+    }
+    return this;
+}
 
 /* The destructor of the entity class of vtable D_800D395C, which func_800D7900 installs. */
 void func_800D7A64(Entity *this, s32 flags) {
@@ -956,7 +1217,75 @@ void func_800D7A64(Entity *this, s32 flags) {
     }
 }
 
-INCLUDE_ASM("st04/nonmatchings/st04", func_800D7AB8);
+/* Stores in height how far corner is from center in y. The match depends on the pointer parameters: the store after
+ * ABS's branches goes through the height's address taken before them, so the caller's next read of it is a load. */
+static inline void setCornerHeight(s16 *height, GridVertex *center, GridVertex *corner) {
+    *height = ABS(center->vy - corner->vy);
+}
+
+/* The splash's tick: raises its top corners by four times its speed until they are 0x200 from the center, waits 6
+ * frames, lets them fall back by half its speed while the quad widens, lowers its points by 8 a frame, then deletes
+ * itself. Every frame it lives, its points' x jitter about the center. */
+void func_800D7AB8(Unk800D7900 *this) {
+    s32 i;
+    s32 step;
+
+    switch (this->state) {
+    case 0:
+        setCornerHeight(&this->height, &this->center, &this->corners[1]);
+        step = this->speed * 4;
+        this->corners[0].vy -= step;
+        this->corners[1].vy -= step;
+        if (this->height < 0x200) {
+            break;
+        }
+        this->stateFrames = 0;
+        this->height = 0x200;
+        this->state++;
+        /* fall through */
+    case 1:
+        if (++this->stateFrames < 6) {
+            break;
+        }
+        this->state++;
+        /* fall through */
+    case 2:
+        step = this->speed >> 1;
+        this->height = this->center.vy - this->corners[1].vy;
+        this->corners[0].vy += step;
+        this->corners[1].vy += step;
+        this->corners[0].vx -= step;
+        this->corners[2].vx -= step;
+        this->corners[1].vx += step;
+        this->corners[3].vx += step;
+        if (this->height > 0) {
+            break;
+        }
+        this->height = 0;
+        this->state++;
+        /* fall through */
+    case 3:
+        this->pointsHeight -= 8;
+        if (this->pointsHeight > 0) {
+            break;
+        }
+        this->pointsHeight = 0;
+        this->state++;
+        /* fall through */
+    case 4:
+        this->state++;
+        /* fall through */
+    default:
+        entityDelete(&this->entity);
+        return;
+    }
+    if (this->state < 4) {
+        for (i = 0; i < 2; i++) {
+            this->points[i].vx = this->center.vx + (((s32)Fight_random(&this->stage->base) & 0xFF) - 0x80);
+        }
+    }
+    this->frames++;
+}
 
 INCLUDE_ASM("st04/nonmatchings/st04", func_800D7CE4);
 
@@ -968,14 +1297,15 @@ typedef struct St04Glow {
     /* 0x1B */ u8 unk1B;
     /* 0x1C */ s16 unk1C;
     /* 0x1E */ u8 unk1E[0x20 - 0x1E];
-    /* 0x20 */ SVECTOR vertices[3][3][13]; /* three grids of 3 rows of 13 points (St04Glow_init) */
+    /* 0x20 */ GridVertex vertices[3][3][13]; /* three grids of 3 rows of 13 points (St04Glow_init); GridVertex, as
+                                               * St04Glow_draw keeps each point's address with the 0x20/0x22 offsets */
 } St04Glow; /* size 0x3C8 */
 
 /* Not matched yet. Constructs the glow: virtual table, phase and unk1C 0, level 0x80, and the points of its three
  * grids of 3 rows of 13 (g, r, c): x = c * (r * 2 + 0x20 - c) - r * 0x10 + g * 0x32, z 0,
  * y = r * 0x28 + (COS_SIN_TABLE[(g * 0x800 + c * 0x200) & 0xFFF].sin >> 9) + c * (6 - r * 2) - g * 0x14. A draft
- * is 40 differences off (one instruction more): the game computes the row's base without the 0x20 of the vertices
- * (it stores at 0x20($a0)); GCC folds it into the induction pointer, however the subscripts are written. */
+ * (fields written in place, x through a parabola(c, r * 2 + 0x20) inline, an angle stepped by 0x200 per column) has
+ * the game's instructions and registers; only the order of the loop invariants differs (20 differences). */
 INCLUDE_ASM("st04/nonmatchings/st04", St04Glow_init);
 
 /* St04Glow's destructor. */
@@ -993,7 +1323,72 @@ void St04Glow_tick(St04Glow *this) {
     this->phase++;
 }
 
-INCLUDE_ASM("st04/nonmatchings/st04", St04Glow_draw);
+/* A place in video memory, a word per coordinate. */
+typedef struct VramPoint {
+    /* 0x0 */ s32 x;
+    /* 0x4 */ s32 y;
+} VramPoint;
+
+/* Where the glow's two textures are in video memory (grids 0 and 2 use the first, grid 1 the second). */
+extern VramPoint D_800D8AB4[2];
+/* Where the glow's two CLUTs are, picked as the textures. */
+extern VramPoint D_800D8AC4[2];
+
+/* St04Glow's draw: each grid's 2 bands of 12 semi-transparent Gouraud quads, grey at the level and faded to black
+ * at the edges (the first and last column and the bottom row), the texture scrolling down with the phase. The match
+ * depends on the word-aligned GridVertex (an SVECTOR makes gcc hoist each field's base out of the loops), on the
+ * shift in the u (a multiply keeps the texture x a word), and on the loop counters declared inner first (their
+ * stack slots). */
+void St04Glow_draw(St04Glow *this, Camera *camera) {
+    u_long *ot = camera->ot.head;
+    s32 column;
+    s32 row;
+    s32 grid;
+    s16 u;
+    s16 v;
+    POLY_GT4 *poly;
+    u8 level;
+
+    for (grid = 0; grid < 3; grid++) {
+        for (row = 0; row < 2; row++) {
+            for (column = 0; column < 12; column++) {
+                u = ((D_800D8AB4[grid & 1].x - 0x2C0) << 2) + row * 32;
+                v = D_800D8AB4[grid & 1].y + (((this->phase >> 2) + column * 16) & 0x1F);
+                poly = allocPolyGT4();
+                poly->x0 = this->vertices[grid][row][column].vx;
+                poly->y0 = this->vertices[grid][row][column].vy;
+                poly->x1 = this->vertices[grid][row][column + 1].vx;
+                poly->y1 = this->vertices[grid][row][column + 1].vy;
+                poly->x2 = this->vertices[grid][row + 1][column].vx;
+                poly->y2 = this->vertices[grid][row + 1][column].vy;
+                poly->x3 = this->vertices[grid][row + 1][column + 1].vx;
+                poly->y3 = this->vertices[grid][row + 1][column + 1].vy;
+                setUV4(poly, u, v + 15, u, v, u + 31, v + 15, u + 31, v);
+                level = this->level;
+                setRGB0(poly, level, level, level);
+                setRGB1(poly, level, level, level);
+                setRGB2(poly, level, level, level);
+                setRGB3(poly, level, level, level);
+                if (column == 0) {
+                    setRGB0(poly, 0, 0, 0);
+                    setRGB2(poly, 0, 0, 0);
+                }
+                if (column == 11) {
+                    setRGB1(poly, 0, 0, 0);
+                    setRGB3(poly, 0, 0, 0);
+                }
+                if (row == 1) {
+                    setRGB2(poly, 0, 0, 0);
+                    setRGB3(poly, 0, 0, 0);
+                }
+                poly->tpage = 0x2B;
+                SetSemiTrans(poly, 1);
+                poly->clut = getClut(D_800D8AC4[grid & 1].x, D_800D8AC4[grid & 1].y);
+                AddPrim(ot, poly);
+            }
+        }
+    }
+}
 
 /* Constructs a StageHit with damage and the knockback (0x60, 0, 0). */
 StageHit *StageHit_init(StageHit *this, s32 damage) {
@@ -1046,9 +1441,39 @@ typedef struct Unk800D850C {
 extern EntityVtable D_800D38EC;
 
 /* Constructs part index of the stage at position: a StageHit of damage 0x2D8 (and flag 0x2000000) whose knockback is
- * cleared and kept apart in unk90, the sphere of radius 0x80 owned by it, added to the stage's shapes disabled. It
- * also writes a zero VECTOR on the stack that nothing reads, which no clean C form has given yet. */
-INCLUDE_ASM("st04/nonmatchings/st04", func_800D850C);
+ * cleared and kept apart in unk90, the sphere of radius 0x80 owned by it, added to the stage's shapes disabled. */
+Unk800D850C *func_800D850C(Unk800D850C *this, StageIceberg *stage, Vec3 *position, s32 index) {
+    Vec3 knockback;
+    VECTOR zero;
+    s32 x, y, z;
+
+    entityInit(&this->entity, 0x40000);
+    this->entity.vtable = &D_800D38EC;
+    StageHit_init(&this->hit, 0x20002D8);
+    CollisionSphere_init(&this->unk30, position, 0x80, &this->hit);
+    /* The match depends on both vectors built on the stack before either is copied: the game keeps their stores,
+     * and building the zero vector later moves its stores; copying it through a Vec3 helper gives other code. */
+    knockback.vx = 0x60;
+    knockback.vy = 0;
+    knockback.vz = 0;
+    clearVector(&zero);
+    this->hit.knockback.vx = zero.vx;
+    this->hit.knockback.vy = zero.vy;
+    this->hit.knockback.vz = zero.vz;
+    this->stage = stage;
+    x = position->vx;
+    y = position->vy;
+    z = position->vz;
+    this->unk90 = knockback;
+    this->index = index;
+    this->unk7E = 0;
+    this->unk80.vx = x;
+    this->unk80.vy = y;
+    this->unk80.vz = z;
+    Fight_addStageShape(&stage->base, &this->unk30.link);
+    this->unk30.flags.bits.disabled = 1;
+    return this;
+}
 
 /* Unk800D850C's destructor: its member's and its base's inlined, then entityDestroy. */
 void func_800D8618(Unk800D850C *this, s32 flags) {
@@ -1091,3 +1516,15 @@ void StageHit_setKnockback(StageHit *this, Vec3 *knockback) {
     this->knockback.vy = y;
     this->knockback.vz = z;
 }
+
+/* the virtual tables, after the functions' rodata (the first 8-aligned: g++ aligns them, see INCLUDE_RODATA_ALIGN8) */
+INCLUDE_RODATA_ALIGN8("st04/nonmatchings/st04", D_800D38EC);
+INCLUDE_RODATA("st04/nonmatchings/st04", STAGE_HIT_VTABLE);
+INCLUDE_RODATA("st04/nonmatchings/st04", ST04_GLOW_VTABLE);
+INCLUDE_RODATA("st04/nonmatchings/st04", D_800D395C);
+INCLUDE_RODATA("st04/nonmatchings/st04", ST04_PLUNGE_VTABLE);
+INCLUDE_RODATA("st04/nonmatchings/st04", ST04_SIDE_SQUARE_VTABLE);
+INCLUDE_RODATA("st04/nonmatchings/st04", D_800D39D4);
+INCLUDE_RODATA("st04/nonmatchings/st04", D_800D39FC);
+INCLUDE_RODATA("st04/nonmatchings/st04", D_800D3A24);
+INCLUDE_RODATA("st04/nonmatchings/st04", STAGE_ICEBERG_VTABLE);

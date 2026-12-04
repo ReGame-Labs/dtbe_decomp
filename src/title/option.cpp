@@ -22,7 +22,7 @@
 #include "title/option.h"
 
 EXTERN_C_BEGIN
-/* name_entry.cpp's (ranking.c declares them too) */
+/* name_entry.cpp's (ranking.cpp declares them too) */
 void NameEntry_open(NameEntry *entry);
 void NameEntry_update(NameEntry *entry);
 void NameEntry_draw(NameEntry *entry);
@@ -559,7 +559,33 @@ s32 OptionButtonItem::input(s32 arg, s32 held, u32 buttons) {
     return this->editing;
 }
 
-INCLUDE_ASM("title/nonmatchings/option", OptionButtonItem_draw);
+/* Draws OptionItem's, then 128 pixels right of it OPTION_BUTTON_MENU_IMAGES[1], as bright as the item, with the
+ * two players' button slots of the row as icons (cells of OPTION_BUTTON_MENU_IMAGES[2]) 16 and 64 pixels into it,
+ * brighter on the current row. The match depends on one brightness variable for the icons and the image: the
+ * global pseudo takes s2 for both, which leaves s0 to the icons' address. */
+void OptionButtonItem::draw(s32 ot, s32 isCurrent, s32 active) {
+    s32 index;
+    s32 x;
+    s32 y;
+    s32 brightness;
+    SPRT *sprt;
+
+    OptionItem::draw(ot, isCurrent, active);
+    index = this->index;
+    brightness = 0x70;
+    x = getOptionRowX(index) + 0x80;
+    y = getOptionRowY(index);
+    if (isCurrent) {
+        brightness = 0x80;
+    }
+    sprt = (SPRT *)optionDrawImageCell((u_long *)ot, x + 0x10, y, &OPTION_BUTTON_MENU_IMAGES[2], this->slots[0]);
+    setRGB0(sprt, brightness, brightness, brightness);
+    sprt = (SPRT *)optionDrawImageCell((u_long *)ot, x + 0x40, y, &OPTION_BUTTON_MENU_IMAGES[2], this->slots[1]);
+    setRGB0(sprt, brightness, brightness, brightness);
+    brightness = getBrightness(isCurrent);
+    sprt = (SPRT *)optionDrawImage((u_long *)ot, x, y, &OPTION_BUTTON_MENU_IMAGES[1]);
+    setRGB0(sprt, brightness, brightness, brightness);
+}
 
 /* The button settings submenu: a group stepped by OPTION_MENU_BUTTONS, wrapping, open, of the six button rows, the
  * vibration (two values) and the reset. */

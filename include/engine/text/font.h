@@ -51,6 +51,7 @@ public:
     TextPrinter(u_long *ot) __asm__("textPrinterInit");
     void setShadow(s32 shadow) __asm__("textPrinterSetShadow");
     void setShadowColor(u32 color) __asm__("textPrinterSetShadowColor");
+    void print(u8 *text) { printerPrint(this, text); } /* text at the cursor */
 };
 
 /* A TextPrinter's setColor, inlined as the game has it (its virtual table read from the printer). */
