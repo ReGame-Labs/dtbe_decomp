@@ -111,8 +111,106 @@ SprtColorWords *mainMenuDrawImage(u_long *ot, s32 x, s32 y, TitleImage *image, s
 
 /* Draws a rail at (x, y), or its shadow (shadow set: half bright, subtractive, the CLUT 0x40 further), mirrored
  * unless notMirrored: the image's 256 rows as two quads, 0x9C rows over 0x9C pixels, then the other 0x64 over
- * another 0x9C. */
-INCLUDE_ASM("title/nonmatchings/main_menu", mainMenuDrawRail);
+ * another 0x9C. The match depends on the two heights being separate variables: the bottom quad's lower edge
+ * y + (topHeight + bottomHeight) adds two values gcse only later knows as 0x9C (li 0x9C; addiu 0x9C), where one
+ * variable twice folds to a shift; and on topHeight in a variable at all (the v sums take their own forms). */
+void mainMenuDrawRail(u_long *ot, s32 x, s32 y, TitleImage *image, s32 notMirrored, s32 shadow) {
+    s32 u = image->uvClut.part.u;
+    s32 v = image->uvClut.part.v;
+    s16 w = image->wh.part.w - 1;
+    s32 topHeight = 0x9C;    /* the top quad's rows and pixels */
+    s32 bottomHeight = 0x9C; /* the bottom quad's pixels */
+    POLY_FT4 *poly = allocPolyFT4();
+
+    if (notMirrored == 0) {
+        poly->u0 = u + w;
+        poly->v0 = v;
+        poly->u1 = u;
+        poly->v1 = v;
+        poly->u2 = u + w;
+        poly->v2 = v + topHeight;
+        poly->u3 = u;
+        poly->v3 = v + topHeight;
+    } else {
+        poly->u0 = u;
+        poly->v0 = v;
+        poly->u1 = u + w;
+        poly->v1 = v;
+        poly->u2 = u;
+        poly->v2 = v + topHeight;
+        poly->u3 = u + w;
+        poly->v3 = v + topHeight;
+    }
+    poly->x0 = x;
+    poly->y0 = y;
+    poly->x1 = w + x;
+    poly->y1 = y;
+    poly->x2 = x;
+    poly->y2 = y + topHeight;
+    poly->x3 = w + x;
+    poly->y3 = y + topHeight;
+    poly->clut = image->uvClut.part.clut;
+    if (shadow == 0) {
+        SetSemiTrans(poly, 0);
+        poly->tpage = image->tpage & 0xF;
+        poly->r0 = 0x80;
+        poly->g0 = 0x80;
+        poly->b0 = 0x80;
+    } else {
+        poly->clut += 0x40;
+        SetSemiTrans(poly, 1);
+        poly->tpage = (image->tpage & 0xF) | 0x40;
+        poly->r0 = 0x40;
+        poly->g0 = 0x40;
+        poly->b0 = 0x40;
+    }
+    AddPrim(ot, poly);
+
+    poly = allocPolyFT4();
+    if (notMirrored == 0) {
+        poly->u0 = u + w;
+        poly->v0 = v + topHeight;
+        poly->u1 = u;
+        poly->v1 = v + topHeight;
+        poly->u2 = u + w;
+        poly->v2 = v;
+        poly->u3 = u;
+        poly->v3 = v;
+    } else {
+        poly->u0 = u;
+        poly->v0 = v + topHeight;
+        poly->u1 = u + w;
+        poly->v1 = v + topHeight;
+        poly->u2 = u;
+        poly->v2 = v;
+        poly->u3 = u + w;
+        poly->v3 = v;
+    }
+    poly->x0 = x;
+    poly->y0 = y + topHeight;
+    poly->x1 = w + x;
+    poly->y1 = y + topHeight;
+    poly->x2 = x;
+    poly->y2 = y + (topHeight + bottomHeight);
+    poly->x3 = w + x;
+    poly->y3 = y + (topHeight + bottomHeight);
+    poly->clut = image->uvClut.part.clut;
+    if (shadow == 0) {
+        SetSemiTrans(poly, 0);
+        poly->tpage = image->tpage & 0xF;
+        poly->r0 = 0x80;
+        poly->g0 = 0x80;
+        poly->b0 = 0x80;
+    } else {
+        poly->clut += 0x40;
+        SetSemiTrans(poly, 1);
+        poly->tpage = (image->tpage & 0xF) | 0x40;
+        poly->r0 = 0x40;
+        poly->g0 = 0x40;
+        poly->b0 = 0x40;
+    }
+    AddPrim(ot, poly);
+}
 void mainMenuDrawRail(u_long *ot, s32 x, s32 y, TitleImage *image, s32 notMirrored, s32 shadow);
 
 /* Draws the image at (x, y) as a POLY_FT4, mirrored left to right when notMirrored is 0. */

@@ -174,6 +174,7 @@ func_80075674 boxFindOverlap
 func_800756E4 boxesFindOverlap
 func_80075764 boxSetCorners
 func_80075784 boxFitCorners
+func_80075968 pointInTriangle
 func_80075AE0 boxGetMatrix
 func_80075B48 collideShapes
 func_80075C64 listAppend
@@ -749,6 +750,8 @@ func_800CBF6C BattleMessage_drawEvolution
 func_800CC230 BattleMessage_drawKo
 func_800CCA90 BattleMessage_drawTimeUp
 func_800CD068 BattleMessage_drawGameOver
+# the two subtractive POLY_G4 bands behind NEW CHALLENGER and EVOLUTION (black at y 8 and 184, grey at 96)
+func_800CF2A4 drawShadeBands
 D_8006DDBC BATTLE_MESSAGE_VTABLE
 D_8006DEA4 BATTLE_MESSAGE_LAYOUTS
 D_800D36A4 BATTLE_MESSAGE_TICKS
@@ -846,6 +849,11 @@ func_800736D8 hitCounterSet
 func_80073708 hitCounterDraw
 D_800650CC SIDE_HUD_VTABLE
 D_80065044 SIDE_HUD_DECIMAL_PLACES
+D_80065060 HEALTH_GAUGE_UVS
+D_80065064 HEALTH_GAUGE_COLORS
+D_80065074 EVOLUTION_GAUGE_UVS
+D_80065078 EVOLUTION_GAUGE_COLORS
+D_80065088 EVOLUTION_GAUGE_FLASH_COLORS
 D_8006DCC0 SCORE_TALLY_DECIMAL_PLACES
 
 # game_0k.c: the bonus games' fight (arenas 7-9, st07-st09 derive): its 0x08 slot calls Fight_startRound and sets
@@ -925,3 +933,7 @@ func_800C8B0C Item_move
 func_80070DBC Fight_showWinner
 func_80080D38 FighterStateJump_steer
 func_800747F8 SideHud_drawEvolutionGlow
+func_800D1D04 BonusMarks_draw
+func_800D1880 RaceGauges_draw
+func_80073C80 SideHud_drawPortrait
+func_80073D78 SideHud_createPortrait

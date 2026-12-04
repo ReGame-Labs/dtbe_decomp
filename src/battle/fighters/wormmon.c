@@ -714,10 +714,10 @@ void func_800BA8AC(Unk800BA734 *this, Camera *camera) {
     }
     end = face + count;
     do {
-        shape.corners[0] = &this->base.vertices[(*face)[0]];
-        shape.corners[1] = &this->base.vertices[(*face)[1]];
-        shape.corners[2] = &this->base.vertices[(*face)[2]];
-        shape.corners[3] = &this->base.vertices[(*face)[3]];
+        shape.corners[0] = &this->base.vertices[0][(*face)[0]];
+        shape.corners[1] = &this->base.vertices[0][(*face)[1]];
+        shape.corners[2] = &this->base.vertices[0][(*face)[2]];
+        shape.corners[3] = &this->base.vertices[0][(*face)[3]];
         packet = buildPolyFT4(&shape, packet, ot, zShift);
         face++;
     } while (face < end);

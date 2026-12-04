@@ -34,7 +34,9 @@ w=os.path.join(tempfile.mkdtemp(prefix='try_match_'),'draft')
 # each function's diff count of the previous run, to show what an edit changed
 LAST=os.path.join(tempfile.gettempdir(),f'try_match_last_{os.getuid()}')
 os.makedirs(LAST,exist_ok=True)
-cc1=os.environ.get('CC1',f'{BIN}/gcc-2.95.2-psx/cc1')
+# a .cpp draft is preprocessed as C with __cplusplus defined and compiled by cc1plus, as the Makefile does
+cxx=src.endswith('.cpp')
+cc1=os.environ.get('CC1',f"{BIN}/gcc-2.95.2-psx/{'cc1plus' if cxx else 'cc1'}")
 # the executable was built with -G8 but its G0_UNITS with -G0
 # (a draft named after its unit, as task.c for src/engine/task/task.c)
 g0_units=re.search(r'^G0_UNITS :=(.*)',open(f'{D}/Makefile').read(),re.M).group(1).split()
@@ -43,9 +45,9 @@ stem=lambda path:os.path.splitext(os.path.basename(path))[0]
 unit_filter=lambda paths:[p for p in paths if os.environ.get('UNIT','') in p.split(os.sep)]
 units={os.path.relpath(p,A).split(os.sep)[0] for f in want for p in unit_filter(glob.glob(f'{A}/*/**/{f}.s',recursive=True))}
 g='-G0' if stem(src) in map(stem,g0_units) or (units and 'main' not in units) else '-G8'
-cflags=os.environ.get('CFLAGS',f'-O2 {g} -fsigned-char')
+cflags=os.environ.get('CFLAGS',f'-O2 {g} -fsigned-char')+(' -fno-rtti -fno-exceptions' if cxx else '')
 mflags=os.environ.get('MASPSXFLAGS',f'--aspsx-version=2.86 {g}')
-cmd=f"mipsel-linux-gnu-cpp -P -undef -D__GNUC__=2 -D__GNUC_MINOR__=95 -Dmips -D__mips__ -D__mips -Dpsx -D__psx__ -D__psx -D_PSYQ -D__EXTENSIONS__ -D_MIPSEL -D_LANGUAGE_C -DLANGUAGE_C -I{D}/include -I{D}/external/psyq_headers/psyq_lib47/include -DSKIP_ASM -DVERSION_{version.VERSION.upper()} {src} > {w}.i && {cc1} -quiet -mips1 -mcpu=3000 -mgas -msoft-float -fgnu-linker -Wall -Wno-unused {cflags} -o {w}.s {w}.i && python3 {D}/external/maspsx/maspsx.py {mflags} < {w}.s > {w}.ms.s && mipsel-linux-gnu-as -EL -march=r3000 -no-pad-sections -O1 -G0 -o {w}.o {w}.ms.s"
+cmd=f"mipsel-linux-gnu-cpp {'-x c -D__cplusplus ' if cxx else ''}-P -undef -D__GNUC__=2 -D__GNUC_MINOR__=95 -Dmips -D__mips__ -D__mips -Dpsx -D__psx__ -D__psx -D_PSYQ -D__EXTENSIONS__ -D_MIPSEL -D_LANGUAGE_C -DLANGUAGE_C -I{D}/include -I{D}/external/psyq_headers/psyq_lib47/include -DSKIP_ASM -DVERSION_{version.VERSION.upper()} {src} > {w}.i && {cc1} -quiet -mips1 -mcpu=3000 -mgas -msoft-float -fgnu-linker -Wall -Wno-unused {cflags} -o {w}.s {w}.i && python3 {D}/external/maspsx/maspsx.py {mflags} < {w}.s > {w}.ms.s && mipsel-linux-gnu-as -EL -march=r3000 -no-pad-sections -O1 -G0 -o {w}.o {w}.ms.s"
 r=subprocess.run(cmd,shell=True,capture_output=True,text=True)
 if r.returncode: print(r.stderr); sys.exit(1)
 if r.stderr.strip(): print(r.stderr.strip())

@@ -3,6 +3,10 @@
 
 #include "common.h"
 #include "battle/game_classes.h"
+#include "engine/gfx/color.h"
+#include "engine/gfx/display.h"
+#include "engine/gfx/prim/alloc_dr_area.h"
+#include "engine/gfx/prim/alloc_poly_f3.h"
 #include "engine/gfx/prim/alloc_poly_ft4.h"
 #include "engine/gfx/prim/alloc_sprt.h"
 #include "engine/math/sin_cos.h"
@@ -205,7 +209,78 @@ void hitCounterSet(HitCounter *counter, s32 count) {
     counter->last = count;
 }
 
-INCLUDE_ASM("game/nonmatchings/side_hud", hitCounterDraw);
+/* Draws the hit counter while its timer runs, centered on x at y / 2: the count (at most 99, its tens only from 10)
+ * in digits of the HUD texture (5 a row, 24 by 32 apart) colored by a hue from cyan at 0 towards red at 100, then
+ * the grey "hits" label. Sizes are timer / 0x100 of the texture's, at least that (it shrinks in as the timer runs
+ * down from 0x200), while the digits keep 24 pixels apart. */
+void hitCounterDraw(HitCounter *counter, u_long *ot, s32 x, s32 y) {
+    s32 timer = counter->timer;
+    s32 scale;
+    HsvColor hsv;
+    CVECTOR rgb;
+    POLY_FT4 *label;
+    s32 count;
+    s32 digit;
+    u8 u;
+    u8 v;
+    s32 left;
+    s32 top;
+    s32 w;
+    s32 h;
+    s32 i;
+
+    if (timer <= 0) {
+        return;
+    }
+    scale = timer;
+    if (scale < 0x100) {
+        scale = 0x100;
+    }
+    w = scale * 23 >> 8;
+    left = x - (w >> 1);
+    h = scale * 31 >> 8;
+    top = y - (y >> 1);
+    count = counter->value;
+    if (count > 99) {
+        count = 99;
+    }
+    hsv.hue = HUE_TURN / 2 - count * (HUE_TURN / 2) / 100;
+    hsv.saturation = 0xFF;
+    /* scale is at least 0x100 here, so the value is always 0xFF */
+    hsv.value = scale < 0x100 ? scale : 0xFF;
+    convertHsvToRgb(&rgb, hsv.hue, hsv.saturation, hsv.value);
+    for (i = 0; i < 2; i++) {
+        POLY_FT4 *digitPoly;
+
+        if (i == 0) {
+            if (count < 10) {
+                continue;
+            }
+            digit = count / 10;
+        } else {
+            digit = count % 10;
+        }
+        u = digit % 5 * 24 + 0x80;
+        v = digit / 5 * 32;
+        digitPoly = allocPolyFT4();
+        setRGB0(digitPoly, rgb.r, rgb.g, rgb.b);
+        setXYWH(digitPoly, left, top, w, h);
+        setUVWH(digitPoly, u, v, 23, 31);
+        digitPoly->clut = 0x7BB7;
+        digitPoly->tpage = 0x1D;
+        AddPrim(ot, digitPoly);
+        left += 24;
+    }
+    left += w - 24;
+    w = scale * 79 >> 8;
+    label = allocPolyFT4();
+    setRGB0(label, hsv.value, hsv.value, hsv.value);
+    setXYWH(label, left, top, w, h);
+    setUVWH(label, 0x80, 0x40, 0x4F, 0x1F);
+    label->clut = 0x7BF7;
+    label->tpage = 0x1D;
+    AddPrim(ot, label);
+}
 
 void SideHud_drawLeft(SideHud *this, u_long *ot);
 void SideHud_drawRight(SideHud *this, u_long *ot);
@@ -230,7 +305,7 @@ void SideHud_draw(SideHud *this, Camera *camera) {
 }
 
 /* the parts of the HUD, each drawn at (x, y) */
-void func_80073C80(SideHud *this, u_long *ot, s32 x, s32 y);
+void SideHud_drawPortrait(SideHud *this, u_long *ot, s32 x, s32 y);
 void SideHud_drawRoundWins(SideHud *this, u_long *ot, s32 x, s32 y);
 void SideHud_drawTimer(SideHud *this, u_long *ot, s32 x, s32 y);
 void SideHud_drawScore(SideHud *this, u_long *ot, s32 x, s32 y);
@@ -240,7 +315,7 @@ void func_800749BC(SideHud *this, u_long *ot, s32 x, s32 y);
 void hitCounterDraw(HitCounter *counter, u_long *ot, s32 x, s32 y);
 
 /* Draws the left side's HUD: the timer, the gauges, the round wins and the score, then the hit counter at x 0xC8
- * (0xBC from 10 up), y 0x30, and the portrait (func_80073C80). */
+ * (0xBC from 10 up), y 0x30, and the portrait (SideHud_drawPortrait). */
 void SideHud_drawLeft(SideHud *this, u_long *ot) {
     HitCounter *counter;
     s32 x;
@@ -260,7 +335,7 @@ void SideHud_drawLeft(SideHud *this, u_long *ot) {
         x = 0xBC;
     }
     hitCounterDraw(counter, ot + 2, x, 0x30);
-    func_80073C80(this, ot, 0xF, 0xBD);
+    SideHud_drawPortrait(this, ot, 0xF, 0xBD);
 }
 
 /* Draws the right side's HUD: SideHud_drawLeft's parts but the timer, mirrored, and the hit counter at x 0x1C. */
@@ -272,34 +347,66 @@ void SideHud_drawRight(SideHud *this, u_long *ot) {
     func_800749BC(this, ot, 0xA0, 0xB8);
     AddPrim(ot, allocDrTpageMode(0, 0, 0xF));
     hitCounterDraw(&this->hitCounter, ot + 2, 0x1C, 0x30);
-    func_80073C80(this, ot, 0x102, 0xBD);
+    SideHud_drawPortrait(this, ot, 0x102, 0xBD);
 }
 
-POLY_FT4 *func_80073D78(SideHud *this, s32 character, s32 x, s32 y, s32 brightness);
+POLY_FT4 *SideHud_createPortrait(SideHud *this, s32 character, s32 x, s32 y, s32 brightness);
 
 /* Draws the side's portrait at (x, y): the current character's, or while the character changes (changeFlash above
  * 0) the new one fading in and the previous one fading out over it; then a DR_TPAGE. */
-void func_80073C80(SideHud *this, u_long *ot, s32 x, s32 y) {
+void SideHud_drawPortrait(SideHud *this, u_long *ot, s32 x, s32 y) {
     POLY_FT4 *poly;
 
     /* The match depends on one poly for all three: the game keeps it in $v1 across the second call. */
     if (this->changeFlash <= 0) {
-        poly = func_80073D78(this, this->character, x, y, 0x80);
+        poly = SideHud_createPortrait(this, this->character, x, y, 0x80);
         AddPrim(ot, poly);
     } else {
-        poly = func_80073D78(this, this->character, x, y, 0x80 - this->changeFlash);
+        poly = SideHud_createPortrait(this, this->character, x, y, 0x80 - this->changeFlash);
         setSemiTrans(poly, 1);
         AddPrim(ot, poly);
-        poly = func_80073D78(this, this->previousCharacter, x, y, this->changeFlash);
+        poly = SideHud_createPortrait(this, this->previousCharacter, x, y, this->changeFlash);
         AddPrim(ot, poly);
     }
     AddPrim(ot, allocDrTpageMode(0, 0, 0xF));
 }
 
-/* Not matched yet. A draft with the uv and xy macros is 33 instructions off: GCC gives x, y, the brightness and
- * the clut row the saved registers in another order than the game (s5, s6, s3, s4) and stores the uvs in another
- * order. */
-INCLUDE_ASM("game/nonmatchings/side_hud", func_80073D78);
+/* Makes a character's 48x29 portrait at (x, y) and the given brightness: four portraits a row in the 8-bit sheet at
+ * (0x300, 0x100), flipped on the right side, the clut row one down when unk48 is set and two when the character
+ * does not evolve. The match depends on the chained uv stores (the game stores each pair right to left). */
+POLY_FT4 *SideHud_createPortrait(SideHud *this, s32 character, s32 x, s32 y, s32 brightness) {
+    u8 u = (character & 3) * 48;
+    u8 v = (character >> 2) * 28;
+    u8 left;
+    u8 right;
+    s32 clutRow;
+    POLY_FT4 *poly;
+
+    if (this->side == 0) {
+        left = u;
+        right = u + 47;
+    } else {
+        left = u + 47;
+        right = u;
+    }
+    clutRow = 0;
+    if (this->unk48 != 0) {
+        clutRow = 1;
+        if (FIGHTER_PARAMS[character].flags & FIGHTER_PARAM_EVOLVED) {
+            clutRow = 2;
+        }
+    }
+    poly = allocPolyFT4();
+    setRGB0(poly, brightness, brightness, brightness);
+    setXY4(poly, x, y, x + 47, y, x, y + 28, x + 47, y + 28);
+    poly->u0 = poly->u2 = left;
+    poly->u1 = poly->u3 = right;
+    poly->v0 = poly->v1 = v;
+    poly->v2 = poly->v3 = v + 28;
+    poly->tpage = 0xBC;
+    poly->clut = getClut(0x300, 0x1FA + clutRow);
+    return poly;
+}
 
 /* Draws the round wins' mark at (x, y): a 12 x 12 sprite of the HUD texture at u 0x78, v 0x58. While the side has
  * wins its color pulses with the sine of the frame; otherwise it is dark and semi-transparent. */
@@ -370,6 +477,11 @@ static inline s32 min(s32 a, s32 b) {
     return a < b ? a : b;
 }
 
+/* The greater of a and b. */
+static inline s32 max(s32 a, s32 b) {
+    return a > b ? a : b;
+}
+
 /* Draws the score (at most 999999) at (x, y): six 8x10 digits of the HUD texture's row at v 0x6B, the leading zeros
  * semi-transparent. */
 void SideHud_drawScore(SideHud *this, u_long *ot, s32 x, s32 y) {
@@ -409,16 +521,175 @@ void SideHud_drawScore(SideHud *this, u_long *ot, s32 x, s32 y) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/side_hud", D_80065060);
-INCLUDE_RODATA("game/nonmatchings/side_hud", D_80065064);
+INCLUDE_RODATA("game/nonmatchings/side_hud", HEALTH_GAUGE_UVS);
+INCLUDE_RODATA("game/nonmatchings/side_hud", HEALTH_GAUGE_COLORS);
 
-INCLUDE_ASM("game/nonmatchings/side_hud", SideHud_drawHealthGauge);
+/* The life gauge's texture by side: u and v. */
+extern u8 HEALTH_GAUGE_UVS[2][2];
+/* The life gauge's colors, left end then right end: the bar, then the part being lost behind it. */
+extern u32 HEALTH_GAUGE_COLORS[2][2];
 
-INCLUDE_RODATA("game/nonmatchings/side_hud", D_80065074);
-INCLUDE_RODATA("game/nonmatchings/side_hud", D_80065078);
-INCLUDE_RODATA("game/nonmatchings/side_hud", D_80065088);
+/* The life gauge at (x, y), 120 x 8 at full scale: twice, the lost part (from the lower of target and shown to the
+ * higher, semi-transparent) and the bar, each a gouraud POLY_GT4 clipped by a DR_AREA to its length; side 0's grows
+ * from the right end, side 1's from the left. */
+void SideHud_drawHealthGauge(SideHud *this, u_long *ot, s32 x, s32 y) {
+    s32 lengths[2];
+    RECT area;
+    /* The match depends on textureU going through the table in a local (its address is set before the side's
+     * shift) and textureV indexing it directly (its own sum from the table + 1). */
+    u8 (*textures)[2] = HEALTH_GAUGE_UVS;
+    u8 *textureU = &textures[this->side][0];
+    u8 *textureV = &HEALTH_GAUGE_UVS[this->side][1];
+    s32 width = this->life.unkC * 120 / 0x10000;
+    s32 excess; /* width beyond the full 120 (negative when shorter): side 0's bar keeps its right end */
+    s32 i;
+    s32 left;
+    s32 clipX;
+    u32 *colors;
+    u32 leftColor;
+    u32 rightColor;
+    u8 u;
+    PolyGT4Words *poly;
 
-INCLUDE_ASM("game/nonmatchings/side_hud", SideHud_drawEvolutionGauge);
+    {
+        s32 target = this->life.target;
+        s32 shown = this->life.shown;
+
+        lengths[0] = min(target, shown);
+        lengths[1] = max(target, shown);
+    }
+    getDrawBufferRect(&area);
+    AddPrim(ot, allocDrArea(&area));
+    excess = width - 120;
+    for (i = 0, colors = HEALTH_GAUGE_COLORS[0]; i < 2; colors += 2, i++) {
+        if (this->side == 0) {
+            leftColor = colors[0];
+            rightColor = colors[1];
+            left = (s16)(x - excess);
+            clipX = (s16)(x - (s16)(lengths[i] - 120));
+            u = *textureU - excess;
+        } else {
+            leftColor = colors[1];
+            rightColor = colors[0];
+            clipX = (s16)x;
+            left = clipX;
+            u = *textureU;
+        }
+        poly = (PolyGT4Words *)allocPolyGT4();
+        poly->rgb1 = rightColor;
+        poly->rgb2 = leftColor;
+        poly->rgb3 = rightColor;
+        poly->x0 = left;
+        poly->y0 = y;
+        poly->x1 = left + width;
+        poly->y1 = y;
+        poly->x2 = left;
+        poly->y2 = y + 8;
+        poly->x3 = left + width;
+        poly->y3 = y + 8;
+        poly->rgbCode0 = leftColor | (((POLY_GT4 *)poly)->code << 24);
+        poly->u0 = u;
+        poly->v0 = *textureV;
+        poly->u1 = u + width;
+        poly->v1 = *textureV;
+        poly->u2 = u;
+        poly->v2 = *textureV + 8;
+        poly->u3 = u + width;
+        poly->v3 = *textureV + 8;
+        poly->tpage = 0xF;
+        poly->clut = 0x1EBC;
+        setSemiTrans(poly, i);
+        AddPrim(ot, poly);
+        getDrawBufferSubRect(&area, clipX, y, lengths[i], 8);
+        AddPrim(ot, allocDrArea(&area));
+    }
+}
+
+INCLUDE_RODATA("game/nonmatchings/side_hud", EVOLUTION_GAUGE_UVS);
+INCLUDE_RODATA("game/nonmatchings/side_hud", EVOLUTION_GAUGE_COLORS);
+INCLUDE_RODATA("game/nonmatchings/side_hud", EVOLUTION_GAUGE_FLASH_COLORS);
+
+void SideHud_drawEvolutionGlow(SideHud *this, u_long *ot, s32 x, s32 y);
+
+/* The evolution gauge's texture by side: u and v. */
+extern u8 EVOLUTION_GAUGE_UVS[2][2];
+/* The evolution gauge's colors, left end then right end: the bar, then the part being lost behind it. */
+extern u32 EVOLUTION_GAUGE_COLORS[2][2];
+/* The same while the full gauge flashes. */
+extern u32 EVOLUTION_GAUGE_FLASH_COLORS[2][2];
+
+/* The evolution gauge at (x, y), 70 x 9: its glow when full, then twice, the lost part (from the lower of target
+ * and shown to the higher, semi-transparent) and the bar, each a gouraud POLY_GT4 clipped by a DR_AREA to its
+ * length; side 0's grows from the right end, side 1's from the left. The full gauge flashes every 2 frames. */
+void SideHud_drawEvolutionGauge(SideHud *this, u_long *ot, s32 x, s32 y) {
+    s32 lengths[2];
+    RECT area;
+    /* The match depends on the table's local, as in SideHud_drawHealthGauge. */
+    u8 (*textures)[2] = EVOLUTION_GAUGE_UVS;
+    u8 *textureU = &textures[this->side][0];
+    u8 *textureV = &EVOLUTION_GAUGE_UVS[this->side][1];
+    u32 *palette;
+    u32 *colors;
+    s32 i;
+    s32 clipX;
+    u32 leftColor;
+    u32 rightColor;
+    PolyGT4Words *poly;
+
+    if (this->evolutionGauge.value == this->evolutionGauge.unkC) {
+        SideHud_drawEvolutionGlow(this, ot, x, y);
+        palette = (this->frame & 2) ? EVOLUTION_GAUGE_COLORS[0] : EVOLUTION_GAUGE_FLASH_COLORS[0];
+    } else {
+        palette = EVOLUTION_GAUGE_COLORS[0];
+    }
+    {
+        s32 target = this->evolutionGauge.target;
+        s32 shown = this->evolutionGauge.shown;
+
+        lengths[0] = min(target, shown);
+        lengths[1] = max(target, shown);
+    }
+    getDrawBufferRect(&area);
+    AddPrim(ot, allocDrArea(&area));
+    for (i = 0, colors = palette; i < 2; colors += 2, i++) {
+        if (this->side == 0) {
+            leftColor = colors[0];
+            rightColor = colors[1];
+            clipX = (s16)(x - (lengths[i] - 70));
+        } else {
+            leftColor = colors[1];
+            rightColor = colors[0];
+            clipX = (s16)x;
+        }
+        poly = (PolyGT4Words *)allocPolyGT4();
+        poly->rgb1 = rightColor;
+        poly->rgb2 = leftColor;
+        poly->rgb3 = rightColor;
+        poly->x0 = x;
+        poly->y0 = y;
+        poly->x1 = x + 70;
+        poly->y1 = y;
+        poly->x2 = x;
+        poly->y2 = y + 9;
+        poly->x3 = x + 70;
+        poly->y3 = y + 9;
+        poly->rgbCode0 = leftColor | (((POLY_GT4 *)poly)->code << 24);
+        poly->u0 = *textureU;
+        poly->v0 = *textureV;
+        poly->u1 = *textureU + 70;
+        poly->v1 = *textureV;
+        poly->u2 = *textureU;
+        poly->v2 = *textureV + 9;
+        poly->u3 = *textureU + 70;
+        poly->v3 = *textureV + 9;
+        poly->tpage = 0xF;
+        poly->clut = 0x1EBC;
+        setSemiTrans(poly, i);
+        AddPrim(ot, poly);
+        getDrawBufferSubRect(&area, clipX, y, lengths[i], 9);
+        AddPrim(ot, allocDrArea(&area));
+    }
+}
 
 /* The evolution gauge's glow (SideHud_drawEvolutionGauge), while the side's fighter can evolve: a semi-transparent
  * 40x32 sprite centred on (x, y), 0x46 further right for side 1, its size pulsing by a quarter with the sine

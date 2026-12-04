@@ -9,6 +9,7 @@
 #include "engine/gfx/display.h"
 #include "engine/gfx/prim/alloc_line_f2.h"
 #include "engine/gfx/prim/alloc_line_g2.h"
+#include "engine/gfx/prim/alloc_poly_f3.h"
 #include "engine/gfx/prim/alloc_poly_ft4.h"
 #include "engine/gfx/prim/alloc_sprt.h"
 #include "engine/math/sin_cos.h"
@@ -18,19 +19,20 @@
 
 extern EntityVtable SCORE_TALLY_VTABLE;
 
-/* Not matched yet. A draft is 35 instructions off. Its switch (cases 11, 2 and 8: the game compares 8 first) and
- * the tables are right; the game takes the layout table's address before kind * 8, copies the first word of the
- * layout with lw and sw and stores the home rect in another order. */
-INCLUDE_ASM("game/nonmatchings/hud", BattleMessage_init);
+/* A battle message kind's layout (BATTLE_MESSAGE_LAYOUTS), copied into the message. */
+typedef struct BattleMessageLayout {
+    /* 0x0 */ s16 charStep;  /* the step of a character (home's w and h) */
+    /* 0x2 */ s16 textWidth; /* the width of the text */
+    /* 0x4 */ u8 *text;      /* hudTextSetText copies it into hudText */
+} BattleMessageLayout;
+
 
 /* A battle message (BattleMessage_init, 0x59C bytes): its kind's layout and text from BATTLE_MESSAGE_LAYOUTS, and
  * the kind's tick and draw members from BATTLE_MESSAGE_TICKS and BATTLE_MESSAGE_DRAWS, which the entity's own tick
  * and draw run. */
 typedef struct BattleMessage {
     /* 0x000 */ Entity entity;
-    /* 0x018 */ s16 charStep;  /* from BATTLE_MESSAGE_LAYOUTS: the step of a character (home's w and h) */
-    /* 0x01A */ s16 textWidth; /* from BATTLE_MESSAGE_LAYOUTS: the width of the text */
-    /* 0x01C */ u8 *text;      /* hudTextSetText copies it into hudText */
+    /* 0x018 */ BattleMessageLayout layout; /* from BATTLE_MESSAGE_LAYOUTS */
     /* 0x020 */ RECT home;     /* x centred, y 0x50; drawGlyphAtCursor's metrics: x of a new line, w (twice
                                 * a space), h (a line); TIME UP slides the cursor to it */
     /* 0x028 */ RECT cursor;   /* where BattleMessage_drawTyped starts drawing the text */
@@ -42,6 +44,69 @@ typedef struct BattleMessage {
     /* 0x58C */ MemberFunction tick; /* the kind's entry of BATTLE_MESSAGE_TICKS */
     /* 0x594 */ MemberFunction draw; /* the kind's entry of BATTLE_MESSAGE_DRAWS */
 } BattleMessage;
+
+extern EntityVtable BATTLE_MESSAGE_VTABLE;
+/* the EVOLUTION message's palette, by character */
+extern s8 EVOLUTION_MESSAGE_PALETTES[];
+/* by BATTLE_MESSAGE_* kind */
+extern BattleMessageLayout BATTLE_MESSAGE_LAYOUTS[];
+extern MemberFunction BATTLE_MESSAGE_TICKS[];
+extern MemberFunction BATTLE_MESSAGE_DRAWS[];
+
+/* Constructs a battle message of a BATTLE_MESSAGE_* kind (clamped to the table): the EVOLUTION message plays sound
+ * 0x45 in character's palette (EVOLUTION_MESSAGE_PALETTES), TIME UP plays sound 0x47 and GAME OVER stops the music
+ * for track 0x12; then takes the kind's layout, homes the text centred on the screen at y 0x50, a character's step
+ * apart, with the cursor there, and takes the kind's tick and draw.
+ * The match depends on the clamp going into its own variable (clamping the parameter swaps the prologue's
+ * parameter copies). */
+Entity *BattleMessage_init(BattleMessage *this, s32 requestedKind, s32 character) {
+    s32 kind;
+
+    entityInit(&this->entity, 0);
+    this->entity.vtable = &BATTLE_MESSAGE_VTABLE;
+    kind = requestedKind;
+    if (kind >= 0) {
+        if (kind > BATTLE_MESSAGE_DEMONSTRATION) {
+            kind = BATTLE_MESSAGE_DEMONSTRATION;
+        }
+    } else {
+        kind = 0;
+    }
+    this->palette = 0;
+    switch (kind) {
+    case BATTLE_MESSAGE_GAME_OVER:
+        stopMusic();
+        stopSongs();
+        stopMusic();
+        seekMusicTrack(0x12, 1);
+        soundControlResumeMusic(&SOUND_CONTROL);
+        break;
+    case BATTLE_MESSAGE_EVOLUTION:
+        soundControlPlaySound(&SOUND_CONTROL, 0x45, 0);
+        this->palette = EVOLUTION_MESSAGE_PALETTES[character];
+        break;
+    case BATTLE_MESSAGE_TIME_UP:
+        soundControlPlaySound(&SOUND_CONTROL, 0x47, 0);
+        break;
+    }
+    {
+        /* The match depends on the table in its own local here (its address is set before kind's shift), on step
+         * read before the copy and on setRECT's order (x, the long sum, first). */
+        BattleMessageLayout *layouts = BATTLE_MESSAGE_LAYOUTS;
+        BattleMessageLayout *layout = &layouts[kind];
+        s32 step = layout->charStep;
+
+        this->layout = *layout;
+        setRECT(&this->home, (320 - layout->textWidth + step) / 2, 0x50, step, step);
+    }
+    this->cursor = this->home;
+    this->shownChars = 0;
+    this->state = 0;
+    this->frame = 0;
+    this->tick = BATTLE_MESSAGE_TICKS[kind];
+    this->draw = BATTLE_MESSAGE_DRAWS[kind];
+    return &this->entity;
+}
 
 /* The battle message's tick: runs its kind's tick, (this->*tick)(arg) as g++ 2.95 expands it. */
 void BattleMessage_tick(BattleMessage *this, s32 arg) {
@@ -96,7 +161,7 @@ void BattleMessage_tickTypeOut(BattleMessage *this) {
 }
 
 void BattleMessage_drawTyped(BattleMessage *this, u_long *ot);
-void func_800CF2A4(u_long *ot, s32 brightness);
+void drawShadeBands(u_long *ot, s32 brightness);
 
 void drawGlyphAtCursor(u_long *ot, RECT *cursor, RECT *metrics, u8 c, s32 palette);
 void func_800D008C(u_long *ot);
@@ -105,7 +170,7 @@ void func_800D008C(u_long *ot);
  * cursor, then the font's tpage (func_800D008C). */
 void BattleMessage_drawTyped(BattleMessage *this, u_long *ot) {
     s32 count = this->shownChars;
-    u8 *c = this->text;
+    u8 *c = this->layout.text;
     RECT cursor = this->cursor;
 
     while (count > 0 && *c != 0) {
@@ -211,11 +276,11 @@ void BattleMessage_tickReadyFight(BattleMessage *this) {
     this->frame++;
 }
 
-/* The NEW CHALLENGER draw (BATTLE_MESSAGE_DRAWS): the typed text, then the shade bands (func_800CF2A4) in the next
+/* The NEW CHALLENGER draw (BATTLE_MESSAGE_DRAWS): the typed text, then the shade bands (drawShadeBands) in the next
  * slot of ot, darker as the frames go by. */
 void BattleMessage_drawNewChallenger(BattleMessage *this, u_long *ot) {
     BattleMessage_drawTyped(this, ot);
-    func_800CF2A4(ot + 1, 90 - this->frame);
+    drawShadeBands(ot + 1, 90 - this->frame);
 }
 
 /* The EVOLUTION tick (BATTLE_MESSAGE_TICKS): in state 0 types the text out on even frames up to its last
@@ -240,7 +305,7 @@ void BattleMessage_tickEvolution(BattleMessage *arg) {
     }
 #else
     BattleMessage *this = arg;
-    s32 length = this->textWidth / this->charStep;
+    s32 length = this->layout.textWidth / this->layout.charStep;
 
     switch (this->state) {
     case 0:
@@ -265,11 +330,11 @@ void BattleMessage_tickEvolution(BattleMessage *arg) {
     }
 }
 
-/* The EVOLUTION draw (BATTLE_MESSAGE_DRAWS): the typed text, then the shade bands (func_800CF2A4) in the next slot
+/* The EVOLUTION draw (BATTLE_MESSAGE_DRAWS): the typed text, then the shade bands (drawShadeBands) in the next slot
  * of ot, their brightness rising and falling with half a turn of the sine over the message's 45 frames. */
 void BattleMessage_drawEvolution(BattleMessage *this, u_long *ot) {
     BattleMessage_drawTyped(this, ot);
-    func_800CF2A4(ot + 1, (COS_SIN_TABLE[((this->frame << 11) / 45) & 0xFFF].sin * 255) >> 12);
+    drawShadeBands(ot + 1, (COS_SIN_TABLE[((this->frame << 11) / 45) & 0xFFF].sin * 255) >> 12);
 }
 
 /* The KO tick (BATTLE_MESSAGE_TICKS): in state 0 copies the text into the hud text and moves its two letters apart;
@@ -285,7 +350,7 @@ void BattleMessage_tickKo(BattleMessage *arg) {
 
     switch (this->state) {
     case 0:
-        hudTextSetText(text, this->text);
+        hudTextSetText(text, this->layout.text);
         hudTextSetOffsetRange(text, 0x58, -0xB0, 0, 1);
         hudTextSetOffsetRange(text, -0x58, 0xB0, 1, 1);
         hudTextSetSize(text, 0x30);
@@ -352,7 +417,7 @@ void BattleMessage_tickYouWin(BattleMessage *this) {
 
     switch (this->state) {
     case 0:
-        hudTextSetText(text, this->text);
+        hudTextSetText(text, this->layout.text);
         hudTextSetOffsetRange(text, 8, 0, 0, 3);
         hudTextSetOffsetRange(text, -8, 0, 4, 4);
         hudTextSetPaletteRange(text, 1, 4, 4);
@@ -435,7 +500,7 @@ void BattleMessage_tickPlayerWin(BattleMessage *this) {
 
     switch (this->state) {
     case 0:
-        hudTextSetText(text, this->text);
+        hudTextSetText(text, this->layout.text);
         hudTextSetOffsetRange(text, 8, 0, 0, 2);
         hudTextSetOffsetRange(text, -8, 0, 3, 4);
         /* the match depends on reading the character through this, not through text, as an unsigned byte */
@@ -571,7 +636,7 @@ void BattleMessage_tickDrawGame(BattleMessage *arg) {
 
     switch (this->state) {
     case 0:
-        hudTextSetText(text, this->text);
+        hudTextSetText(text, this->layout.text);
 #if VERSION_JP
         hudTextSetOffsetRange(text, 8, -0x60, 0, 4);
         hudTextSetOffsetRange(text, -8, -0x60, 5, 4);
@@ -639,7 +704,7 @@ void BattleMessage_tickGameOver(BattleMessage *this) {
 
     switch (this->state) {
     case 0:
-        hudTextSetText(text, this->text);
+        hudTextSetText(text, this->layout.text);
         hudTextSetOffsetRange(text, 8, 0, 0, 4);
         hudTextSetOffsetRange(text, -8, 0, 5, 4);
         hudTextSetPalettes(text, 2);
@@ -668,7 +733,7 @@ void BattleMessage_tickGameOver(BattleMessage *this) {
         group = func_8002BDF4(&this->entity);
         /* The match depends on walking c to end with the test at the bottom: an index loop keeps the add of
          * c + i (gcc does not reduce it), a pointer for loop adds a test before the first character. */
-        c = this->text;
+        c = this->layout.text;
         end = c + 9;
         x = 0x18;
         do {
@@ -1393,9 +1458,55 @@ void drawSemiTransQuad(u_long *ot, RECT *rect, RECT *uv, u16 clut) {
     AddPrim(ot, poly);
 }
 
-INCLUDE_RODATA("game/nonmatchings/hud", D_8006DCEC);
+/* Sets color to a grey of the given brightness, cleared first. */
+static inline void setGrey(CVECTOR *color, s32 brightness) {
+    memset(color, 0, sizeof(*color));
+    color->r = brightness;
+    color->g = brightness;
+    color->b = brightness;
+}
 
-INCLUDE_ASM("game/nonmatchings/hud", func_800CF2A4);
+/* A grey of the given brightness. */
+static inline CVECTOR getGrey(s32 brightness) {
+    CVECTOR color;
+
+    setGrey(&color, brightness);
+    return color;
+}
+
+/* Darkens the screen around its middle behind a message: two POLY_G4 bands 320 wide, black at y 8 and 184 and
+ * brightness grey at 96, subtracted from the screen. The match depends on the grey made by two inlines: memset
+ * through setGrey's pointer is a call (a local's known alignment clears it with one sw), and getGrey's returned
+ * copy is the second stack CVECTOR the colors are read from. */
+void drawShadeBands(u_long *ot, s32 brightness) {
+    CVECTOR grey = getGrey(brightness);
+    DVECTOR points[6] = { { 0, 8 }, { 320, 8 }, { 0, 96 }, { 320, 96 }, { 0, 184 }, { 320, 184 } };
+    PolyG4Words *band;
+
+    band = (PolyG4Words *)allocPolyG4();
+    band->rgbCode0 &= 0xFF000000;
+    band->xy0 = *(u32 *)&points[0];
+    band->rgb1 = 0;
+    band->xy1 = *(u32 *)&points[1];
+    band->rgb2 = *(u32 *)&grey;
+    band->xy2 = *(u32 *)&points[2];
+    band->rgb3 = *(u32 *)&grey;
+    band->xy3 = *(u32 *)&points[3];
+    SetSemiTrans(band, 1);
+    AddPrim(ot, band);
+    band = (PolyG4Words *)allocPolyG4();
+    band->rgbCode0 = *(u32 *)&grey | (((POLY_G4 *)band)->code << 24);
+    band->xy0 = *(u32 *)&points[2];
+    band->rgb1 = *(u32 *)&grey;
+    band->xy1 = *(u32 *)&points[3];
+    band->rgb2 = 0;
+    band->xy2 = *(u32 *)&points[4];
+    band->rgb3 = 0;
+    band->xy3 = *(u32 *)&points[5];
+    SetSemiTrans(band, 1);
+    AddPrim(ot, band);
+    AddPrim(ot, allocDrTpage(getTPage(0, 2, 896, 256)));
+}
 
 /* Gives where the font has a character, as (v << 8) | u: the letters, then '0' to ':' (counted from '.'), then '!',
  * '?' and '_'; -1 for any other character. */
@@ -1460,6 +1571,7 @@ typedef struct GlyphShard {
 
 /* the corners of a glyph's 8x8 square around its center: a shard is three of them, 0-2 or 1-3 */
 extern VECTOR GLYPH_SHARD_CORNERS[4];
+extern EntityVtable GLYPH_SHARD_VTABLE;
 
 INCLUDE_RODATA("game/nonmatchings/hud", GLYPH_SHARD_CORNERS);
 
@@ -1467,9 +1579,76 @@ GlyphShard *GlyphShard_init(GlyphShard *this, Vec3 *position, VECTOR *corners, u
 
 INCLUDE_ASM("game/nonmatchings/hud", spawnGlyphShards);
 
-/* Not matched yet. A draft (corners copied through pointers, RANDOM and the velocity kept in pointers) is 18
- * instructions off, all of them order: where the `% 128` branch falls and where &this->velocity is computed. */
-INCLUDE_ASM("game/nonmatchings/hud", GlyphShard_init);
+/* Copies a corner's x, y and z, read first as vecCopy does. */
+static inline void setCorner(VECTOR *dst, VECTOR *src) {
+    s32 x = src->vx;
+    s32 y = src->vy;
+    s32 z = src->vz;
+
+    dst->vx = x;
+    dst->vy = y;
+    dst->vz = z;
+}
+
+/* Sets the shard's velocity to (0x800, 0, depth). */
+static inline void setVelocity(GlyphShard *this, s32 depth) {
+    this->velocity.vx = 0x800;
+    this->velocity.vy = 0;
+    this->velocity.vz = depth;
+}
+
+/* Turns v by a random angle about the z axis. */
+static inline void turnRandomly(VECTOR *v, MersenneTwister *random) {
+    MATRIX turn;
+
+    matrixInitRotationZ(&turn, mersenneTwisterGenerate(random));
+    matrixTransformVec(&turn, v, v);
+}
+
+/* Constructs a shard of three corners (copied, read first as vecCopy does) and uv's, at position (in pixels): it
+ * flies off at 0x800 a frame turned by a random angle, with random depth speed (signed, below 128), spins about a
+ * random normalized axis at random 0 to 0x1FF a frame, at scale 0x1000, after a random delay of 0 to 3 frames.
+ * The match depends on RANDOM's address in a local (kept in a saved register), the velocity set through setVelocity
+ * and turned through turnRandomly: its pointer argument is evaluated before the angle's random call, as the game
+ * keeps &this->velocity across that call. */
+GlyphShard *GlyphShard_init(GlyphShard *this, Vec3 *position, VECTOR *corners, u8 (*uv)[2]) {
+    MersenneTwister *random;
+    s32 i;
+    s32 x;
+    s32 y;
+    s32 z;
+
+    entityInit(&this->entity, 0);
+    this->entity.vtable = &GLYPH_SHARD_VTABLE;
+    random = &RANDOM;
+    for (i = 0; i < 3; i++) {
+        setCorner(&this->corners[i], &corners[i]);
+    }
+    this->uv[0][0] = uv[0][0];
+    this->uv[0][1] = uv[0][1];
+    this->uv[1][0] = uv[1][0];
+    this->uv[1][1] = uv[1][1];
+    this->uv[2][0] = uv[2][0];
+    this->uv[2][1] = uv[2][1];
+    this->position.vx = position->vx << 8;
+    this->position.vy = position->vy << 8;
+    this->position.vz = position->vz << 8;
+    setVelocity(this, (s32)mersenneTwisterGenerate(random) % 128);
+    turnRandomly(&this->velocity, random);
+    x = mersenneTwisterGenerate(random);
+    y = mersenneTwisterGenerate(random);
+    z = mersenneTwisterGenerate(random);
+    this->axis.vx = x;
+    this->axis.vy = y;
+    this->axis.vz = z;
+    vecNormalize(&this->axis, &this->axis);
+    this->angle = 0;
+    this->spin = mersenneTwisterGenerate(random) & 0x1FF;
+    this->scale = 0x1000;
+    this->bounces = 0;
+    this->delay = mersenneTwisterGenerate(random) & 3;
+    return this;
+}
 
 /* Waits its delay; then moves by its velocity under gravity (0x80) and bounces off the screen's sides (x at 0 or 320
  * pixels and past); before any bounce, the floor (y 200) bounces it up at half speed and reverses its spin; after

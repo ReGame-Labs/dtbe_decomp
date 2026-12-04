@@ -660,11 +660,11 @@ void BeelzebumonThrowEffect_draw(BeelzebumonThrowEffect *this, Camera *camera) {
 /* One of the four slots at 0xCC of BeelzebumonSpecial1Projectile (BeelzebumonSpecial1Projectile_tick moves them,
  * BeelzebumonSpecial1Projectile_draw draws them). */
 typedef struct BeelzebumonSpecial1ProjectileSlot {
-    /* 0x00 */ s16 unk0; /* nonzero while the slot is in use */
-    /* 0x02 */ u16 unk2;
-    /* 0x04 */ Vec3 unk4;
+    /* 0x00 */ s16 inUse;
+    /* 0x02 */ u16 age;    /* frames; the slot is freed at 4 and draws texture cell age */
+    /* 0x04 */ Vec3 offset; /* from the projectile's position */
     /* 0x10 */ s32 unk10;
-    /* 0x14 */ Vec3 unk14;
+    /* 0x14 */ Vec3 velocity; /* added to the offset every frame */
     /* 0x20 */ s32 unk20;
 } BeelzebumonSpecial1ProjectileSlot;
 
@@ -673,7 +673,7 @@ typedef struct BeelzebumonSpecial1Projectile {
     /* 0x00 */ Projectile base;
     /* 0xC0 */ Fighter *owner;
     /* 0xC4 */ Fight *fight;
-    /* 0xC8 */ s32 unkC8;
+    /* 0xC8 */ s32 frame; /* 0..2, the texture cell of the projectile */
     /* 0xCC */ BeelzebumonSpecial1ProjectileSlot slots[4];
 } BeelzebumonSpecial1Projectile;
 
@@ -691,15 +691,15 @@ BeelzebumonSpecial1Projectile *BeelzebumonSpecial1Projectile_init(BeelzebumonSpe
     this->base.parts.entity.vtable = &BEELZEBUMON_SPECIAL1_PROJECTILE_VTABLE;
     this->owner = owner;
     this->fight = fight;
-    this->unkC8 = 0;
+    this->frame = 0;
     for (i = 3; i >= 0; i--) {
-        this->slots[i].unk0 = 0;
+        this->slots[i].inUse = 0;
     }
     return this;
 }
 
 /* Moves the special move 1's projectile: its slots advance by velocity; on odd frames while alive,
- * spawns a slot with random velocity offset by direction; advances unkC8 and calls Projectile_tick. */
+ * spawns a slot with random velocity offset by direction; advances the frame and calls Projectile_tick. */
 void BeelzebumonSpecial1Projectile_tick(BeelzebumonSpecial1Projectile *this, s32 arg) {
     BeelzebumonSpecial1Projectile *p;
     s32 i;
@@ -708,20 +708,20 @@ void BeelzebumonSpecial1Projectile_tick(BeelzebumonSpecial1Projectile *this, s32
 
     p = this;
     for (i = 3; i >= 0; i--, p = (BeelzebumonSpecial1Projectile *)((u8 *)p + 0x24)) {
-        if (p->slots[0].unk0 != 0) {
-            p->slots[0].unk2++;
-            if ((s16)p->slots[0].unk2 >= 4) {
-                p->slots[0].unk0 = 0;
+        if (p->slots[0].inUse != 0) {
+            p->slots[0].age++;
+            if ((s16)p->slots[0].age >= 4) {
+                p->slots[0].inUse = 0;
             } else {
-                x = p->slots[0].unk4.vx;
-                y = p->slots[0].unk4.vy;
-                x += p->slots[0].unk14.vx;
-                z = p->slots[0].unk4.vz;
-                y += p->slots[0].unk14.vy;
-                p->slots[0].unk4.vx = x;
-                p->slots[0].unk4.vy = y;
-                z += p->slots[0].unk14.vz;
-                p->slots[0].unk4.vz = z;
+                x = p->slots[0].offset.vx;
+                y = p->slots[0].offset.vy;
+                x += p->slots[0].velocity.vx;
+                z = p->slots[0].offset.vz;
+                y += p->slots[0].velocity.vy;
+                p->slots[0].offset.vx = x;
+                p->slots[0].offset.vy = y;
+                z += p->slots[0].velocity.vz;
+                p->slots[0].offset.vz = z;
             }
         }
     }
@@ -732,22 +732,22 @@ void BeelzebumonSpecial1Projectile_tick(BeelzebumonSpecial1Projectile *this, s32
             dir = -1;
         }
         for (i = 0; i < 4; i++) {
-            if (this->slots[i].unk0 == 0) {
-                this->slots[i].unk0 = 1;
-                this->slots[i].unk2 = 0;
-                this->slots[i].unk4.vx = ((mersenneTwisterGenerate(&this->fight->random) & 0x1F) - 0x60) + dir;
-                this->slots[i].unk4.vy = (mersenneTwisterGenerate(&this->fight->random) & 0x1F) - 0x10;
-                this->slots[i].unk4.vz = 0;
-                this->slots[i].unk14.vx = ((mersenneTwisterGenerate(&this->fight->random) & 0x1F) - 0x60) * dir;
-                this->slots[i].unk14.vy = (mersenneTwisterGenerate(&this->fight->random) & 0x1F) - 0x10;
-                this->slots[i].unk14.vz = 0;
+            if (this->slots[i].inUse == 0) {
+                this->slots[i].inUse = 1;
+                this->slots[i].age = 0;
+                this->slots[i].offset.vx = ((mersenneTwisterGenerate(&this->fight->random) & 0x1F) - 0x60) + dir;
+                this->slots[i].offset.vy = (mersenneTwisterGenerate(&this->fight->random) & 0x1F) - 0x10;
+                this->slots[i].offset.vz = 0;
+                this->slots[i].velocity.vx = ((mersenneTwisterGenerate(&this->fight->random) & 0x1F) - 0x60) * dir;
+                this->slots[i].velocity.vy = (mersenneTwisterGenerate(&this->fight->random) & 0x1F) - 0x10;
+                this->slots[i].velocity.vz = 0;
                 break;
             }
         }
     }
-    this->unkC8++;
-    if (this->unkC8 >= 3) {
-        this->unkC8 = 0;
+    this->frame++;
+    if (this->frame >= 3) {
+        this->frame = 0;
     }
     Projectile_tick(&this->base, arg);
 }
@@ -771,7 +771,96 @@ void BeelzebumonSpecial1Projectile_hit(BeelzebumonSpecial1Projectile *this, Coll
     entityDelete(&this->base.parts.entity);
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/beelzebumon", BeelzebumonSpecial1Projectile_draw);
+/* Draws the special move 1's projectile: a square of half side 1.5 * radius around its position (texture cell by
+ * frame, 0x20 texels apart), the same square at the radius with the cell at (0x50, 0x80), then each slot in use as
+ * a square of half side 0x80 at its offset from the position (cell by its age), without blending. */
+void BeelzebumonSpecial1Projectile_draw(BeelzebumonSpecial1Projectile *this, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    VECTOR position;
+    VECTOR slotPosition;
+    PolyFT4Shape shape;
+    SVECTOR corners[4];
+    u_long *ot;
+    s32 zShift;
+    u8 *packet;
+    s32 size;
+    s32 u;
+    u16 vramY;
+    BeelzebumonSpecial1Projectile *p;
+    s32 i;
+    s32 x, y, z;
+
+    gte_loadRotTransKeepA1A3(SCRATCH_VIEW_MATRIX);
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+
+    size = this->base.radius + (this->base.radius >> 1);
+    u = (((u8)this->frame << 5) + 0x40) & 0xFF;
+    position = *(VECTOR *)&this->base.position;
+    corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = position.vz;
+    corners[0].vx = corners[2].vx = position.vx - size;
+    corners[1].vx = corners[3].vx = position.vx + size;
+    corners[0].vy = corners[1].vy = position.vy - size;
+    corners[2].vy = corners[3].vy = position.vy + size;
+    vramY = this->base.unkBC;
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = u;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = u + 0x1F;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0xE0;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0xFF;
+    shape.color = 0x808080;
+    shape.clut = getClut(0x1C0, vramY + 0xEE);
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
+    shape.flags = 9;
+    packet = buildPolyFT4(&shape, packet, ot, zShift);
+
+    size = this->base.radius;
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0x50;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0x6F;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0x80;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0x9F;
+    shape.color = 0x808080;
+    shape.clut = getClut(0x1C0, vramY + 0xFD);
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
+    corners[0].vx = corners[2].vx = position.vx - size;
+    corners[1].vx = corners[3].vx = position.vx + size;
+    corners[0].vy = corners[1].vy = position.vy - size;
+    corners[2].vy = corners[3].vy = position.vy + size;
+    shape.flags = (shape.flags & ~3) | 9;
+    packet = buildPolyFT4(&shape, packet, ot, zShift);
+
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0x80;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0x9F;
+    shape.color = 0x808080;
+    shape.clut = getClut(0x1C0, vramY + 0xFC);
+    shape.tpage = getTPage(0, 0, 0x1C0, vramY);
+    shape.flags = (shape.flags & ~3) | 8;
+    /* The match depends on walking `this` itself one slot at a time, as BeelzebumonSpecial1Projectile_tick does. */
+    for (i = 0, p = this; i < 4; i++, p = (BeelzebumonSpecial1Projectile *)((u8 *)p + 0x24)) {
+        if (p->slots[0].inUse != 0) {
+            u = (((u8)p->slots[0].age << 5) + 0x70) & 0xFF;
+            /* The match depends on reading the position whole before adding the offset. */
+            x = position.vx;
+            y = position.vy;
+            z = position.vz;
+            slotPosition.vx = x + p->slots[0].offset.vx;
+            slotPosition.vy = y + p->slots[0].offset.vy;
+            slotPosition.vz = z + p->slots[0].offset.vz;
+            UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = u;
+            UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = u + 0x1F;
+            corners[0].vx = corners[2].vx = slotPosition.vx - 0x80;
+            corners[1].vx = corners[3].vx = slotPosition.vx + 0x80;
+            corners[0].vy = corners[1].vy = slotPosition.vy - 0x80;
+            corners[2].vy = corners[3].vy = slotPosition.vy + 0x80;
+            packet = buildPolyFT4(&shape, packet, ot, zShift);
+        }
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 struct Unk800969E0 *func_800969E0(struct Unk800969E0 *this, Fighter *fighter);
 
@@ -1034,8 +1123,8 @@ void func_800970A8(Unk80096F6C *this, s32 arg) {
 typedef struct Unk800971E0 {
     /* 0x00 */ Entity entity;
     /* 0x18 */ Fighter *fighter;
-    /* 0x1C */ s32 unk1C;
-    /* 0x20 */ s32 unk20;
+    /* 0x1C */ s32 cell;  /* the strip cell drawn, 0..2 */
+    /* 0x20 */ s32 angle; /* where the quads start between the node points, 0x1000 = the whole way */
     /* 0x24 */ s32 unk24;
     /* 0x28 */ s32 unk28;
     /* 0x2C */ s16 vramY; /* Fighter_getVramY of the character */
@@ -1047,8 +1136,8 @@ Unk800971E0 *func_800971E0(Unk800971E0 *this, Fighter *fighter, s32 arg2, Fight 
     entityInit(&this->entity, 0);
     this->entity.vtable = &D_80069AF4;
     this->fighter = fighter;
-    this->unk1C = 0;
-    this->unk20 = 0;
+    this->cell = 0;
+    this->angle = 0;
     /* The match depends on storing arg2 after 0x28 (it fills the call's delay slot). */
     this->unk28 = 0;
     this->unk24 = arg2;
@@ -1065,23 +1154,91 @@ void func_80097250(Entity *this, s32 flags) {
     }
 }
 
-/* Unk800971E0's tick: once unk28 counts past unk24 it deletes itself; before that unk1C cycles 0..2,
- * unk20 falls by 0x180 and unk28 counts up. */
+/* Unk800971E0's tick: once unk28 counts past unk24 it deletes itself; before that the cell cycles 0..2, the
+ * angle falls by 0x180 and unk28 counts up. */
 void func_800972A4(Unk800971E0 *this) {
     if (this->unk28 > this->unk24) {
         entityDelete(&this->entity);
     } else {
-        if (++this->unk1C >= 3) {
-            this->unk1C = 0;
+        if (++this->cell >= 3) {
+            this->cell = 0;
         }
-        this->unk20 -= 0x180;
+        this->angle -= 0x180;
         this->unk28++;
     }
 }
 
 INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", D_800699A8);
 
-INCLUDE_ASM("game/nonmatchings/fighters/beelzebumon", func_8009733C);
+/* The offsets of func_8009733C's node points: none, and 0x80 along y. */
+extern VECTOR D_800699A8[2];
+
+void func_800975D0(Unk800971E0 *this, SVECTOR *out, VECTOR *from, VECTOR *to, s32 t);
+
+/* Unk800971E0's draw: up to three textured quads between the fighter's nodes 4 and 5, each node's point and the
+ * point 0x80 along y from it, spanning t = angle to angle + 0x500 of the way between them; the angle steps by 0x500
+ * (wrapping at 0x1000) and skips a quad past 0xD00, and the cell of the 16-wide strip at (0x1C0, vramY) rows 0x80 to
+ * 0x9F steps 0..2.
+ * The match depends on gte_loadRotTransSplitFirst (its CSE break and the base dying right before the color), the
+ * color stored before the clut, and the up-counting quad loop with i unused: loop.c reverses it into the game's
+ * spilled down-counter, whose init it emits after the setup. */
+void func_8009733C(Unk800971E0 *this, Camera *camera) {
+    VECTOR node4;
+    VECTOR node4Up;
+    VECTOR node5;
+    VECTOR node5Up;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    u_long *ot;
+    s32 zShift;
+    u8 *packet;
+    s32 angle;
+    s32 cell;
+    u16 vramY;
+    s32 i;
+    u8 u;
+
+    packet = PRIM_BUFFER_FREE;
+    angle = this->angle;
+    cell = this->cell;
+    shape.flags = 0;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    vramY = this->vramY;
+    Fighter_getNodePosition(this->fighter, &node4, 4, &D_800699A8[0]);
+    Fighter_getNodePosition(this->fighter, &node4Up, 4, &D_800699A8[1]);
+    Fighter_getNodePosition(this->fighter, &node5, 5, &D_800699A8[0]);
+    Fighter_getNodePosition(this->fighter, &node5Up, 5, &D_800699A8[1]);
+    gte_loadRotTransSplitFirst(SCRATCH_VIEW_MATRIX);
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0x80;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0x9F;
+    shape.color = 0x808080;
+    shape.clut = ((vramY + 0xFE) << 6) | 0x1C;
+    shape.tpage = (((vramY & 0x100) >> 4) | 0x27) | ((vramY & 0x200) << 2);
+    for (i = 0; i < 3; i++) {
+        if (++cell >= 3) {
+            cell = 0;
+        }
+        angle = (angle + 0x500) & 0xFFF;
+        if (angle > 0xD00) {
+            angle += 0x500;
+        } else {
+            func_800975D0(this, &corners[0], &node4, &node4Up, angle);
+            func_800975D0(this, &corners[2], &node5, &node5Up, angle);
+            func_800975D0(this, &corners[1], &node4, &node4Up, angle + 0x500);
+            func_800975D0(this, &corners[3], &node5, &node5Up, angle + 0x500);
+            u = (cell << 4) + 0x20;
+            UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = u;
+            UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = u + 0xF;
+            packet = buildPolyFT4(&shape, packet, ot, zShift);
+        }
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* A helper of Unk800971E0's draw (func_8009733C), this not read: out is the point t/4096 of the way from
  * from to to. */

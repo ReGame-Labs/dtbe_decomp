@@ -3,7 +3,11 @@
 
 #include "common.h"
 #include "battle/game_classes.h"
+#include "engine/gfx/camera.h"
+#include "engine/gfx/prim/build_line_g2.h"
+#include "engine/gfx/prim_buffer.h"
 #include "engine/math/sin_cos.h"
+#include "gte.h"
 
 struct HolydramonSpecial1Hitbox *HolydramonSpecial1Hitbox_init(struct HolydramonSpecial1Hitbox *this, Fighter *fighter,
                                                                Vec3 *position, VECTOR *velocity, Fight *fight);
@@ -538,9 +542,58 @@ void HolydramonSpecial1Effect_tick(Entity *entity) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/holydramon", D_80068D74);
+/* The offset from the character's point 12 at which the special move 1 effect is drawn. */
+extern VECTOR HOLYDRAMON_SPECIAL1_EFFECT_OFFSET;
 
-INCLUDE_ASM("game/nonmatchings/fighters/holydramon", HolydramonSpecial1Effect_draw);
+INCLUDE_RODATA("game/nonmatchings/fighters/holydramon", HOLYDRAMON_SPECIAL1_EFFECT_OFFSET);
+
+/* Draws the special move 1's effect: the cell (0x80, 0x80) as a square at the character's point 12, turned
+ * -0x100 per frame, whose half sides (sine / 16 across, cosine / 8 up) and shade shrink to nothing over 10 frames.
+ * The match depends on gte_loadRotTransSplit: its operand-less moves end CSE's reuse of %hi(PRIM_BUFFER_FREE), so
+ * the packet read keeps its own short-lived high and camera->zShift takes $v1. */
+void HolydramonSpecial1Effect_draw(HolydramonSpecial1Effect *this, Camera *camera) {
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    u8 *packet;
+    u_long *ot;
+    s32 zShift;
+    s32 angle;
+    s32 left;
+    s32 shade;
+    u16 vramY;
+
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0x80;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0xBF;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0x80;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0xBF;
+    shape.flags = 9;
+    shade = (10 - this->age) * 16;
+    shape.color = shade | (shade << 8) | (shade << 16);
+    vramY = this->vramY;
+    shape.clut = getClut(0x1C0, vramY + 0xFE);
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
+    packet = PRIM_BUFFER_FREE;
+    zShift = camera->zShift + 1;
+    ot = camera->ot.slots;
+    Fighter_getNodePosition(this->fighter, (VECTOR *)&this->position, 12, &HOLYDRAMON_SPECIAL1_EFFECT_OFFSET);
+    angle = -this->age << 8;
+    left = 10 - this->age;
+    corners[0].vy = this->position.vy + ((COS_SIN_TABLE[angle & 0xFFF].cos >> 3) * left) / 10;
+    corners[0].vx = this->position.vx + ((COS_SIN_TABLE[angle & 0xFFF].sin >> 4) * left) / 10;
+    corners[1].vy = this->position.vy + ((COS_SIN_TABLE[(angle + 0x400) & 0xFFF].cos >> 3) * left) / 10;
+    corners[1].vx = this->position.vx + ((COS_SIN_TABLE[(angle + 0x400) & 0xFFF].sin >> 4) * left) / 10;
+    corners[2].vy = this->position.vy + ((COS_SIN_TABLE[(angle + 0xC00) & 0xFFF].cos >> 3) * left) / 10;
+    corners[2].vx = this->position.vx + ((COS_SIN_TABLE[(angle + 0xC00) & 0xFFF].sin >> 4) * left) / 10;
+    corners[3].vy = this->position.vy + ((COS_SIN_TABLE[(angle + 0x800) & 0xFFF].cos >> 3) * left) / 10;
+    corners[3].vx = this->position.vx + ((COS_SIN_TABLE[(angle + 0x800) & 0xFFF].sin >> 4) * left) / 10;
+    corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = this->position.vz;
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    gte_loadRotTransSplit(SCRATCH_VIEW_MATRIX);
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
+}
 
 /* The special move 3 effect (Holydramon_spawnSpecial3Effect makes it at the opponent): it hits the opponent at frame 8. */
 typedef struct HolydramonSpecial3Effect {

@@ -129,7 +129,7 @@ typedef struct TerrainLine {
 } TerrainLine;
 
 void addCollisionLink(MeshSceneLink *link, s32 *lines, s32 lineCount);
-void initTerrainLine(TerrainLine *this, DVECTOR *from, DVECTOR *to);
+void initTerrainLine(TerrainLine *line, DVECTOR *from, DVECTOR *to);
 
 /* Where a segment crosses the collision lines of the shown COLLISION_LINKS (TerrainProbe_cast); the fighter
  * keeps one for its floor (Fighter.floorProbe). */
@@ -194,7 +194,7 @@ typedef struct MoveReward {
     /* 0x0 */ u16 score;
     /* 0x2 */ u16 gauge;
 } MoveReward;
-MoveReward *MoveReward_init(MoveReward *this);
+MoveReward *MoveReward_init(MoveReward *reward);
 
 /* Fighter.flags: bit fields over one word (Fighter_updatePhysics stores them and reads dashing as only a bit field
  * compiles: lbu for the top bit of the first byte). The USA release has one more bit (unk4) under frozen, so the
@@ -392,20 +392,20 @@ enum Move {
 };
 
 /* adds amount to the side's 16.16 evolution gauge, kept between 0 and 1.0 */
-void Fighter_addGauge(Fighter *this, s32 amount);
+void Fighter_addGauge(Fighter *fighter, s32 amount);
 /* the fighter's CHARACTER_* */
-s32 Fighter_getCharacter(Fighter *this);
+s32 Fighter_getCharacter(Fighter *fighter);
 /* sets the position (kept in 1/256ths) from whole units */
 void Fighter_setPosition(Fighter *fighter, Vec3 *position);
 /* the position in whole units */
 Vec3 *Fighter_getPosition(Fighter *fighter, Vec3 *out);
 /* the fighter's params */
-FighterParams *Fighter_getParams(Fighter *this);
-s32 Fighter_getComboHits(Fighter *this);
+FighterParams *Fighter_getParams(Fighter *fighter);
+s32 Fighter_getComboHits(Fighter *fighter);
 /* whether the fighter stands on the stage part that moves with matrix */
 s32 Fighter_isStandingOn(Fighter *fighter, MATRIX *matrix);
-void Fighter_requestEvolution(Fighter *this);
-Vec3 *func_8007A650(Fighter *this, Vec3 *out);
+void Fighter_requestEvolution(Fighter *fighter);
+Vec3 *func_8007A650(Fighter *fighter, Vec3 *out);
 
 /* Entity classes that keep the Fighter they were created for, named
  * after their constructors (the ones with the same layout share a struct). */
@@ -415,10 +415,10 @@ typedef struct Unk800AFD78 {
     /* 0x1C */ Fight *unk1C;
     /* 0x20 */ s32 unk20[4];
     /* 0x30 */ s32 unk30;
-    /* 0x34 */ s32 unk34;
+    /* 0x34 */ s32 ticks; /* counts to 24 (func_800AFE3C), then the effect deletes itself */
     /* 0x38 */ s32 unk38;
-    /* 0x3C */ s16 unk3C[8]; /* 0 to 2 at random every tick (func_800AFE3C) */
-    /* 0x4C */ s16 unk4C[9]; /* random offsets every tick, wider down the row (func_800AFE3C) */
+    /* 0x3C */ s16 strips[8]; /* each quad's texture strip, 0 to 2 at random every tick (func_800AFE3C) */
+    /* 0x4C */ s16 bends[9];  /* x offsets of the column's 9 edges, random every tick, wider up the column */
     /* 0x5E */ s16 vramY; /* Fighter_getVramY of the character */
 } Unk800AFD78;
 
@@ -471,9 +471,9 @@ typedef struct Unk800C3CFC {
     /* 0x50 */ s32 unk50;
 } Unk800C3CFC;
 
-Unk800C3CFC *func_800C3CFC(Unk800C3CFC *this, Vec3 *pos, s32 size, s32 color);
+Unk800C3CFC *func_800C3CFC(Unk800C3CFC *object, Vec3 *pos, s32 size, s32 color);
 /* its gather */
-void func_800C3E64(Unk800C3CFC *this);
+void func_800C3E64(Unk800C3CFC *object);
 
 typedef struct Unk8008E9B4 {
     /* 0x00 */ Unk800C3CFC base;
@@ -527,8 +527,8 @@ typedef struct ParticleEmitter {
 } ParticleEmitter; /* size 0x3C */
 
 /* the constructors of the emitters: count particles of kind around pos, up to spread away, with size and color */
-ParticleEmitter *func_800C6088(ParticleEmitter *this, s32 kind, Vec3 *pos, s32 spread, s32 size, s32 count, s32 color);
-ParticleEmitter *ParticleBurst_init(ParticleEmitter *this, s32 kind, Vec3 *pos, s32 spread, s32 size, s32 count,
+ParticleEmitter *func_800C6088(ParticleEmitter *emitter, s32 kind, Vec3 *pos, s32 spread, s32 size, s32 count, s32 color);
+ParticleEmitter *ParticleBurst_init(ParticleEmitter *emitter, s32 kind, Vec3 *pos, s32 spread, s32 size, s32 count,
                                     s32 color);
 
 /* A row of a sprite animation table (PARTICLE_ANIMS, ITEM_PROJECTILE_PIECE_ANIMS): a strip of cells in VRAM. */
@@ -674,7 +674,7 @@ extern VtableEntry COLLISION_SHAPE_VTABLE[];
 extern VtableEntry COLLISION_SPHERE_VTABLE[];
 
 /* Constructs a sphere of owner (a CollisionOwner) at position with radius. */
-CollisionSphere *CollisionSphere_init(CollisionSphere *this, Vec3 *position, s32 radius, void *owner);
+CollisionSphere *CollisionSphere_init(CollisionSphere *sphere, Vec3 *position, s32 radius, void *owner);
 
 /* An entity that derives from Hit too and holds a CollisionSphere. */
 typedef struct UnkPartsEntity38 {
@@ -797,79 +797,79 @@ typedef struct GokumonSpecial3Hitbox {
 } GokumonSpecial3Hitbox;
 
 /* the destructor of an entity class that others derive from */
-void Fighter_destroy(Entity *this, s32 flags);
+void Fighter_destroy(Entity *entity, s32 flags);
 
 /* ends the item's effect */
-void Fighter_clearItemEffect(Fighter *this);
+void Fighter_clearItemEffect(Fighter *fighter);
 
 /* the fight the fighter is in: the one whose entities Fighter_addEntity adds to */
-Fight *Fighter_getScene(Fighter *this);
+Fight *Fighter_getScene(Fighter *fighter);
 
 /* the VRAM row of the fighter's textures */
-s32 Fighter_getVramY(Fighter *this);
+s32 Fighter_getVramY(Fighter *fighter);
 
 /* gives a fighter its faces */
-void Fighter_setFaceTable(Fighter *this, FaceEntry *table);
+void Fighter_setFaceTable(Fighter *fighter, FaceEntry *table);
 
 /* virtual functions of Fighter, and functions of its that they call */
-s32 Fighter_canEvolve(Fighter *this);
-void Fighter_accelerateTo(Fighter *this, s32 speed);
-void Fighter_faceLeft(Fighter *this, s32 now);
-void Fighter_faceRight(Fighter *this, s32 now);
+s32 Fighter_canEvolve(Fighter *fighter);
+void Fighter_accelerateTo(Fighter *fighter, s32 speed);
+void Fighter_faceLeft(Fighter *fighter, s32 now);
+void Fighter_faceRight(Fighter *fighter, s32 now);
 /* Plays a clip of the fighter's model over the movement clip (a negative clip stops the model):
  * plays < 0 takes the count from the character's .loop file (charaGetClipPlays). */
-void Fighter_playActionClip(Fighter *this, s32 clip, s32 blendFrames, s32 frame, s32 plays);
+void Fighter_playActionClip(Fighter *fighter, s32 clip, s32 blendFrames, s32 frame, s32 plays);
 /* Sets the movement clip (FIGHTER_CLIP_*), with the play count of the .loop file; it keeps clip and
  * blendFrames, and starts the clip only when Fighter_isActionClipDone allows it. */
-void Fighter_setClip(Fighter *this, s32 clip, s32 blendFrames, s32 frame);
-void func_80079AE4(Fighter *this);
-void func_80079AF8(Fighter *this);
-void Fighter_spawnDust(Fighter *this, s32 dir, s32 arg2, s32 count);
-void Fighter_dashLeft(Fighter *this, s32 frame);
-void Fighter_dashRight(Fighter *this, s32 frame);
-void Fighter_runAttack(Fighter *this, s32 frame, Attack *attack, s32 kind);
-void Fighter_attack1(Fighter *this, s32 frame);
-void Fighter_attack2(Fighter *this, s32 frame);
-void Fighter_attack3(Fighter *this, s32 frame);
-void Fighter_upAttack(Fighter *this, s32 frame);
-void Fighter_dashAttack(Fighter *this, s32 frame);
-void Fighter_airUpAttack(Fighter *this, s32 frame);
-void Fighter_airSideAttack(Fighter *this, s32 frame);
-void Fighter_airAttack(Fighter *this, s32 frame);
-s32 Fighter_getFacing(Fighter *this); /* the way the character faces: 1 or -1 */
-void Fighter_throw(Fighter *this, s32 frame);
-void Fighter_special2(Fighter *this, s32 frame);
+void Fighter_setClip(Fighter *fighter, s32 clip, s32 blendFrames, s32 frame);
+void func_80079AE4(Fighter *fighter);
+void func_80079AF8(Fighter *fighter);
+void Fighter_spawnDust(Fighter *fighter, s32 dir, s32 arg2, s32 count);
+void Fighter_dashLeft(Fighter *fighter, s32 frame);
+void Fighter_dashRight(Fighter *fighter, s32 frame);
+void Fighter_runAttack(Fighter *fighter, s32 frame, Attack *attack, s32 kind);
+void Fighter_attack1(Fighter *fighter, s32 frame);
+void Fighter_attack2(Fighter *fighter, s32 frame);
+void Fighter_attack3(Fighter *fighter, s32 frame);
+void Fighter_upAttack(Fighter *fighter, s32 frame);
+void Fighter_dashAttack(Fighter *fighter, s32 frame);
+void Fighter_airUpAttack(Fighter *fighter, s32 frame);
+void Fighter_airSideAttack(Fighter *fighter, s32 frame);
+void Fighter_airAttack(Fighter *fighter, s32 frame);
+s32 Fighter_getFacing(Fighter *fighter); /* the way the character faces: 1 or -1 */
+void Fighter_throw(Fighter *fighter, s32 frame);
+void Fighter_special2(Fighter *fighter, s32 frame);
 
 /* the fighter's opponent (Fight_getOpponent) */
-Fighter *Fighter_getOpponent(Fighter *this);
+Fighter *Fighter_getOpponent(Fighter *fighter);
 
 /* gives the world position (in out) of node `node` of the character's model, moved by offset: it hands
  * both to matrixTransformVec */
-VECTOR *Fighter_getNodePosition(Fighter *this, VECTOR *out, s32 node, VECTOR *offset);
+VECTOR *Fighter_getNodePosition(Fighter *fighter, VECTOR *out, s32 node, VECTOR *offset);
 
 /* play a sound of a fighter and return its handle (the first also keeps it as voiceHandle): they call
  * soundControlPlaySound and leave $v0 alone after the call, and Gokumon_special3 keeps its next constant out
  * of $v0 (a call_value) */
-s32 Fighter_playVoice(Fighter *this, s32 sound);
-s32 Fighter_playSound(Fighter *this, s32 sound);
+s32 Fighter_playVoice(Fighter *fighter, s32 sound);
+s32 Fighter_playSound(Fighter *fighter, s32 sound);
 
 /* the constructor of a particle's sprite animation, and the setup of its motion */
-SpriteAnim *spriteAnimInit(SpriteAnim *this, SpriteAnimRow *anim, s32 flags);
-void Particle_setMotion(Particle *this, VECTOR *pos, VECTOR *vel, s32 size, u32 color);
-void Particle_buildShape(Particle *this, PolyFT4Shape *shape, SVECTOR *corners);
+SpriteAnim *spriteAnimInit(SpriteAnim *spriteAnim, SpriteAnimRow *anim, s32 flags);
+void Particle_setMotion(Particle *particle, VECTOR *pos, VECTOR *vel, s32 size, u32 color);
+void Particle_buildShape(Particle *particle, PolyFT4Shape *shape, SVECTOR *corners);
 
 /* the parts classes: their constructors, and the vector setter of Hit */
-Hit *Hit_init(Hit *this, Fighter *owner, s32 damage, Vec3 *knockback, s32 kind);
-void Hit_setKnockback(Hit *this, VECTOR *vec);
+Hit *Hit_init(Hit *hit, Fighter *owner, s32 damage, Vec3 *knockback, s32 kind);
+void Hit_setKnockback(Hit *hit, VECTOR *vec);
 
 /* the fighter's side: Gokumon_hasAltColor picks GAME_STATE's side setup with it */
-s32 Fighter_getSide(Fighter *this);
-void func_800A9998(Entity *this, s32 arg);
+s32 Fighter_getSide(Fighter *fighter);
+void func_800A9998(Entity *entity, s32 arg);
 
 /* the constructors the functions below call */
-Fighter *Fighter_init(Fighter *this);
-void Fighter_setUp(Fighter *this, s32 character, s32 side, Chara *chara, s32 computer, s32 unk1);
-FighterState *FighterStateGround_init(FighterState *this, s32 arg);
+Fighter *Fighter_init(Fighter *fighter);
+void Fighter_setUp(Fighter *fighter, s32 character, s32 side, Chara *chara, s32 computer, s32 unk1);
+FighterState *FighterStateGround_init(FighterState *state, s32 arg);
 /* The entity class of ThrowLaunch_init (0x34 bytes, virtual table THROW_LAUNCH_VTABLE): it launches the thrower's
  * opponent, and ThrowLaunch_tick hits it again with hit when it lands. */
 typedef struct ThrowLaunch {
@@ -882,12 +882,12 @@ typedef struct ThrowLaunch {
     /* 0x2C */ s32 lastY;        /* the target's height */
     /* 0x30 */ s32 delay;        /* ticks before ThrowLaunch_tick starts: 1 */
 } ThrowLaunch;
-ThrowLaunch *ThrowLaunch_init(ThrowLaunch *this, Fighter *fighter, Vec3 *vel, u32 hit, s32 side);
-void Projectile_hit(Projectile *this, CollisionSphere *sum);
-struct Imperialdramon *Imperialdramon_init(struct Imperialdramon *this);
-Entity *func_800BD490(Entity *this, Fighter *arg);
-struct Unk800BDA50 *func_800BDA50(struct Unk800BDA50 *this, Fighter *owner, Vec3 *pos, s32 arg3, s32 arg4);
-Particle *Particle_initById(Particle *this, s32 anim, VECTOR *pos, VECTOR *vel, s32 size, u32 color, s32 flags);
+ThrowLaunch *ThrowLaunch_init(ThrowLaunch *launch, Fighter *fighter, Vec3 *vel, u32 hit, s32 side);
+void Projectile_hit(Projectile *projectile, CollisionSphere *sum);
+struct Imperialdramon *Imperialdramon_init(struct Imperialdramon *imperialdramon);
+Entity *func_800BD490(Entity *entity, Fighter *arg);
+struct Unk800BDA50 *func_800BDA50(struct Unk800BDA50 *object, Fighter *owner, Vec3 *pos, s32 arg3, s32 arg4);
+Particle *Particle_initById(Particle *particle, s32 anim, VECTOR *pos, VECTOR *vel, s32 size, u32 color, s32 flags);
 Entity *Sparkle_init(Entity *entity, Vec3 *position, Vec3 *velocity, s32 size, u32 color, s32 anim);
 /* A point of the model a trail follows (Trail_init's table; Trail_setPoints copies up to 4, all but the pad): a
  * model node and an offset from it (Fighter_getNodePosition), and its color. */
@@ -907,7 +907,7 @@ extern EntityVtable PROJECTILE_VTABLE;
 extern LoadingScreenVtable FIGHT_LOADING_SCREEN_VTABLE;
 
 
-void func_8007F6FC(BattleSide *this);
+void func_8007F6FC(BattleSide *side);
 
 /* The virtual table of Fighter (FIGHTER_VTABLE): Entity's four entries, then the class's own methods, which the
  * fighters override. From handleInput on, each slot is what its FIGHTER_STATE_* runs (and the clip it plays).
@@ -937,7 +937,7 @@ typedef struct FighterVtable {
     /* 0x0B8 */ VtableEntry upAttack;
     /* 0x0C0 */ VtableEntry dashAttack;
     /* 0x0C8 */ VtableEntry crouchAttack;
-    /* 0x0D0 */ VtableEntry throw;
+    /* 0x0D0 */ VtableEntry throwAttack; /* "throw" is a C++ keyword */
     /* 0x0D8 */ VtableEntry special1;
     /* 0x0E0 */ VtableEntry special2;
     /* 0x0E8 */ VtableEntry special3;
@@ -967,7 +967,7 @@ typedef struct WarGreymon {
     /* 0x4C0 */ s32 unk4C0;
 } WarGreymon;
 
-WarGreymon *WarGreymon_init(WarGreymon *this);
+WarGreymon *WarGreymon_init(WarGreymon *warGreymon);
 
 /* WarGreymon's virtual table: the fighter's and two slots of its own, which BlackWarGreymon's overrides. */
 typedef struct WarGreymonVtable {
@@ -1016,22 +1016,19 @@ typedef struct Unk800A9944 {
     /* 0x84 */ Vec3 position;
     /* 0x90 */ u8 unk90[0x94 - 0x90];
     /* 0x94 */ CVECTOR color;
-    /* 0x98 */ s16 unk98;
-    /* 0x9A */ s16 unk9A;
-    /* 0x9C */ s16 unk9C;
-    /* 0x9E */ s16 unk9E;
+    /* 0x98 */ RECT window;   /* the texture window of its quads (buildPolyFT4Windowed) */
     /* 0xA0 */ u16 clut;   /* in VRAM row vramY + 0xFD (0xFE in func_800BE39C's), x 0x1C0 */
     /* 0xA2 */ s16 facing; /* Fighter_getFacing of the fighter */
-    /* 0xA4 */ u8 unkA4[5];
-    /* 0xA9 */ u8 unkA9[9];
+    /* 0xA4 */ u8 columnU[5]; /* the u of each column of the drawn grid, scrolled by the tick */
+    /* 0xA9 */ u8 rowV[9];    /* the v of each row of the drawn grid */
     /* 0xB2 */ s16 unkB2;
-    /* 0xB4 */ s32 unkB4;
-    /* 0xB8 */ s32 unkB8;
-    /* 0xBC */ s32 unkBC;
-    /* 0xC0 */ s32 unkC0;
-    /* 0xC4 */ s32 unkC4;
-    /* 0xC8 */ s32 unkC8;
-    /* 0xCC */ s32 unkCC;
+    /* 0xB4 */ s32 damage;       /* Hit_set's damage: each hit on a fighter halves it */
+    /* 0xB8 */ s32 radius;       /* the sphere's radius and the draw's scale */
+    /* 0xBC */ s32 shade;        /* the draw's brightness (0x80 full) */
+    /* 0xC0 */ s32 radiusWobble; /* added to radius by the draw: a sine of the frame */
+    /* 0xC4 */ s32 shadeWobble;  /* added to shade by the draw: a sine of the frame */
+    /* 0xC8 */ s32 state;        /* 0 grows, 1 sparks, 2 fades out (the tick) */
+    /* 0xCC */ s32 frame;
     /* 0xD0 */ s32 vramY;  /* Fighter_getVramY of the fighter */
     /* 0xD4 */ u32 unkD4;  /* a sound's handle (stopSound) */
 } Unk800A9944;
@@ -1039,7 +1036,7 @@ typedef struct Unk800A9944 {
 /* Projectile_init constructs an entity for fighter at position, moving by
  * velocity: its hit deals damage of kind, its radius grows to maxRadius and it
  * dies after travelling range. */
-Projectile *Projectile_init(Projectile *this, Fighter *fighter, Vec3 *position, Vec3 *velocity, s32 maxRadius,
+Projectile *Projectile_init(Projectile *projectile, Fighter *fighter, Vec3 *position, Vec3 *velocity, s32 maxRadius,
                             u32 damage, s32 range, s32 kind);
 
 /* Returns the entity at 0x14 of arg when entityGetKind gives 0x10000 for it, else NULL. */
@@ -1079,10 +1076,10 @@ typedef struct Unk800BE39C {
     /* 0xDC */ s32 unkDC;
 } Unk800BE39C;
 
-Unk800BE39C *func_800BE39C(Unk800BE39C *this, s32 fighter, Vec3 *position, u32 damage, s32 arg4, CVECTOR *color);
+Unk800BE39C *func_800BE39C(Unk800BE39C *object, s32 fighter, Vec3 *position, u32 damage, s32 arg4, CVECTOR *color);
 
-TerrainProbe *TerrainProbe_init(TerrainProbe *this);
-s32 TerrainProbe_cast(TerrainProbe *this, Vec3 *start, Vec3 *end);
+TerrainProbe *TerrainProbe_init(TerrainProbe *probe);
+s32 TerrainProbe_cast(TerrainProbe *probe, Vec3 *start, Vec3 *end);
 
 /* A side's pad input, one per side (Fight.inputs): the buttons of the last 256 frames, kept by
  * InputHistory_record every frame, and the back searches the fighter states read commands with. */
@@ -1098,66 +1095,66 @@ typedef struct InputHistory {
     /* 0x214 */ u32 mirrorButtons; /* PAD_LEFT | PAD_RIGHT or 0: the buttons InputHistory_mirror swaps */
 } InputHistory;
 
-void InputHistory_setMirrored(InputHistory *this, s32 swap);
+void InputHistory_setMirrored(InputHistory *history, s32 swap);
 /* the input history of a side */
-InputHistory *Fight_getInput(Fight *this, s32 side);
+InputHistory *Fight_getInput(Fight *fight, s32 side);
 /* the last entry of history, through InputHistory_mirror */
-u32 InputHistory_getHeld(InputHistory *this);
+u32 InputHistory_getHeld(InputHistory *history);
 /* the buttons pressed, through InputHistory_mirror */
-u32 InputHistory_getPressed(InputHistory *this);
-void Hit_apply(Hit *this, CollisionSphere *sum);
-struct ComputerController *ComputerController_init(struct ComputerController *this, struct BattleSide *side);
-void Fighter_handleInput(void *this, void *input);
+u32 InputHistory_getPressed(InputHistory *history);
+void Hit_apply(Hit *hit, CollisionSphere *sum);
+struct ComputerController *ComputerController_init(struct ComputerController *controller, struct BattleSide *side);
+void Fighter_handleInput(void *object, void *input);
 void Fight_addScore(Fight *object, s32 index, s32 add);
-void Fighter_setFace(Fighter *this, s32 face);
+void Fighter_setFace(Fighter *fighter, s32 face);
 /* this->unk334 = arg */
-void func_80079B0C(Fighter *this, s32 arg);
-void Fighter_stopActionClip(Fighter *this);
-void Fighter_attachTo(Fighter *this, Fighter *holder, s32 index);
-void Fighter_detach(Fighter *this);
-void Fighter_spawnHitSpark(Fighter *this, s32 size);
-s32 BattleSide_canEvolve(BattleSide *this);
-void BattleSide_freeze(BattleSide *this);
-void BattleSide_takeDamage(BattleSide *this, s32 amount);
-void func_8007F730(BattleSide *this);
-BattleSide *func_8007758C(Fighter *this);
-void func_8007F1B8(BattleSide *this);
-FighterState *FighterAttackIdle_init(FighterState *this);
-void updateItemEffect(Fighter *this);
-s32 Fighter_lacksClip(Fighter *this, s32 clip);
-s32 Fighter_tryUseAirMove(Fighter *this, s32 move);
-void Fighter_setMoveReward(Fighter *this, s32 move, s32 score);
-void Fighter_mirrorInput(Fighter *this, void *input);
-Fighter *Fighter_getOpponentInReach(Fighter *this, s32 index);
-void func_800C99B0(Fighter *this);
+void func_80079B0C(Fighter *fighter, s32 arg);
+void Fighter_stopActionClip(Fighter *fighter);
+void Fighter_attachTo(Fighter *fighter, Fighter *holder, s32 index);
+void Fighter_detach(Fighter *fighter);
+void Fighter_spawnHitSpark(Fighter *fighter, s32 size);
+s32 BattleSide_canEvolve(BattleSide *side);
+void BattleSide_freeze(BattleSide *side);
+void BattleSide_takeDamage(BattleSide *side, s32 amount);
+void func_8007F730(BattleSide *side);
+BattleSide *func_8007758C(Fighter *fighter);
+void func_8007F1B8(BattleSide *side);
+FighterState *FighterAttackIdle_init(FighterState *state);
+void updateItemEffect(Fighter *fighter);
+s32 Fighter_lacksClip(Fighter *fighter, s32 clip);
+s32 Fighter_tryUseAirMove(Fighter *fighter, s32 move);
+void Fighter_setMoveReward(Fighter *fighter, s32 move, s32 score);
+void Fighter_mirrorInput(Fighter *fighter, void *input);
+Fighter *Fighter_getOpponentInReach(Fighter *fighter, s32 index);
+void func_800C99B0(Fighter *fighter);
 /* the body state (the attack state: Fighter_getAttackState, in fighter.c) */
-FighterState *Fighter_getBodyState(Fighter *this);
-FighterState *Fighter_getAttackState(Fighter *this);
-InputHistory *Fighter_getInput(Fighter *this);
-void Fighter_guard(Fighter *this, s32 frame);
-void Fighter_crouchGuard(Fighter *this, s32 frame);
-void BattleSide_addLife(BattleSide *this, s32 amount);
-void BattleSide_addGauge(BattleSide *this, s32 amount);
-void BattleSide_unlinkCharacters(BattleSide *this);
-s32 FighterState_getClip(FighterState *this);
-void *FighterStateHeld_init(FighterState *this, s32 arg);
+FighterState *Fighter_getBodyState(Fighter *fighter);
+FighterState *Fighter_getAttackState(Fighter *fighter);
+InputHistory *Fighter_getInput(Fighter *fighter);
+void Fighter_guard(Fighter *fighter, s32 frame);
+void Fighter_crouchGuard(Fighter *fighter, s32 frame);
+void BattleSide_addLife(BattleSide *side, s32 amount);
+void BattleSide_addGauge(BattleSide *side, s32 amount);
+void BattleSide_unlinkCharacters(BattleSide *side);
+s32 FighterState_getClip(FighterState *state);
+void *FighterStateHeld_init(FighterState *state, s32 arg);
 ListNode *listAppend(ListNode *head, ListNode *node);
 
-void *InputHistory_init(void *this);
-void InputHistory_record(InputHistory *this, u32 buttons);
-void BattleSide_swapCharacter(BattleSide *this);
-s32 Fighter_beginEvolutionScene(Fighter *this);
-void Fighter_endEvolutionScene(Fighter *this);
-s32 BattleSide_tick(BattleSide *this); /* nonzero when the side takes the frame (its fighter skips it) */
-void BattleSide_tickGauges(BattleSide *this);
+void *InputHistory_init(void *object);
+void InputHistory_record(InputHistory *history, u32 buttons);
+void BattleSide_swapCharacter(BattleSide *side);
+s32 Fighter_beginEvolutionScene(Fighter *fighter);
+void Fighter_endEvolutionScene(Fighter *fighter);
+s32 BattleSide_tick(BattleSide *side); /* nonzero when the side takes the frame (its fighter skips it) */
+void BattleSide_tickGauges(BattleSide *side);
 
 void func_8007A158(Fighter *fighter, Fighter *other);
 
 void func_80079268(Fighter *fighter);
-void Fighter_requestWinPose(Fighter *this);
-void Fighter_addModelTo(Fighter *this, Group *group);
-void Fighter_removeModel(Fighter *this);
-void Fighter_freeze(Fighter *this);
+void Fighter_requestWinPose(Fighter *fighter);
+void Fighter_addModelTo(Fighter *fighter, Group *group);
+void Fighter_removeModel(Fighter *fighter);
+void Fighter_freeze(Fighter *fighter);
 /* The battle's messages (BattleMessage_init's kind): each indexes BATTLE_MESSAGE_LAYOUTS, _TICKS and _DRAWS. */
 enum BattleMessageKind {
     BATTLE_MESSAGE_READY_FIGHT,    /* the round's call, READY? then FIGHT! */
@@ -1177,7 +1174,8 @@ enum BattleMessageKind {
 
 /* Constructs a battle message (a 0x59C-byte BattleMessage, hud.c) of a BATTLE_MESSAGE_* kind; character picks
  * the EVOLUTION message's palette. */
-Entity *BattleMessage_init(void *this, s32 kind, s32 character);
+struct BattleMessage;
+Entity *BattleMessage_init(struct BattleMessage *message, s32 kind, s32 character);
 /* The continue screen (ContinuePrompt_init, 0x2C bytes), which Fight_showContinue makes for the player's side:
  * "CONTINUE?" and a countdown; START continues, at 0 it shows GAME OVER. */
 typedef struct ContinuePrompt {
@@ -1190,204 +1188,215 @@ typedef struct ContinuePrompt {
 } ContinuePrompt;
 
 /* Constructs the continue screen for side (hud.c). */
-ContinuePrompt *ContinuePrompt_init(ContinuePrompt *this, s32 side);
+ContinuePrompt *ContinuePrompt_init(ContinuePrompt *prompt, s32 side);
 
 /* Constructs the score tally (a 0x64-byte ScoreTally, hud.c) of side's won round. */
 struct ScoreTally;
-Entity *ScoreTally_init(struct ScoreTally *this, Fight *fight, s32 side);
+Entity *ScoreTally_init(struct ScoreTally *tally, Fight *fight, s32 side);
 
-VECTOR *TerrainProbe_getNormal(TerrainProbe *this);
-Vec3 *TerrainProbe_getHitPoint(TerrainProbe *this, Vec3 *out);
+VECTOR *TerrainProbe_getNormal(TerrainProbe *probe);
+Vec3 *TerrainProbe_getHitPoint(TerrainProbe *probe, Vec3 *out);
 
-void Fight_freezeFighters(Fight *this);
+void Fight_freezeFighters(Fight *fight);
 
-void Fight_unfreezeFighters(Fight *this);
+void Fight_unfreezeFighters(Fight *fight);
 
-void Fight_holdClock(Fight *this);
+void Fight_holdClock(Fight *fight);
 
-MATRIX *TerrainProbe_getMatrix(TerrainProbe *this);
+MATRIX *TerrainProbe_getMatrix(TerrainProbe *probe);
 
-void Fighter_addScore(Fighter *this, s32 points);
+void Fighter_addScore(Fighter *fighter, s32 points);
 
-void Fighter_addLife(Fighter *this, s32 amount);
+void Fighter_addLife(Fighter *fighter, s32 amount);
 
-void Fighter_evolveIfReady(Fighter *this);
+void Fighter_evolveIfReady(Fighter *fighter);
 
-void Fighter_startItemEffect(Fighter *this, s32 kind, s32 timer, s32 power);
+void Fighter_startItemEffect(Fighter *fighter, s32 kind, s32 timer, s32 power);
 
-void func_80077508(Fighter *this);
+void func_80077508(Fighter *fighter);
 
-s32 Fighter_isComputer(Fighter *this);
+s32 Fighter_isComputer(Fighter *fighter);
 
-s32 func_800777BC(Fighter *this);
+s32 func_800777BC(Fighter *fighter);
 
 
-s32 Fighter_isOnGround(Fighter *this);
-s32 Fighter_isModelStopped(Fighter *this);
+s32 Fighter_isOnGround(Fighter *fighter);
+s32 Fighter_isModelStopped(Fighter *fighter);
 /* returns the flag bit func_80079AE4 sets, and clears it */
-s32 func_8007782C(Fighter *this);
-s32 Fighter_hasFloorAhead(Fighter *this, s32 distance);
+s32 func_8007782C(Fighter *fighter);
+s32 Fighter_hasFloorAhead(Fighter *fighter, s32 distance);
 
-s32 Fighter_isAttackIdle(Fighter *this);
+s32 Fighter_isAttackIdle(Fighter *fighter);
 
-s32 Fighter_isGuarding(Fighter *this);
-void Fighter_spawnContactEffect(Fighter *this);
+s32 Fighter_isGuarding(Fighter *fighter);
+void Fighter_spawnContactEffect(Fighter *fighter);
 
-void Fighter_hold(Fighter *this, s32 arg);
+void Fighter_hold(Fighter *fighter, s32 arg);
 
-s32 Fighter_getBodyStateId(Fighter *this);
+s32 Fighter_getBodyStateId(Fighter *fighter);
 
-s32 Fighter_getAttackStateId(Fighter *this);
+s32 Fighter_getAttackStateId(Fighter *fighter);
 
-s32 Fighter_isActionClipDone(Fighter *this);
+s32 Fighter_isActionClipDone(Fighter *fighter);
 
-s32 Fighter_isClipDone(Fighter *this);
+s32 Fighter_isClipDone(Fighter *fighter);
 
-Fighter *Fight_getOpponent(Fight *this, Fighter *fighter);
-s32 Fighter_isThrowable(Fighter *this);
-s32 func_80079DD8(Fighter *this);
-Fighter *func_80079E50(Fighter *this, VECTOR *arg1, s32 arg2, s32 arg3);
+Fighter *Fight_getOpponent(Fight *fight, Fighter *fighter);
+s32 Fighter_isThrowable(Fighter *fighter);
+s32 func_80079DD8(Fighter *fighter);
+Fighter *func_80079E50(Fighter *fighter, VECTOR *arg1, s32 arg2, s32 arg3);
 
-s32 func_80079E2C(Fighter *this);
+s32 func_80079E2C(Fighter *fighter);
 
-void Fighter_setAttackParts(Fighter *this, s32 parts);
+void Fighter_setAttackParts(Fighter *fighter, s32 parts);
 
-void func_8007A718(Fighter *this);
+void func_8007A718(Fighter *fighter);
 
-Vec3 *Fighter_getOpponentPosition(Fighter *this, Vec3 *out);
+Vec3 *Fighter_getOpponentPosition(Fighter *fighter, Vec3 *out);
 
-Vec3 *func_8007A6CC(Fighter *this, Vec3 *out);
+Vec3 *func_8007A6CC(Fighter *fighter, Vec3 *out);
 
-void Fighter_addEntity(Fighter *this, Entity *entity);
+void Fighter_addEntity(Fighter *fighter, Entity *entity);
 struct ParticleSpray;
-struct ParticleSpray *ParticleSpray_init(struct ParticleSpray *this, s32 kind, Vec3 *pos, Vec3 *vel, s32 size,
+struct ParticleSpray *ParticleSpray_init(struct ParticleSpray *spray, s32 kind, Vec3 *pos, Vec3 *vel, s32 size,
                                          s32 count, s32 color);
-struct HitSpark *HitSpark_init(struct HitSpark *this, Vec3 *position, VECTOR *dir, s32 unk3, u32 color);
+struct HitSpark *HitSpark_init(struct HitSpark *spark, Vec3 *position, VECTOR *dir, s32 unk3, u32 color);
 
 extern EntityVtable D_8006D4D4;
 
-void Fighter_special1(Fighter *this, s32 arg);
+void Fighter_special1(Fighter *fighter, s32 arg);
 
-void Fighter_special3(Fighter *this, s32 arg);
+void Fighter_special3(Fighter *fighter, s32 arg);
 
-void Fighter_airSpecial3(Fighter *this, s32 arg);
+void Fighter_airSpecial3(Fighter *fighter, s32 arg);
 
-void Fighter_airSpecial1(Fighter *this, s32 arg);
+void Fighter_airSpecial1(Fighter *fighter, s32 arg);
 
-void Fighter_airSpecial2(Fighter *this, s32 arg);
+void Fighter_airSpecial2(Fighter *fighter, s32 arg);
 
-void Fighter_takeHit(Fighter *this, u32 unk, Vec3 *velocity, s32 unk3);
-s32 Fighter_countComboHit(Fighter *this);
-void func_8007F124(BattleSide *this, s32 amount);
-s32 func_8007F674(BattleSide *this);
-void spawnItemProjectiles(Fighter *this, s32 index);
-MoveReward *MoveReward_scale(MoveReward *this, s32 scale);
-void MoveReward_give(MoveReward *this, Fighter *fighter);
-void MoveReward_giveGauge(MoveReward *this, Fighter *fighter);
+void Fighter_takeHit(Fighter *fighter, u32 unk, Vec3 *velocity, s32 unk3);
+s32 Fighter_countComboHit(Fighter *fighter);
+void func_8007F124(BattleSide *side, s32 amount);
+s32 func_8007F674(BattleSide *side);
+void spawnItemProjectiles(Fighter *fighter, s32 index);
+MoveReward *MoveReward_scale(MoveReward *reward, s32 scale);
+void MoveReward_give(MoveReward *reward, Fighter *fighter);
+void MoveReward_giveGauge(MoveReward *reward, Fighter *fighter);
 
-void Hit_set(Hit *this, s32 damage, s32 kind);
+void Hit_set(Hit *hit, s32 damage, s32 kind);
 
-TrackedHit *TrackedHit_init(TrackedHit *this, Fighter *owner, s32 damage, Vec3 *knockback, s32 kind);
-s32 TrackedHit_hitFighter(TrackedHit *this);
+TrackedHit *TrackedHit_init(TrackedHit *hit, Fighter *owner, s32 damage, Vec3 *knockback, s32 kind);
+s32 TrackedHit_hitFighter(TrackedHit *hit);
 
 CollisionSphere *shapeListFindNearest(ListNode *list, Vec3 *point, Vec3 *nearest);
 
-TransformFlash *TransformFlash_init(TransformFlash *this, BattleSide *owner);
+TransformFlash *TransformFlash_init(TransformFlash *flash, BattleSide *owner);
 
 /* The entity class func_800C4F74 constructs for a side (0x4A8 bytes, virtual table D_8006D36C; func_8007F7F4
  * makes one when an evolved form's gauge runs out). */
 typedef struct Unk800C4F74 {
     /* 0x000 */ Entity entity;
-    /* 0x018 */ u8 unk18[0x1C - 0x18];
+    /* 0x018 */ s32 canEvolve; /* Fighter_canEvolve of the fighter it was made for */
     /* 0x01C */ BattleSide *owner;
     /* 0x020 */ Vec3 position; /* the current fighter's point (func_8007A650) in func_800BA7AC */
     /* 0x02C */ u8 unk2C[4];
-    /* 0x030 */ SVECTOR vertices[96];
-    /* 0x330 */ u8 faces[84][4];
-    /* 0x480 */ u8 unk480[8];
-    /* 0x488 */ s32 unk488;
-    /* 0x48C */ s32 unk48C;
-    /* 0x490 */ s32 unk490;
-    /* 0x494 */ s32 unk494;
+    /* 0x030 */ SVECTOR vertices[16][6]; /* 16 rings of 6, pole to pole, radius 0x1000; faces number them ring * 6 + n */
+    /* 0x330 */ u8 faces[84][4];          /* the vertex numbers (ring * 6 + n) of each face's corners */
+    /* 0x480 */ s32 height;               /* the fighter's, easing towards otherHeight */
+    /* 0x484 */ s32 otherHeight;          /* the other form's height (TransformFlash_setFormHeight) */
+    /* 0x488 */ s32 unk488;               /* 1.5 times height to start */
+    /* 0x48C */ s32 unk48C;               /* 1.5 times otherHeight to start */
+    /* 0x490 */ s32 unk490; /* the animation frame, 0 to 7 (func_800C5480's pictures) */
+    /* 0x494 */ s32 unk494; /* 0x80 to start, down by 8 a tick when fading: the grey it is drawn in */
     /* 0x498 */ s32 unk498; /* a state in func_800BA7AC: 0, 1, 2 */
-    /* 0x49C */ s32 unk49C; /* + 1 a tick in func_800BA7AC */
-    /* 0x4A0 */ s32 unk4A0;
-    /* 0x4A4 */ u8 unk4A4[0x4A8 - 0x4A4];
+    /* 0x49C */ s32 unk49C; /* + 1 a tick in func_800BA7AC; turns the sphere */
+    /* 0x4A0 */ s32 unk4A0; /* the number of faces drawn, 6 more a tick */
+    /* 0x4A4 */ u16 clut;   /* row 0x1F1 + D_8006D728[character], x 0x200 */
+    /* 0x4A6 */ u8 unk4A6[2];
 } Unk800C4F74;
 
-Unk800C4F74 *func_800C4F74(Unk800C4F74 *this, BattleSide *owner);
-void func_80079B14(Fighter *this, s32 arg);
-void func_80079B1C(Fighter *this, s32 arg);
+Unk800C4F74 *func_800C4F74(Unk800C4F74 *object, BattleSide *owner);
+void func_80079B14(Fighter *fighter, s32 arg);
+void func_80079B1C(Fighter *fighter, s32 arg);
 
-void Fighter_takeOverFrom(Fighter *this, Fighter *previous);
+void Fighter_takeOverFrom(Fighter *fighter, Fighter *previous);
 
-void InputHistory_startSearch(InputHistory *this, s32 frames);
-s32 InputHistory_findHeld(InputHistory *this, u32 buttons, s32 any);
-s32 InputHistory_findPresses(InputHistory *this, u32 buttons, s32 count, s32 any);
-void func_800797B8(Fighter *this, s32 clip);
-void func_8007F184(BattleSide *this);
-s32 func_8007F1C0(BattleSide *this);
+void InputHistory_startSearch(InputHistory *history, s32 frames);
+s32 InputHistory_findHeld(InputHistory *history, u32 buttons, s32 any);
+s32 InputHistory_findPresses(InputHistory *history, u32 buttons, s32 count, s32 any);
+void func_800797B8(Fighter *fighter, s32 clip);
+void func_8007F184(BattleSide *side);
+s32 func_8007F1C0(BattleSide *side);
 
-s32 Fighter_probeFloorBelow(Fighter *this);
-void func_8007A12C(Fighter *this, s32 arg);
-s32 func_8007AEA8(Fighter *this);
-void Fighter_updateBoxes(Fighter *this);
-void Fighter_updateFace(Fighter *this);
-void func_80077F80(Fighter *this);
-s32 Fighter_checkGround(Fighter *this);
-s32 Fighter_landOnFloor(Fighter *this);
-Vec3 *Fighter_getFriction(Fighter *this, Vec3 *out);
-FighterState *func_80080730(FighterState *this);
-void func_80078834(Fighter *this);
-void func_80078840(Fighter *this);
-FighterState *func_800807AC(FighterState *this);
+s32 Fighter_probeFloorBelow(Fighter *fighter);
+void func_8007A12C(Fighter *fighter, s32 arg);
+s32 func_8007AEA8(Fighter *fighter);
+void Fighter_updateBoxes(Fighter *fighter);
+void Fighter_updateFace(Fighter *fighter);
+void func_80077F80(Fighter *fighter);
+s32 Fighter_checkGround(Fighter *fighter);
+s32 Fighter_landOnFloor(Fighter *fighter);
+Vec3 *Fighter_getFriction(Fighter *fighter, Vec3 *out);
+FighterState *func_80080730(FighterState *state);
+void func_80078834(Fighter *fighter);
+void func_80078840(Fighter *fighter);
+FighterState *func_800807AC(FighterState *state);
 
 /* Creates an entity of ThrowLaunch_init's class (0x34 bytes) with g++'s new, and hands it to Fighter_addEntity: it
  * launches the Fighter of Fighter_getOpponent with vel. The match depends on this helper: its vel parameter keeps
  * &vel in a saved register across allocEntityMemory. */
-static inline void newLaunch(Fighter *this, Vec3 *vel, s32 side) {
-    Entity *child = allocEntityMemory(0x34);
+static inline void newLaunch(Fighter *fighter, Vec3 *vel, s32 side) {
+    Entity *child = (Entity *)allocEntityMemory(0x34);
 
     if (child != NULL) {
-        ThrowLaunch_init(entityOperatorNewAt(0x34, child), this, vel, 0x808C2000, side);
+        ThrowLaunch_init((ThrowLaunch *)entityOperatorNewAt(0x34, child), fighter, vel, 0x808C2000, side);
     }
-    Fighter_addEntity(this, child);
+    Fighter_addEntity(fighter, child);
 }
 
-void Projectile_tick(Projectile *this, s32 arg);
+void Projectile_tick(Projectile *projectile, s32 arg);
 
 Entity *createHitSpark(Entity *target, Vec3 *direction, s32 size);
-void createItemSpawner(Fight *this, void *spawnPoints, s32 maxItems);
+void createItemSpawner(Fight *fight, void *spawnPoints, s32 maxItems);
 
 extern EntityVtable SPIN_PARTICLE_VTABLE;
 
 /* The constructor of the grey particle class of vtable SPIN_PARTICLE_VTABLE, which the game inlines (createParticle,
  * func_800C811C; out-of-line copy SpinParticle_initGrey): Particle_initById on frame, color 0x808080 and no flags. */
-static inline void func_8006D574_init(Entity *this, VECTOR *pos, VECTOR *vel, s32 size, s32 frame) {
-    Particle_initById((Particle *)this, frame, pos, vel, size, 0x808080, 0);
-    this->vtable = &SPIN_PARTICLE_VTABLE;
+static inline void func_8006D574_init(Entity *entity, VECTOR *pos, VECTOR *vel, s32 size, s32 frame) {
+    Particle_initById((Particle *)entity, frame, pos, vel, size, 0x808080, 0);
+    entity->vtable = &SPIN_PARTICLE_VTABLE;
 }
 
 /* The constructor of the entity class of vtable D_8006D4D4, which the game inlines: Particle_initById with frame 8,
  * no velocity (ZERO_VECTOR), size 0x40, color 0xA0A0A0 and no flags. */
-static inline void func_8006D4D4_init(Entity *this, VECTOR *pos) {
-    Particle_initById((Particle *)this, 8, pos, &ZERO_VECTOR, 0x40, 0xA0A0A0, 0);
-    this->vtable = &D_8006D4D4;
+static inline void func_8006D4D4_init(Entity *entity, VECTOR *pos) {
+    Particle_initById((Particle *)entity, 8, pos, &ZERO_VECTOR, 0x40, 0xA0A0A0, 0);
+    entity->vtable = &D_8006D4D4;
 }
 
 /* The same with size and color (createParticle, createHitSpark). */
-static inline void func_8006D4D4_initSized(Entity *this, VECTOR *pos, s32 size, u32 color) {
-    Particle_initById((Particle *)this, 8, pos, &ZERO_VECTOR, size, color, 0);
-    this->vtable = &D_8006D4D4;
+static inline void func_8006D4D4_initSized(Entity *entity, VECTOR *pos, s32 size, u32 color) {
+    Particle_initById((Particle *)entity, 8, pos, &ZERO_VECTOR, size, color, 0);
+    entity->vtable = &D_8006D4D4;
+}
+
+extern EntityVtable D_8006D524;
+
+/* The constructor of the particle class of vtable D_8006D524, which the game inlines (createParticle, St03DropBlock's
+ * landing burst; out-of-line copy func_800C6A74): Particle_initById on frame 6 and no flags. */
+static inline void func_8006D524_init(Entity *entity, VECTOR *pos, VECTOR *vel, s32 size, u32 color) {
+    Particle_initById((Particle *)entity, 6, pos, vel, size, color, 0);
+    entity->vtable = &D_8006D524;
 }
 
 extern EntityVtable D_8006D54C;
 
 /* The constructor of the particle class of vtable D_8006D54C, which the game inlines (createParticle, Impmon's special
  * move 2 hitbox; out-of-line copy func_800C69C4): Particle_initById on frame + 3, color 0x808080 and no flags. */
-static inline void func_8006D54C_init(Entity *this, VECTOR *pos, VECTOR *vel, s32 size, s32 frame) {
-    Particle_initById((Particle *)this, frame + 3, pos, vel, size, 0x808080, 0);
-    this->vtable = &D_8006D54C;
+static inline void func_8006D54C_init(Entity *entity, VECTOR *pos, VECTOR *vel, s32 size, s32 frame) {
+    Particle_initById((Particle *)entity, frame + 3, pos, vel, size, 0x808080, 0);
+    entity->vtable = &D_8006D54C;
 }
 
 /* Imperialdramon's class (CHARACTER_IMPERIALDRAMON); ImperialdramonPaladinMode's is the same class with its own
@@ -1411,23 +1420,23 @@ typedef struct Imperialdramon {
     /* 0x4F0 */ s32 opponentStartX;  /* the opponent's x at the hold's frame 0 */
 } Imperialdramon;
 
-void Imperialdramon_destroy(Entity *this, s32 flags);
-Particle *Particle_init(Particle *this, SpriteAnimRow *anim, VECTOR *pos, VECTOR *vel, s32 size, u32 color, s32 flags);
+void Imperialdramon_destroy(Entity *entity, s32 flags);
+Particle *Particle_init(Particle *particle, SpriteAnimRow *anim, VECTOR *pos, VECTOR *vel, s32 size, u32 color, s32 flags);
 
-void Particle_tick(Particle *this, s32 arg);
+void Particle_tick(Particle *particle, s32 arg);
 
-void Projectile_spawnBurst(Projectile *this, s32 arg);
+void Projectile_spawnBurst(Projectile *projectile, s32 arg);
 
 extern VECTOR AXIS_Z;
 
-void Projectile_spawnHitSpark(Projectile *this, Entity *target);
+void Projectile_spawnHitSpark(Projectile *projectile, Entity *target);
 
-void func_800A9428(Unk800A9944 *this, s32 flags);
+void func_800A9428(Unk800A9944 *object, s32 flags);
 
 /* A sample of a trail: where one of its points was, and its color then. */
 typedef struct TrailSample {
     /* 0x0 */ s16 x, y, z, pad;
-    /* 0x8 */ CVECTOR color;
+    /* 0x8 */ u32 color; /* a CVECTOR, always copied as one word */
 } TrailSample; /* size 0xC */
 
 /* A fighter's motion trail (Trail_init, virtual table TRAIL_VTABLE, 0x690 bytes): while recordTimer runs it
@@ -1450,7 +1459,7 @@ typedef struct TrailVtable {
     /* 0x00 */ EntityVtable entity;
     /* 0x20 */ VtableEntry drawStrips; /* (Trail *, Camera *): the POLY_G4 strips */
 } TrailVtable;
-void Trail_tick(Trail *this, CollisionSphere *sum);
+void Trail_tick(Trail *trail, CollisionSphere *sum);
 
 /* The entity HitSpark_init constructs (virtual table HIT_SPARK_VTABLE): a sprite with frame 7 of PARTICLE_ANIMS, turned
  * the way of its direction. */
@@ -1461,9 +1470,9 @@ typedef struct HitSpark {
     /* 0x44 */ s32 age;        /* deleted at 5 */
 } HitSpark; /* size 0x48 */
 
-Entity *func_800C391C(Entity *this, Vec3 *arg1, Vec3 *arg2, s32 arg3, s32 arg4);
+Entity *func_800C391C(Entity *entity, Vec3 *arg1, Vec3 *arg2, s32 arg3, s32 arg4);
 
-s32 Projectile_getBurstKind(Projectile *this);
+s32 Projectile_getBurstKind(Projectile *projectile);
 
 EXTERN_C_END
 

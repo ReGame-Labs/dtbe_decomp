@@ -8,6 +8,7 @@
 #include "engine/gfx/camera.h"
 #include "engine/gfx/prim/build_line_g2.h"
 #include "engine/gfx/prim_buffer.h"
+#include "engine/math/grid_vertex.h"
 #include "engine/math/matrix.h"
 #include "engine/math/sin_cos.h"
 #include "engine/sound/sound_control.h"
@@ -796,8 +797,8 @@ typedef struct MetalGarurumonSpecial3Hitbox {
     /* 0xD4 */ MetalGarurumonSpecial3HitboxTrail trail[16];
 } MetalGarurumonSpecial3Hitbox;
 
-void func_8009C914(MetalGarurumonSpecial3Hitbox *this);
-void func_8009CB58(MetalGarurumonSpecial3Hitbox *this, s32 arg);
+void MetalGarurumonSpecial3Hitbox_drawHead(MetalGarurumonSpecial3Hitbox *this, Camera *camera);
+void func_8009CB58(MetalGarurumonSpecial3Hitbox *this, Camera *camera);
 
 /* Copies src to dst as vecCopy does: the three words read before any is stored. */
 static inline void copyVec3(Vec3 *dst, Vec3 *src) {
@@ -922,12 +923,12 @@ void MetalGarurumonSpecial3Hitbox_hit(MetalGarurumonSpecial3Hitbox *this, Collis
     this->parts.part.link.prev = node;
 }
 
-/* Draws the hitbox (func_8009C914) until 0xB4 is set, then its trail (func_8009CB58). */
-void MetalGarurumonSpecial3Hitbox_draw(MetalGarurumonSpecial3Hitbox *this, s32 arg) {
+/* Draws the hitbox (MetalGarurumonSpecial3Hitbox_drawHead) until 0xB4 is set, then its trail (func_8009CB58). */
+void MetalGarurumonSpecial3Hitbox_draw(MetalGarurumonSpecial3Hitbox *this, Camera *camera) {
     if (this->unkB4 == 0) {
-        func_8009C914(this);
+        MetalGarurumonSpecial3Hitbox_drawHead(this, camera);
     }
-    func_8009CB58(this, arg);
+    func_8009CB58(this, camera);
 }
 
 void func_8009C678(MetalGarurumonSpecial3Hitbox *this) {
@@ -1044,9 +1045,78 @@ void func_8009C898(MetalGarurumonSpecial3Hitbox *this) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", D_8006A0D0);
+INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", METALGARURUMON_SPECIAL3_HITBOX_QUAD);
 
-INCLUDE_ASM("game/nonmatchings/fighters/metalgarurumon", func_8009C914);
+/* The four corners of a quad, as MetalGarurumonSpecial3Hitbox_drawHead copies them whole. */
+typedef struct QuadCorners {
+    GridVertex corners[4];
+} QuadCorners;
+
+/* MetalGarurumonSpecial3Hitbox_drawHead's quad in model space (read-only data): 0x80 long ahead of the position and
+ * 0x40 high. The match depends on the const: an unchanging read is free of the shape's stores in sched1, so the
+ * copy's first load goes before them. */
+extern const QuadCorners METALGARURUMON_SPECIAL3_HITBOX_QUAD;
+
+static inline void setTranslationMG(long *t, Vec3 *v) {
+    s32 x = v->vx;
+    s32 y = v->vy;
+    s32 z = v->vz;
+
+    t[0] = x;
+    t[1] = y;
+    t[2] = z;
+}
+
+/* Draws the special move 3 hitbox: two textured quads of the texture page at (0x1C0, vramY) turned to the
+ * velocity's angle in the xy plane at the position: the head (row unkBC of 16-high cells) and then a smaller one
+ * behind it. */
+void MetalGarurumonSpecial3Hitbox_drawHead(MetalGarurumonSpecial3Hitbox *this, Camera *camera) {
+    VECTOR pos;
+    MATRIX m;
+    QuadCorners quad;
+    PolyFT4Shape shape;
+    u8 *packet;
+    u_long *ot;
+    s32 zShift;
+    s32 vramY;
+    s32 clutRow;
+    u8 v;
+
+    pos = *(VECTOR *)&this->position;
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    matrixInitRotationZ(&m, ratan2(this->velocity.vy, this->velocity.vx));
+    setTranslationMG(m.t, (Vec3 *)&pos);
+    setModelMatrix(&m);
+    shape.flags = 0;
+    quad = METALGARURUMON_SPECIAL3_HITBOX_QUAD;
+    shape.corners[0] = (SVECTOR *)&quad.corners[0];
+    shape.corners[1] = (SVECTOR *)&quad.corners[1];
+    shape.corners[2] = (SVECTOR *)&quad.corners[2];
+    shape.corners[3] = (SVECTOR *)&quad.corners[3];
+    shape.color = 0x808080;
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0xA0;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0xBF;
+    v = (this->unkBC << 4) + 0xA0;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = v;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = v + 0xF;
+    vramY = this->vramY;
+    /* The match depends on this s32 local: written into the u16 clut directly, unkBC would be read with lhu. */
+    clutRow = this->unkBC + 0xF8;
+    shape.clut = getClut(0x1C0, clutRow + vramY);
+    shape.tpage = getTPage(0, 0, 0x1C0, vramY);
+    packet = buildPolyFT4(&shape, packet, ot, zShift);
+    quad.corners[1].vx = quad.corners[3].vx = -0x40;
+    quad.corners[0].vy = quad.corners[1].vy = -0x30;
+    quad.corners[2].vy = quad.corners[3].vy = 0x30;
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0xD7;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0xC0;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0xA0;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0xBF;
+    shape.clut = getClut(0x1C0, vramY + 0xFB);
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
+}
 
 INCLUDE_ASM("game/nonmatchings/fighters/metalgarurumon", func_8009CB58);
 
@@ -1251,16 +1321,6 @@ void func_8009D5D4(Unk8009D4EC *this) {
     if (this->unk13C >= 0x200) {
         entityDelete(&this->entity);
     }
-}
-
-static inline void setTranslationMG(long *t, Vec3 *v) {
-    s32 x = v->vx;
-    s32 y = v->vy;
-    s32 z = v->vz;
-
-    t[0] = x;
-    t[1] = y;
-    t[2] = z;
 }
 
 /* The draw of func_8009D4EC's ring entity: spins by unk13C * 2, scales by (unk13C, 0x300 - unk13C, unk13C), and draws

@@ -71,3 +71,8 @@ func_800D7750 St01RisingQuads_destroy
 func_800D77A4 St01RisingQuads_tick
 func_800D7880 St01RisingQuads_draw
 func_800D47B0 st01_keepFightersInside
+func_800D4950 st01_tickSway
+func_800D6994 St01FallingObject_touchFighter
+
+# r30 agent A: the item spawner's points, as ST03_ITEM_SPAWN_POINTS (StageNature_startRound -> createItemSpawner)
+D_800D9FC4 ST01_ITEM_SPAWN_POINTS

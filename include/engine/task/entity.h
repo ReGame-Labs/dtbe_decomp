@@ -98,6 +98,16 @@ static inline void entityDelete(Entity *entity) {
     newMemory != NULL ? (ctor(entityOperatorNewAt(size, newMemory), ##__VA_ARGS__), newMemory) : newMemory; \
 })
 
+#ifdef __cplusplus
+/* NEW_ENTITY in C++, which does not convert entityOperatorNewAt's void * by itself: the class instead of its size,
+ * for the constructor's pointer. */
+#define NEW_ENTITY_OF(Type, ctor, ...) ({ \
+    Entity *newMemory = (Entity *)allocEntityMemory(sizeof(Type)); \
+    newMemory != NULL ? (ctor((Type *)entityOperatorNewAt(sizeof(Type), newMemory), ##__VA_ARGS__), newMemory) \
+                      : newMemory; \
+})
+#endif
+
 EXTERN_C_END
 
 #endif /* DTBE_TASK_ENTITY_H */

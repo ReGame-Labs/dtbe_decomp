@@ -3,11 +3,14 @@
 
 #include "common.h"
 #include "battle/game_classes.h"
+#include "engine/math/grid_vertex.h"
 #include "engine/math/sin_cos.h"
 #include "gte.h"
 #include "engine/gfx/camera.h"
 #include "engine/gfx/prim_buffer.h"
+#include "engine/gfx/prim/build_line_f3.h"
 #include "engine/gfx/prim/build_line_g2.h"
+#include "engine/gfx/sprite.h"
 
 SeraphimonSpecial2Effect *SeraphimonSpecial2Effect_init(SeraphimonSpecial2Effect *this, Fighter *fighter);
 Unk800AFD78 *func_800AFD78(Unk800AFD78 *this, Fighter *fighter, Fight *fight);
@@ -258,19 +261,21 @@ typedef struct SeraphimonSpecial1Hitbox {
     /* 0x038 */ CollisionSphere unk38;
     /* 0x080 */ Fighter *fighter;
     /* 0x084 */ Fight *list;
-    /* 0x088 */ Vec3 position;
-    /* 0x094 */ u8 unk94[0x98 - 0x94];
-    /* 0x098 */ Vec3 velocity;
-    /* 0x0A4 */ u8 unkA4[0x138 - 0xA4];
+    /* 0x088 */ VECTOR position; /* the draw copies its four words */
+    /* 0x098 */ VECTOR velocity;
+    /* 0x0A8 */ GridVertex armPoints[16]; /* four per arm (arm i from [i * 4]), before the arm's turn: x out from the
+                                           * center (0, then 0x40, 0x90 and 0x100 plus up to 0x3F), y jittered */
+    /* 0x128 */ s16 armRows[4];  /* the texture row (0 to 2) of each arm's strip */
+    /* 0x130 */ s16 armTurns[4]; /* each arm's angle on top of its quarter turn (0 to 0x3FF) */
     /* 0x138 */ s32 unk138;
     /* 0x13C */ s32 unk13C;
     /* 0x140 */ s32 facing; /* the character's (Fighter_getFacing) */
     /* 0x144 */ s32 speed; /* the velocity's length */
-    /* 0x148 */ s32 unk148;
-    /* 0x14C */ s32 unk14C;
+    /* 0x148 */ s32 distance; /* how far it has flown: the tick deletes it past 0x2000 */
+    /* 0x14C */ s32 frame;    /* frames since it was spawned */
     /* 0x150 */ s16 vramY; /* the character's 0x440 (Fighter_getVramY) */
     /* 0x152 */ u8 unk152[0x154 - 0x152];
-    /* 0x154 */ s32 unk154;
+    /* 0x154 */ s32 hasHit; /* set when it hits a fighter: the tick no longer enables the sphere */
 } SeraphimonSpecial1Hitbox;
 
 SeraphimonSpecial1Hitbox *SeraphimonSpecial1Hitbox_init(SeraphimonSpecial1Hitbox *this, Fighter *fighter,
@@ -763,10 +768,10 @@ SeraphimonSpecial1Hitbox *SeraphimonSpecial1Hitbox_init(SeraphimonSpecial1Hitbox
     this->unk138 = 0;
     this->unk13C = 0;
     this->speed = vecGetLength(velocity);
-    this->unk148 = 0;
-    this->unk14C = 0;
+    this->distance = 0;
+    this->frame = 0;
     this->vramY = Fighter_getVramY(fighter);
-    this->unk154 = 0;
+    this->hasHit = 0;
     this->unk38.entity = &this->entity;
     if (Fighter_getSide(this->fighter) == 0) {
         Fight_addSide0Shape(list, &this->unk38.link);
@@ -803,7 +808,7 @@ static inline Entity *func_800AF5A4_newFlash(SeraphimonSpecial1Hitbox *owner) {
     Entity *child = allocEntityMemory(0x58);
 
     if (child != NULL) {
-        func_8006D4D4_init(entityOperatorNewAt(0x58, child), (VECTOR *)&owner->position);
+        func_8006D4D4_init(entityOperatorNewAt(0x58, child), &owner->position);
     }
     return child;
 }
@@ -814,18 +819,18 @@ static inline Entity *func_800AF5A4_newBurst(SeraphimonSpecial1Hitbox *owner, s3
     Entity *child = allocEntityMemory(0x3C);
 
     if (child != NULL) {
-        ParticleBurst_init(entityOperatorNewAt(0x3C, child), 4, &owner->position, radius, 0xA0, 8, 0x808080);
+        ParticleBurst_init(entityOperatorNewAt(0x3C, child), 4, (Vec3 *)&owner->position, radius, 0xA0, 8, 0x808080);
     }
     return child;
 }
 
-/* On a hit: Hit_apply with sum; when sum belongs to an entity of kind 0x10000 (entityGetKind), sets 0x154, disables
+/* On a hit: Hit_apply with sum; when sum belongs to an entity of kind 0x10000 (entityGetKind), sets hasHit, disables
  * the sphere and adds a flash at the position if the opponent guards (Fighter_isGuarding), else a burst of 8 of
  * radius velocity.vx / 4. */
 void SeraphimonSpecial1Hitbox_hit(SeraphimonSpecial1Hitbox *this, CollisionSphere *sum) {
     Hit_apply(&this->unk18, sum);
     if (sum->entity != NULL && entityGetKind(sum->entity) == ENTITY_KIND_FIGHTER) {
-        this->unk154 = 1;
+        this->hasHit = 1;
         this->unk38.flags.bits.disabled = 1;
         /* The match depends on the two news as inlines taking the owner (a ternary of their results). */
         entityAddSibling(&this->entity, Fighter_isGuarding(Fighter_getOpponent(this->fighter))
@@ -836,7 +841,102 @@ void SeraphimonSpecial1Hitbox_hit(SeraphimonSpecial1Hitbox *this, CollisionSpher
 
 INCLUDE_ASM("game/nonmatchings/fighters/seraphimon", SeraphimonSpecial1Hitbox_tick);
 
-INCLUDE_ASM("game/nonmatchings/fighters/seraphimon", SeraphimonSpecial1Hitbox_draw);
+/* Draws the special move 1's hitbox: a glow of four mirrored quarter squares of side frame * 16 (up to 0x100) around
+ * its position, then its four arms, each a strip of three quads along its points, turned by a quarter turn per arm
+ * plus the arm's own turn.
+ * The match depends on taking the camera as the s32 the vtable passes and casting it in a local, on the tpage store
+ * before the color in the arms' setup, and on armPoints being one array indexed i * 4 + j (with a [4][4] array,
+ * `j + 1` becomes an expression GCSE shares with the increment and the loop keeps j). */
+void SeraphimonSpecial1Hitbox_draw(SeraphimonSpecial1Hitbox *this, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    VECTOR position;
+    MatrixWords m;
+    u_long *ot;
+    void *packet;
+    s32 zShift;
+    u16 vramY;
+    s32 tpage;
+    s16 side;
+    s32 i;
+    s32 j;
+    s32 rowTop;
+    s32 rowBottom;
+
+    gte_loadRotTransKeepA1A3(SCRATCH_VIEW_MATRIX);
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    zShift = camera->zShift + 1;
+    side = this->frame;
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0x80;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0xBF;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0x3F;
+    shape.color = 0x404040;
+    vramY = this->vramY;
+    shape.flags = 10;
+    shape.clut = getClut(0x1C0, vramY + 0xFA);
+    tpage = getTPage(0, 1, 0x1C0, vramY);
+    shape.tpage = tpage;
+    position = this->position;
+    if (side > 16) {
+        side = 16;
+    }
+    side <<= 4;
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    corners[0].vx = corners[2].vx = position.vx - side;
+    corners[1].vx = corners[3].vx = position.vx;
+    corners[0].vy = corners[1].vy = position.vy - side;
+    corners[2].vy = corners[3].vy = position.vy;
+    corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = position.vz;
+    packet = buildPolyFT4(&shape, packet, ot, zShift);
+    corners[0].vx = corners[2].vx = side + position.vx;
+    packet = buildPolyFT4(&shape, packet, ot, zShift);
+    corners[0].vy = corners[1].vy = side + position.vy;
+    packet = buildPolyFT4(&shape, packet, ot, zShift);
+    corners[0].vx = corners[2].vx = position.vx - side;
+    packet = buildPolyFT4(&shape, packet, ot, zShift);
+
+    shape.tpage = tpage;
+    shape.color = 0xC08000;
+    shape.clut = getClut(0x1C0, vramY + 0xF9);
+    shape.flags = (shape.flags & ~3) | 9;
+    for (i = 0; i < 4; i++) {
+        m.words[0] = 0x1000;
+        m.words[1] = 0;
+        m.words[2] = 0x1000;
+        m.words[3] = 0;
+        m.words[4] = 0x1000;
+        m.m.t[0] = 0;
+        m.m.t[1] = 0;
+        m.m.t[2] = 0;
+        matrixSetRotationZ(&m.m, (i << 10) + this->armTurns[i]);
+        m.m.t[0] = position.vx;
+        m.m.t[1] = position.vy;
+        m.m.t[2] = position.vz;
+        setModelMatrix(&m.m);
+        rowTop = this->armRows[i] << 5;
+        rowBottom = rowTop + 0x1F;
+        for (j = 0; j < 3; j++) {
+            corners[0].vx = corners[2].vx = this->armPoints[i * 4 + j].vx;
+            corners[1].vx = corners[3].vx = this->armPoints[i * 4 + j + 1].vx;
+            corners[0].vy = this->armPoints[i * 4 + j].vy - 0x20;
+            corners[2].vy = this->armPoints[i * 4 + j].vy + 0x20;
+            corners[1].vy = this->armPoints[i * 4 + j + 1].vy - 0x20;
+            corners[3].vy = this->armPoints[i * 4 + j + 1].vy + 0x20;
+            UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = j * 0x15 + 0x40;
+            UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = j * 0x15 + 0x55;
+            UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = rowTop;
+            UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = rowBottom;
+            packet = buildPolyFT4(&shape, packet, ot, zShift);
+        }
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* Builds a special move 3 effect (virtual table D_8006B64C) for fighter and its fight. */
 Unk800AFD78 *func_800AFD78(Unk800AFD78 *this, Fighter *fighter, Fight *fight) {
@@ -845,7 +945,7 @@ Unk800AFD78 *func_800AFD78(Unk800AFD78 *this, Fighter *fighter, Fight *fight) {
     this->fighter = fighter;
     this->unk1C = fight;
     this->unk30 = 0;
-    this->unk34 = 0;
+    this->ticks = 0;
     this->unk38 = 0;
     this->vramY = Fighter_getVramY(fighter);
     return this;
@@ -861,30 +961,82 @@ void func_800AFDE8(Entity *this, s32 flags) {
 }
 
 /* The tick of func_800AFD78's effect: for 24 ticks it rerolls its nine offsets (-0x400..0x3FF, times 1 to 9, an
- * eighth of it) and its eight values (0, 1 or 2, a 3 counting as 2) from the fight's random numbers, then deletes
+ * eighth of it) and its eight strips (0, 1 or 2, a 3 counting as 2) from the fight's random numbers, then deletes
  * itself. */
 void func_800AFE3C(Unk800AFD78 *this) {
     s32 i;
     s32 value;
 
-    if (this->unk34 < 24) {
+    if (this->ticks < 24) {
         for (i = 0; i < 9; i++) {
-            this->unk4C[i] = ((s32)((mersenneTwisterGenerate(&this->unk1C->random) & 0x7FF) - 0x400) * (i + 1)) >> 3;
+            this->bends[i] = ((s32)((mersenneTwisterGenerate(&this->unk1C->random) & 0x7FF) - 0x400) * (i + 1)) >> 3;
         }
         for (i = 0; i < 8; i++) {
             value = mersenneTwisterGenerate(&this->unk1C->random) & 3;
             if (value == 3) {
                 value = 2;
             }
-            this->unk3C[i] = value;
+            this->strips[i] = value;
         }
-        this->unk34++;
+        this->ticks++;
     } else {
         entityDelete(&this->entity);
     }
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/seraphimon", func_800AFF40);
+/* Draws the special move 3 effect of func_800AFD78: a column of 8 quads above the opponent's position, each 0x100
+ * high and ticks * 32 wide, bent by the random x offsets in bends and textured with the 0x20-wide strip of the texture
+ * page at (0x1C0, vramY) that strips picks (rows 0x40 to 0x7F), fading with (24 - ticks) * 8. The camera comes as an
+ * s32, as in SeraphimonSpecial1Hitbox_draw (a Camera * parameter schedules its ot and zShift loads late). */
+void func_800AFF40(Unk800AFD78 *this, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    Vec3 pos;
+    u8 *packet;
+    u_long *ot;
+    s32 zShift;
+    s32 shade;
+    s32 halfWidth;
+    s32 i;
+    u16 vramY;
+
+    gte_loadRotTrans(SCRATCH_VIEW_MATRIX);
+    ot = camera->ot.slots;
+    packet = PRIM_BUFFER_FREE;
+    zShift = camera->zShift + 1;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0x3F;
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0x40;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0x7F;
+    shape.flags = SPRITE_SEMI_TRANS | 1;
+    shade = (24 - this->ticks) * 8;
+    shape.color = (shade >> 1) | (shade << 8) | (shade << 16);
+    vramY = this->vramY;
+    shape.clut = getClut(0x1C0, vramY + 0xFF);
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
+    Fighter_getOpponentPosition(this->fighter, &pos);
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0x40;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0x7F;
+    halfWidth = this->ticks << 4;
+    for (i = 1; i < 9; i++) {
+        UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = (this->strips[i - 1] << 5) + 0x80;
+        UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = (this->strips[i - 1] << 5) + 0x9F;
+        corners[0].vx = this->bends[i] + (pos.vx - halfWidth);
+        corners[1].vx = this->bends[i] + (pos.vx + halfWidth);
+        corners[2].vx = this->bends[i - 1] + (pos.vx - halfWidth);
+        corners[3].vx = this->bends[i - 1] + (pos.vx + halfWidth);
+        corners[0].vy = corners[1].vy = pos.vy - (i << 8);
+        corners[2].vy = corners[3].vy = pos.vy - ((i - 1) << 8);
+        corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = pos.vz;
+        packet = buildPolyFT4(&shape, packet, ot, zShift);
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* Builds a special move 3 effect (virtual table D_8006B624) for fighter and its fight. */
 Unk800B01AC *func_800B01AC(Unk800B01AC *this, Fighter *fighter, Fight *fight) {
@@ -953,7 +1105,65 @@ void func_800B05D0(Unk800B01AC *this, s32 arg) {
     }
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/seraphimon", func_800B0640);
+/* Puts point at radius from center, at angle (of 4096 a turn) in the xy plane. */
+static inline void setOnCircle(SVECTOR *point, Vec3 *center, s32 angle, s32 radius) {
+    point->vx = center->vx + ((COS_SIN_TABLE[angle & 0xFFF].cos * radius) >> 12);
+    point->vy = center->vy + ((COS_SIN_TABLE[angle & 0xFFF].sin * radius) >> 12);
+    point->vz = center->vz;
+}
+/* Puts point i of a circle of 16 around center (a 16th of a turn apart) at radius. */
+static inline void setCirclePoint(SVECTOR *points, s32 i, Vec3 *center, s32 radius) {
+    setOnCircle(&points[i], center, i << 8, radius);
+}
+/* Projects shape as a semi-transparent triangle (rate 1) into packet. */
+static inline void *buildSemiTransPolyG3(PolyG3Shape *shape, void *packet, u_long *ot, s32 zShift) {
+    shape->flags = (shape->flags & ~SPRITE_ABR_MASK) | SPRITE_SEMI_TRANS | 1;
+    return buildPolyG3(shape, packet, ot, zShift);
+}
+/* Draws the special move 3 effect of func_800B050C: a fan of 16 semi-transparent triangles, a disc of radius
+ * (ticks + 10) * 32 around the opponent's position 0x80 up, (16 - ticks) * 15 bright at the centre (half that in red
+ * and green) and black at the rim. */
+void func_800B0640(Unk800B050C *this, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    PolyG3Shape shape;
+    SVECTOR rim[17];
+    SVECTOR center;
+    Vec3 pos;
+    u8 *packet;
+    s32 zShift;
+    u_long *ot;
+    s32 shade;
+    s32 radius;
+    s32 i;
+
+    gte_loadRotTrans(SCRATCH_VIEW_MATRIX);
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    zShift = camera->zShift + 1;
+    shape.flags = 0;
+    shade = (16 - this->ticks) * 15;
+    radius = (this->ticks + 10) << 5;
+    Fighter_getOpponentPosition(this->fighter, &pos);
+    pos.vy -= 0x80;
+    center.vx = pos.vx;
+    center.vy = pos.vy;
+    center.vz = pos.vz;
+    for (i = 0; i <= 16; i++) {
+        setCirclePoint(rim, i, &pos, radius);
+    }
+    for (i = 0; i < 16; i++) {
+        shape.corners[0] = &center;
+        shape.corners[1] = &rim[i];
+        shape.corners[2] = &rim[i + 1];
+        /* The match depends on the color being computed here: gcse hoists its two shifts of shade before loop.c
+         * moves the rest out, the game's order. */
+        shape.colors[0] = (shade >> 1) | ((shade >> 1) << 8) | (shade << 16);
+        shape.colors[1] = 0;
+        shape.colors[2] = 0;
+        packet = buildSemiTransPolyG3(&shape, packet, ot, zShift);
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 INCLUDE_RODATA("game/nonmatchings/fighters/seraphimon", D_8006B5FC);
 INCLUDE_RODATA("game/nonmatchings/fighters/seraphimon", D_8006B624);

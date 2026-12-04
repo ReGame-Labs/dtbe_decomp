@@ -1,4 +1,6 @@
-/* The guide (the task "Guide Logo", title/guide.tim): the minigames' explanations. */
+/* The guide (the task "Guide Logo", title/guide.tim): the minigames' explanations. Built as C++: the task has
+ * g++'s destructor and virtual table, and the destructor deletes the host through g++'s virtual delete (tested
+ * for NULL). */
 
 #include "common.h"
 #include <libetc.h>
@@ -18,51 +20,32 @@
 #include "engine/system/memory.h"
 #include "engine/task/entity.h"
 #include "engine/text/font.h"
+#include "title/guide.h"
 #include "title/title_classes.h"
 
-/* The guide logo task, which guideLogoTaskInit sets up: the host explains a bonus game in a window, typing
- * its text a character a frame, four lines a page. */
-typedef struct GuideLogoTask {
-    /* 0x000 */ Task task;
-    /* 0x020 */ s32 updateArg; /* the argument of the last update */
-    /* 0x024 */ EntityGroup entities;
-    /* 0x034 */ TitleChara *chara; /* the guide's host (title_chara.c) */
-    /* 0x038 */ u32 sound; /* a sound's handle (stopSound) */
-    /* 0x03C */ Camera camera;
-    /* 0x078 */ MatrixWords view; /* GuideLogoTask_tick looks at the guide through it */
-    /* 0x098 */ VECTOR unk98;
-    /* 0x0A8 */ MersenneTwister random;
-    /* 0xA6C */ u16 frame; /* counted every tick: the strips and the page mark follow it */
-    /* 0xA6E */ s16 leaving; /* -1 once the guide fades out to leave */
-    /* 0xA70 */ s16 leaveFrame; /* frames since it started leaving */
-    /* 0xA72 */ s16 typeDelay; /* counts to 0x21 before the typing starts */
-    /* 0xA74 */ u16 bonusGame; /* guideLogoTaskInit's argument: which text (GUIDE_TEXTS) and pictures */
-    /* 0xA76 */ u16 typeAll; /* the confirm button set it: type the rest of the page at once */
-    /* 0xA78 */ u16 typed; /* characters typed so far */
-    /* 0xA7A */ u16 nextPageCount; /* the next page's first character count, and nextPageText its text */
-    /* 0xA7C */ u16 pageCount; /* the page's, and pageText its text */
-    /* 0xA7E */ u8 unkA7E[0xA80 - 0xA7E];
-    /* 0xA80 */ u8 *nextPageText; /* in the text of bonusGame */
-    /* 0xA84 */ u8 *pageText;
-    /* 0xA88 */ s16 pageFull; /* GuideLogoTask_drawPageMark draws its blinking mark while it is set */
-    /* 0xA8A */ s16 textDone; /* the whole text is out: the confirm button leaves */
-    /* 0xA8C */ u32 playedVoices; /* a bit per voice tag already played (GuideLogoTask_typeText) */
-} GuideLogoTask;
-
-
-extern TickTaskVtable GUIDE_LOGO_TASK_VTABLE;
+EXTERN_C_BEGIN
 extern u8 *GUIDE_TEXTS[]; /* the guides' texts, by bonus game */
 
-void GuideLogoTask_createModel(GuideLogoTask *this);
-void GuideLogoTask_startText(void *this);
-void func_80072560(GuideLogoTask *this);
-void GuideLogoTask_resetText(GuideLogoTask *this);
+void GuideLogoTask_createModel(GuideLogoTask *task);
+void GuideLogoTask_startText(GuideLogoTask *task);
+void func_80072560(GuideLogoTask *task);
+void GuideLogoTask_resetText(GuideLogoTask *task);
 void func_80073208(void);
-void GuideLogoTask_drawBonusGamePicture(GuideLogoTask *this);
-void GuideLogoTask_drawTextWindow(GuideLogoTask *this);
-void GuideLogoTask_typeText(GuideLogoTask *this);
-void GuideLogoTask_drawPageMark(GuideLogoTask *this);
-void GuideLogoTask_clearLeaving(GuideLogoTask *this);
+void GuideLogoTask_drawBonusGamePicture(GuideLogoTask *task);
+void GuideLogoTask_drawTextWindow(GuideLogoTask *task);
+void GuideLogoTask_typeText(GuideLogoTask *task);
+void GuideLogoTask_drawPageMark(GuideLogoTask *task);
+void GuideLogoTask_clearLeaving(GuideLogoTask *task);
+SprtColorWords *guideDrawImage(u_long *ot, s32 x, s32 y, TitleImage *image);
+void guideDrawSideStrips(u_long *ot, s32 frame);
+void GuideLogoTask_readPads(GuideLogoTask *task);
+void GuideLogoTask_drawExplanation(GuideLogoTask *task);
+void GuideLogoTask_drawScreen(GuideLogoTask *task);
+void func_800726E4(void);
+void func_800728D0(void);
+void func_80073200(void);
+void GuideLogoTask_tickLeaving(GuideLogoTask *task);
+EXTERN_C_END
 
 /* The minigames' explanations, which GUIDE_TEXTS points into. */
 INCLUDE_RODATA("title/nonmatchings/guide", STR_GUIDE_TEXTS);
@@ -127,13 +110,11 @@ void guideDrawSideStrips(u_long *ot, s32 frame) {
 /* The guide logo task for bonusGame: its entities, a camera of 12 slots and the random generator, a 320 by 240
  * black screen, both pads reset (repeat after 16 frames, every 8), /title/guide.tim in VRAM, the host and the
  * text; then a fade in over 20 frames, the guide's voices loaded and sound 0x8006 played. */
-GuideLogoTask *guideLogoTaskInit(GuideLogoTask *this, SystemContext *context, u16 bonusGame) {
+GuideLogoTask::GuideLogoTask(SystemContext *context, u16 bonusGame) : Task(0x2000, "Guide Logo") {
     Display *display;
     PadManager *pads;
     u32 *tims;
 
-    taskInit(&this->task, 0x2000, "Guide Logo");
-    this->task.vtable = &GUIDE_LOGO_TASK_VTABLE.task;
     entityGroupInit(&this->entities);
     cameraInit(&this->camera, 12);
     mersenneTwisterInit(&this->random);
@@ -150,7 +131,7 @@ GuideLogoTask *guideLogoTaskInit(GuideLogoTask *this, SystemContext *context, u1
     resetPads(pads);
     padManagerSetRepeat(pads, 16, 8);
     seedRandom(&this->random);
-    tims = loadFile("title/guide.tim");
+    tims = (u32 *)loadFile("title/guide.tim");
     uploadTims(tims);
     mainHeapFree(tims);
     GuideLogoTask_clearLeaving(this);
@@ -166,13 +147,11 @@ GuideLogoTask *guideLogoTaskInit(GuideLogoTask *this, SystemContext *context, u1
     soundControlLoadSound(&SOUND_CONTROL, 0x8006, 1);
     soundControlPlaySound(&SOUND_CONTROL, 0x8006, 0);
     this->sound = 0;
-    return this;
 }
 
 /* The destructor of the guide logo task: stops its sound, unloads the sounds, deletes the host, fades the
- * screen in, then destroys the camera, the entities and the task. */
-void GuideLogoTask_destroy(GuideLogoTask *this, s32 flags) {
-    this->task.vtable = &GUIDE_LOGO_TASK_VTABLE.task;
+ * screen in, then destroys the camera and the entities; g++ then destroys the Task. */
+GuideLogoTask::~GuideLogoTask() {
     stopSound(this->sound);
     soundControlUnloadSeps(&SOUND_CONTROL);
     soundControlUnloadVabs(&SOUND_CONTROL);
@@ -180,7 +159,6 @@ void GuideLogoTask_destroy(GuideLogoTask *this, s32 flags) {
     fadeControlFadeIn(&FADE_CONTROL, 0);
     cameraDestroy(&this->camera, DESTROY_BASES);
     entityGroupDestroy(&this->entities, DESTROY_BASES);
-    taskDestroy(&this->task, flags);
 }
 
 INCLUDE_RODATA("title/nonmatchings/guide", GUIDE_CAMERA_UP);
@@ -191,36 +169,36 @@ INCLUDE_ASM("title/nonmatchings/guide", GuideLogoTask_tick);
 
 /* Reads both pads: the cancel button starts leaving (fade out, the host's action 1); the confirm button sets
  * typeAll or plays the host's action 9, and leaves too once textDone is set. */
-void GuideLogoTask_readPads(GuideLogoTask *this) {
+void GuideLogoTask_readPads(GuideLogoTask *task) {
     PadManager *pads = PAD_MANAGER_INSTANCE;
     s32 port;
 
     for (port = 0; port < 2; port++) {
         u32 pressed = padManagerGetPressed(pads, port);
 
-        if ((pressed & PAD_CANCEL) && this->leaving == 0) {
-            this->leaving = -1;
+        if ((pressed & PAD_CANCEL) && task->leaving == 0) {
+            task->leaving = -1;
             fadeControlFadeOut(&FADE_CONTROL, 0x1E);
-            TitleChara_setAction(this->chara, 1);
+            TitleChara_setAction(task->chara, 1);
         }
         if (pressed & PAD_CONFIRM) {
-            if (this->pageFull == 0) {
-                this->typeAll = 1;
-            } else if (TitleChara_getAction(this->chara) == TITLE_CHARA_IDLE) {
-                TitleChara_setAction(this->chara, 9);
+            if (task->pageFull == 0) {
+                task->typeAll = 1;
+            } else if (TitleChara_getAction(task->chara) == TITLE_CHARA_IDLE) {
+                TitleChara_setAction(task->chara, 9);
             }
-            if (this->textDone != 0 && this->leaving == 0) {
-                this->leaving = -1;
+            if (task->textDone != 0 && task->leaving == 0) {
+                task->leaving = -1;
                 fadeControlFadeOut(&FADE_CONTROL, 0x1E);
-                TitleChara_setAction(this->chara, 1);
+                TitleChara_setAction(task->chara, 1);
             }
         }
     }
 }
 
 /* Makes the guide's host (TitleChara_init), seen by its camera, at position turned by rotation. */
-static inline TitleChara *guideNewChara(GuideLogoTask *this, Vec3 *position, Vec3 *rotation) {
-    return (TitleChara *)NEW_ENTITY(sizeof(TitleChara), TitleChara_init, &this->camera, position, rotation);
+static inline TitleChara *guideNewChara(GuideLogoTask *task, Vec3 *position, Vec3 *rotation) {
+    return (TitleChara *)NEW_ENTITY_OF(TitleChara, TitleChara_init, &task->camera, position, rotation);
 }
 
 /* Sets the view to the identity and 0x98 to (0xC00, 0xC00, 0xC00), then makes the host at
@@ -228,58 +206,58 @@ static inline TitleChara *guideNewChara(GuideLogoTask *this, Vec3 *position, Vec
  * guideNewChara taking the position as a parameter: its copy keeps the address in $s2 across the allocation
  * (the rotation, at frame offset 0x10, gets integrate.c's constant equivalence and is folded back into
  * `sp + 0x20`; the position, at offset 0, does not). */
-void GuideLogoTask_createModel(GuideLogoTask *this) {
+void GuideLogoTask_createModel(GuideLogoTask *task) {
     Vec3 position;
     Vec3 rotation;
     TitleChara *chara;
 
-    this->view.words[0] = ONE;
-    this->view.words[1] = 0;
-    this->view.words[2] = ONE;
-    this->view.words[3] = 0;
-    this->view.words[4] = ONE;
-    this->view.m.t[0] = 0;
-    this->view.m.t[1] = 0;
-    this->view.m.t[2] = 0;
-    this->unk98.vx = 0xC00;
-    this->unk98.vy = 0xC00;
-    this->unk98.vz = 0xC00;
-    this->unk98.pad = 0;
+    task->view.words[0] = ONE;
+    task->view.words[1] = 0;
+    task->view.words[2] = ONE;
+    task->view.words[3] = 0;
+    task->view.words[4] = ONE;
+    task->view.m.t[0] = 0;
+    task->view.m.t[1] = 0;
+    task->view.m.t[2] = 0;
+    task->unk98.vx = 0xC00;
+    task->unk98.vy = 0xC00;
+    task->unk98.vz = 0xC00;
+    task->unk98.pad = 0;
     position.vx = -0x100;
     position.vy = 0;
     position.vz = 0;
     rotation.vx = 0;
     rotation.vy = 0x78E;
     rotation.vz = 0;
-    chara = guideNewChara(this, &position, &rotation);
-    this->chara = chara;
+    chara = guideNewChara(task, &position, &rotation);
+    task->chara = chara;
     if (chara != NULL) {
-        entityGroupAppend(&this->entities, &chara->entity);
+        entityGroupAppend(&task->entities, &chara->entity);
     }
-    this->chara->interruptible = 1;
+    task->chara->interruptible = 1;
 }
 
 /* Calls the empty func_80073208, then GuideLogoTask_resetText, which resets the typing (typeAll to textDone). */
-void GuideLogoTask_startText(void *this) {
+void GuideLogoTask_startText(GuideLogoTask *task) {
     func_80073208();
-    GuideLogoTask_resetText(this);
+    GuideLogoTask_resetText(task);
 }
 
 /* A frame of the guide: draws the blinking mark, counts typeDelay up to 0x21 and then runs
  * GuideLogoTask_typeText, then runs GuideLogoTask_drawBonusGamePicture and GuideLogoTask_drawTextWindow. */
-void GuideLogoTask_drawExplanation(GuideLogoTask *this) {
-    GuideLogoTask_drawPageMark(this);
-    if (this->typeDelay > 0x20) {
-        GuideLogoTask_typeText(this);
+void GuideLogoTask_drawExplanation(GuideLogoTask *task) {
+    GuideLogoTask_drawPageMark(task);
+    if (task->typeDelay > 0x20) {
+        GuideLogoTask_typeText(task);
     } else {
-        this->typeDelay++;
+        task->typeDelay++;
     }
-    GuideLogoTask_drawBonusGamePicture(this);
-    GuideLogoTask_drawTextWindow(this);
+    GuideLogoTask_drawBonusGamePicture(task);
+    GuideLogoTask_drawTextWindow(task);
 }
 
 /* An empty function that guideLogoTaskInit calls with the task. */
-void func_80072560(GuideLogoTask *this) {
+void func_80072560(GuideLogoTask *task) {
 }
 
 extern TitleImage GUIDE_IMAGES[];
@@ -287,16 +265,16 @@ extern TitleImage GUIDE_IMAGES[];
 /* Draws the guide logo screen: guideDrawSideStrips's strips at the frame count, picture 4 + bonusGame (the
  * game's title) and picture 14 of GUIDE_IMAGES, then the 0x140 x 0xF0 picture at (0, 0) of texture pages 6
  * and 7 (RankingTask_draw's shape). */
-void GuideLogoTask_drawScreen(GuideLogoTask *this) {
-    u_long *ot = this->camera.ot.head;
+void GuideLogoTask_drawScreen(GuideLogoTask *task) {
+    u_long *ot = task->camera.ot.head;
     TitleImage *pictures;
     SPRT *sprt;
     DR_TPAGE *tpage;
 
-    guideDrawSideStrips(ot, this->frame);
+    guideDrawSideStrips(ot, task->frame);
     /* The match depends on the table in a local, set after the first call (it then keeps s1). */
     pictures = GUIDE_IMAGES;
-    sprt = (SPRT *)guideDrawImage(ot, 0x2F, 0xD, &pictures[(u16)(this->bonusGame + 4)]);
+    sprt = (SPRT *)guideDrawImage(ot, 0x2F, 0xD, &pictures[(u16)(task->bonusGame + 4)]);
     setRGB0(sprt, 0x80, 0x80, 0x80);
     sprt = (SPRT *)guideDrawImage(ot, 0x46, 0xD1, &pictures[14]);
     setRGB0(sprt, 0x80, 0x80, 0x80);
@@ -327,10 +305,10 @@ void func_800726E4(void) {
 /* Draws the bonus game's picture in its frame: the 0x6C by 0x4F frame at (0x9E, 0x30) of texture page 0x18 (clut
  * at (0x200, 0x1FF)), then the 0x50 by 0x40 picture of bonusGame at (0xAA, 0x36) of page 0x16, from its texel
  * column (u 0, 0x50 or 0xA0) and with its clut. */
-void GuideLogoTask_drawBonusGamePicture(GuideLogoTask *this) {
+void GuideLogoTask_drawBonusGamePicture(GuideLogoTask *task) {
     DVECTOR uvs[3] = { { 0, 0 }, { 0x50, 0 }, { 0xA0, 0 } }; /* each picture's (u, v) */
     DVECTOR cluts[3] = { { 0x180, 0x1FF }, { 0x180, 0x1FE }, { 0x180, 0x1FD } }; /* its clut's (x, y) */
-    u_long *ot = this->camera.ot.slots;
+    u_long *ot = task->camera.ot.slots;
     DR_TPAGE *tpage;
     SPRT *sprt;
 
@@ -346,11 +324,11 @@ void GuideLogoTask_drawBonusGamePicture(GuideLogoTask *this) {
     tpage = allocDrTpage(0x16);
     sprt = allocSprt();
     setRGB0(sprt, 0x80, 0x80, 0x80);
-    sprt->u0 = uvs[this->bonusGame].vx;
-    sprt->v0 = uvs[this->bonusGame].vy;
+    sprt->u0 = uvs[task->bonusGame].vx;
+    sprt->v0 = uvs[task->bonusGame].vy;
     setXY0(sprt, 0xAA, 0x36);
     setWH(sprt, 0x50, 0x40);
-    sprt->clut = getClut(cluts[this->bonusGame].vx, cluts[this->bonusGame].vy);
+    sprt->clut = getClut(cluts[task->bonusGame].vx, cluts[task->bonusGame].vy);
     AddPrim(ot, sprt);
     AddPrim(ot, tpage);
 }
@@ -364,34 +342,32 @@ INCLUDE_RODATA("title/nonmatchings/guide", GUIDE_WINDOW_CORNERS);
 INCLUDE_ASM("title/nonmatchings/guide", GuideLogoTask_drawTextWindow);
 
 /* Resets the typing to the first page of the bonus game's text (GUIDE_TEXTS). */
-void GuideLogoTask_resetText(GuideLogoTask *this) {
+void GuideLogoTask_resetText(GuideLogoTask *task) {
     u8 *value;
 
-    this->typeAll = 0;
-    this->typed = 0;
-    this->nextPageCount = 0;
-    this->pageCount = 0;
-    value = GUIDE_TEXTS[this->bonusGame];
-    this->pageFull = 0;
-    this->textDone = 0;
-    this->nextPageText = value;
-    this->pageText = value;
+    task->typeAll = 0;
+    task->typed = 0;
+    task->nextPageCount = 0;
+    task->pageCount = 0;
+    value = GUIDE_TEXTS[task->bonusGame];
+    task->pageFull = 0;
+    task->textDone = 0;
+    task->nextPageText = value;
+    task->pageText = value;
 }
 
 /* A TextPrinter's virtual putChar, inlined as the game has it (the virtual table read from the stack). */
 #define TEXT_PUT_CHAR(printer, x, y, code) \
-    (printer).printer.vtable->putChar.func((u8 *)&(printer) + (printer).printer.vtable->putChar.delta, x, y, code)
+    (printer).vtable->putChar.func((u8 *)&(printer) + (printer).vtable->putChar.delta, x, y, code)
 
 /* Types out the guide's text (GUIDE_TEXTS by bonusGame) a character more each frame, four lines of 16 columns
  * a page, from (0x20, 0x86); the confirm button turns a full page. Tags: "<cN>" sets one of five colours,
  * "<i" and two more characters skip a column, "<vN>" plays voice N once (and the host's TITLE_CHARA_TALK).
  * The match depends on three forms: each colour case calls setColor itself, with its text++ after the call
  * (cross-jumping merges the calls' tails and leaves the virtual table read in each case); `c - '0'` switched
- * on, not stored (one register for the character and the index); the destructor's address taken into a local
- * (gcse then keeps the printer's address in $s4 across the loop). */
-void GuideLogoTask_typeText(GuideLogoTask *this) {
-    TextPrinter printer;
-    Printer *base;
+ * on, not stored (one register for the character and the index); the printer declared after the strlen (g++
+ * then keeps its address for the destructor in $s4 across the loop). */
+void GuideLogoTask_typeText(GuideLogoTask *task) {
     s32 x = 0x20;
     s32 y = 0x86;
     s32 column = 0;
@@ -404,48 +380,48 @@ void GuideLogoTask_typeText(GuideLogoTask *this) {
     u8 *text;
     u32 c;
     u32 voice;
-    u_long *ot = this->camera.ot.slots;
+    u_long *ot = task->camera.ot.slots;
     PadManager *pads = PAD_MANAGER_INSTANCE;
 
-    length = strlen(GUIDE_TEXTS[this->bonusGame]);
-    textPrinterInit(&printer, ot);
+    length = strlen((char *)GUIDE_TEXTS[task->bonusGame]); /* the SDK's string functions take char */
+    TextPrinter printer(ot);
 #if VERSION_JP
-    textPrinterSetShadow(&printer, 1);
-    textPrinterSetShadowColor(&printer, 0x404040);
+    printer.setShadow(1);
+    printer.setShadowColor(0x404040);
 #endif
     line = 0;
 #if !VERSION_JP
     narrow = 0;
 #endif
-    if (this->pageFull == 0) {
-        this->typed++;
-        if (this->typed > length) {
+    if (task->pageFull == 0) {
+        task->typed++;
+        if (task->typed > length) {
 #if VERSION_JP
-            this->typed = length >> 1;
+            task->typed = length >> 1;
 #else
-            this->typed = length;
+            task->typed = length;
 #endif
         }
     }
-    if ((padManagerGetPressed(pads, -1) & PAD_CONFIRM) && this->pageFull != 0) {
-        this->pageFull = 0;
-        this->typeAll = 0;
-        this->pageCount = this->nextPageCount;
-        this->pageText = this->nextPageText;
+    if ((padManagerGetPressed(pads, -1) & PAD_CONFIRM) && task->pageFull != 0) {
+        task->pageFull = 0;
+        task->typeAll = 0;
+        task->pageCount = task->nextPageCount;
+        task->pageText = task->nextPageText;
     }
-    count = this->pageCount;
-    text = this->pageText;
+    count = task->pageCount;
+    text = task->pageText;
     for (;;) {
         c = *text++;
         if (c == 0) {
-            this->textDone = 1;
+            task->textDone = 1;
             break;
         }
-        if (this->typeAll == 0) {
-            if (count >= this->typed) {
+        if (task->typeAll == 0) {
+            if (count >= task->typed) {
                 break;
             }
-        } else if (this->pageFull != 0) {
+        } else if (task->pageFull != 0) {
             break;
         }
         switch (c) {
@@ -499,48 +475,48 @@ void GuideLogoTask_typeText(GuideLogoTask *this) {
             case 'v':
                 c = *text++;
                 voice = c - '0';
-                if (!(this->playedVoices & (1 << voice))) {
-                    if (this->sound != 0) {
-                        stopSound(this->sound);
+                if (!(task->playedVoices & (1 << voice))) {
+                    if (task->sound != 0) {
+                        stopSound(task->sound);
                     }
                     switch (voice) {
                     case 0:
-                        this->sound = soundControlPlaySound(&SOUND_CONTROL, 0x2F, 0);
+                        task->sound = soundControlPlaySound(&SOUND_CONTROL, 0x2F, 0);
                         break;
                     case 1:
-                        this->sound = soundControlPlaySound(&SOUND_CONTROL, 0x30, 0);
+                        task->sound = soundControlPlaySound(&SOUND_CONTROL, 0x30, 0);
                         break;
                     case 2:
-                        this->sound = soundControlPlaySound(&SOUND_CONTROL, 0x32, 0);
+                        task->sound = soundControlPlaySound(&SOUND_CONTROL, 0x32, 0);
                         break;
                     case 3:
-                        this->sound = soundControlPlaySound(&SOUND_CONTROL, 0x33, 0);
+                        task->sound = soundControlPlaySound(&SOUND_CONTROL, 0x33, 0);
                         break;
                     case 4:
-                        this->sound = soundControlPlaySound(&SOUND_CONTROL, 0x34, 0);
+                        task->sound = soundControlPlaySound(&SOUND_CONTROL, 0x34, 0);
                         break;
                     case 5:
-                        this->sound = soundControlPlaySound(&SOUND_CONTROL, 0x35, 0);
+                        task->sound = soundControlPlaySound(&SOUND_CONTROL, 0x35, 0);
                         break;
                     case 6:
-                        this->sound = soundControlPlaySound(&SOUND_CONTROL, 0x36, 0);
+                        task->sound = soundControlPlaySound(&SOUND_CONTROL, 0x36, 0);
                         break;
                     case 7:
-                        this->sound = soundControlPlaySound(&SOUND_CONTROL, 0x37, 0);
+                        task->sound = soundControlPlaySound(&SOUND_CONTROL, 0x37, 0);
                         break;
                     case 8:
-                        this->sound = soundControlPlaySound(&SOUND_CONTROL, 0x38, 0);
+                        task->sound = soundControlPlaySound(&SOUND_CONTROL, 0x38, 0);
                         break;
                     case 9:
-                        this->sound = soundControlPlaySound(&SOUND_CONTROL, 0x39, 0);
+                        task->sound = soundControlPlaySound(&SOUND_CONTROL, 0x39, 0);
                         break;
                     case 'a' - '0':
-                        this->sound = soundControlPlaySound(&SOUND_CONTROL, 0x3E, 0);
+                        task->sound = soundControlPlaySound(&SOUND_CONTROL, 0x3E, 0);
                         break;
                     }
-                    TitleChara_setVoice(this->chara, this->sound);
-                    TitleChara_setAction(this->chara, TITLE_CHARA_TALK);
-                    this->playedVoices |= 1 << voice;
+                    TitleChara_setVoice(task->chara, task->sound);
+                    TitleChara_setAction(task->chara, TITLE_CHARA_TALK);
+                    task->playedVoices |= 1 << voice;
                 }
                 text++;
                 break;
@@ -550,8 +526,8 @@ void GuideLogoTask_typeText(GuideLogoTask *this) {
             if (IS_SJIS_LEAD(c)) {
                 c = (c << 8) | *text++;
             }
-            printer.printer.x = x;
-            printer.printer.y = y;
+            printer.x = x;
+            printer.y = y;
             TEXT_PUT_CHAR(printer, x, y, c);
 #if VERSION_JP
             x += 0x10;
@@ -581,15 +557,13 @@ void GuideLogoTask_typeText(GuideLogoTask *this) {
         if (line >= 4) {
             x = 0x20;
             y = 0x86;
-            this->pageFull = 1;
-            this->typed = count;
-            this->nextPageCount = count;
-            this->nextPageText = text;
-            this->typeAll = 0;
+            task->pageFull = 1;
+            task->typed = count;
+            task->nextPageCount = count;
+            task->nextPageText = text;
+            task->typeAll = 0;
         }
     }
-    base = &printer.printer;
-    printerDestroy(base, DESTROY_BASES);
 }
 
 /* An empty function that nothing calls. */
@@ -603,19 +577,19 @@ void func_80073208(void) {
 /* While pageFull is set, draws a 16 by 16 mark at (0x110, 0xB4) of texture page 0x17 that blinks every 8 frames
  * (u 0x40 and 0x50). The match depends on the blink phase kept in a local: the test is then a computed
  * truth value (srl, xori, andi), not a branch on the bit. */
-void GuideLogoTask_drawPageMark(GuideLogoTask *this) {
-    u_long *ot = this->camera.ot.slots;
+void GuideLogoTask_drawPageMark(GuideLogoTask *task) {
+    u_long *ot = task->camera.ot.slots;
     DR_TPAGE *tpage;
     SPRT *sprt;
     s32 firstFrame;
 
-    if (this->pageFull == 0) {
+    if (task->pageFull == 0) {
         return;
     }
     tpage = allocDrTpage(0x17);
     sprt = allocSprt();
     setRGB0(sprt, 0x80, 0x80, 0x80);
-    firstFrame = (this->frame & 8) == 0;
+    firstFrame = (task->frame & 8) == 0;
     if (firstFrame) {
         setUV0(sprt, 0x40, 0);
     } else {
@@ -629,31 +603,31 @@ void GuideLogoTask_drawPageMark(GuideLogoTask *this) {
 }
 
 /* Clears leaving, leaveFrame and typeDelay. */
-void GuideLogoTask_clearLeaving(GuideLogoTask *this) {
-    this->leaving = 0;
-    this->leaveFrame = 0;
-    this->typeDelay = 0;
+void GuideLogoTask_clearLeaving(GuideLogoTask *task) {
+    task->leaving = 0;
+    task->leaveFrame = 0;
+    task->typeDelay = 0;
 }
 
 /* While leaving: stops the sound at frame 0x20 and kills the task after frame 0x80. */
-void GuideLogoTask_tickLeaving(GuideLogoTask *this) {
-    if (this->leaving != 0) {
-        if (this->leaveFrame == 0x20) {
-            stopSound(this->sound);
+void GuideLogoTask_tickLeaving(GuideLogoTask *task) {
+    if (task->leaving != 0) {
+        if (task->leaveFrame == 0x20) {
+            stopSound(task->sound);
         }
-        if (this->leaveFrame >= 0x80) {
-            taskKill(&this->task);
+        if (task->leaveFrame >= 0x80) {
+            taskKill(task);
         } else {
-            this->leaveFrame++;
+            task->leaveFrame++;
         }
     }
 }
 
 /* Update: keeps arg and runs the task's tick. */
-void GuideLogoTask_update(TickTask *this, s32 arg) {
+void GuideLogoTask::update(s32 arg) {
     this->updateArg = arg;
-    this->vtable->tick.func((u8 *)this + this->vtable->tick.delta, arg);
+    tick(arg);
 }
 
-INCLUDE_RODATA("title/nonmatchings/guide", GUIDE_LOGO_TASK_VTABLE);
+INCLUDE_RODATA("title/nonmatchings/guide", _vt.13GuideLogoTask);
 INCLUDE_RODATA("title/nonmatchings/guide", GUIDE_IMAGES);

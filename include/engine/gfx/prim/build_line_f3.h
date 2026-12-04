@@ -16,6 +16,13 @@ typedef struct PolyG4Shape {
     /* 0x14 */ u32 colors[4];
 } PolyG4Shape; /* size 0x24 */
 
+/* The shape buildPolyG3 projects: flags (as LineG2Shape's), three corners and a color for each. */
+typedef struct PolyG3Shape {
+    /* 0x00 */ u32 flags;
+    /* 0x04 */ SVECTOR *corners[3];
+    /* 0x10 */ u32 colors[3];
+} PolyG3Shape; /* size 0x1C */
+
 void *buildLineF3(void *shape, void *packet, u_long *ot, s32 shift);
 void *buildPolyG4(void *shape, void *packet, u_long *ot, s32 shift);
 

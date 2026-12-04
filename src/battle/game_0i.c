@@ -83,7 +83,7 @@ void Item_clampToArena(Item *this);
 /* the destructor of Item, the entity class others derive from */
 void Item_destroy(Item *this, s32 flags);
 void Item_callTouch(Unk800C8DFC *object, s32 arg);
-void Item_tick(Item *this);
+void Item_tick(Item *this, s32 arg);
 void Item_move(Item *this);
 void Item_syncSlot(Item *this);
 
@@ -576,7 +576,7 @@ void ItemSpawner_countSpawnPoints(ItemSpawner *this) {
     }
 }
 
-/* The two stage fields the spawn points wait on (the whole stages are in st00.c and st01.c). */
+/* The two stage fields the spawn points wait on (the whole stages are in st00.c and st01.cpp). */
 typedef struct St00SignalView {
     /* 0x0000 */ u8 unk0[0x1050];
     /* 0x1050 */ s32 signalRed; /* while set, St00SignalQuads turn red */
@@ -768,7 +768,7 @@ void Item_destroy(Item *this, s32 flags) {
  * velocity in x and y halves (-1 stops at 0). Past its life it starts expiring: its scale grows to ONE until then
  * and shrinks by 0x200 after, and at 0 the item leaves its spawner and is deleted; otherwise its slot follows it
  * and it ages. */
-void Item_tick(Item *this) {
+void Item_tick(Item *this, s32 arg) {
     if (this->partDelay != 0 && --this->partDelay == 0) {
         this->part.flags.bits.disabled = 0;
     }
@@ -1240,8 +1240,8 @@ Entity *func_800C9A88(Entity *this, ItemSpawner *arg1, s32 arg2, Fight *arg3, s3
 }
 
 /* The first method of the class of virtual table D_8006DB20: Item_tick. */
-void func_800C9AD4(void *this) {
-    Item_tick(this);
+void func_800C9AD4(void *this, s32 arg) {
+    Item_tick(this, arg);
 }
 
 /* The entity class of virtual table D_8006DAF0 (func_800C9AF4), derived from Item_init's. */
@@ -1264,11 +1264,11 @@ Unk800C9AF4 *func_800C9AF4(Unk800C9AF4 *this, ItemSpawner *arg1, s32 arg2, Fight
 
 /* The first method of the class of virtual table D_8006DAF0: turns 0xB8 by 0x200 (of 0x1000) while 0xC4 is set and
  * it is not 0, then Item_tick. */
-void func_800C9B5C(Unk800C9AF4 *this) {
+void func_800C9B5C(Unk800C9AF4 *this, s32 arg) {
     if (this->unkC4 && this->base.unkB8) {
         this->base.unkB8 = (this->base.unkB8 + 0x200) & 0xFFF;
     }
-    Item_tick(&this->base);
+    Item_tick(&this->base, arg);
 }
 
 void Item_touch(Item *this, CollisionSphere *arg);
@@ -1322,21 +1322,23 @@ Entity *func_800C9CA0(Entity *this, ItemSpawner *arg1, s32 arg2, Fight *arg3, s3
 }
 
 /* The first method of the class of virtual table D_8006DAC0: Item_tick. */
-void func_800C9CEC(void *this) {
-    Item_tick(this);
+void func_800C9CEC(void *this, s32 arg) {
+    Item_tick(this, arg);
 }
 
-/* The entity class of virtual table D_8006DA90 (func_800C9D0C), derived from Item_init's: four 0x24-byte
- * records from 0xC8. */
-typedef struct Unk800C9D0CItem {
-    /* 0x00 */ s16 unk0;
-    /* 0x02 */ u8 unk2[0x24 - 0x2];
-} Unk800C9D0CItem;
+/* The entity class of virtual table D_8006DA90 (func_800C9D0C), derived from Item_init's: four particles that
+ * rise from a point up and to the right of the item while it is 60 to 150 frames old (func_800C9D74). */
+typedef struct Unk800C9D0CParticle {
+    /* 0x00 */ s16 active;
+    /* 0x02 */ s16 frame; /* 0-3, the row of its 16x16 cell; it ends at 4 */
+    /* 0x04 */ VECTOR position;
+    /* 0x14 */ VECTOR velocity;
+} Unk800C9D0CParticle; /* size 0x24 */
 
 typedef struct Unk800C9D0C {
     /* 0x00 */ Item base;
     /* 0xC4 */ s32 unkC4; /* 3 once a fighter set it off (func_800CA028) */
-    /* 0xC8 */ Unk800C9D0CItem unkC8[4];
+    /* 0xC8 */ Unk800C9D0CParticle particles[4];
 } Unk800C9D0C;
 
 /* Constructs an entity of D_8006DA90: Item_init with the same arguments, then clears the first halfword of
@@ -1350,7 +1352,7 @@ Unk800C9D0C *func_800C9D0C(Unk800C9D0C *this, ItemSpawner *arg1, s32 arg2, Fight
     this->unkC4 = 0;
     /* The match depends on the loop running from the last record (the game clears 0x134 first). */
     for (i = 3; i >= 0; i--) {
-        this->unkC8[i].unk0 = 0;
+        this->particles[i].active = 0;
     }
     return this;
 }

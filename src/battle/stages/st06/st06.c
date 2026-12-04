@@ -110,6 +110,8 @@ typedef struct St06LineEnds {
 extern St06LineEnds ST06_TERRAIN_LINE_ENDS[1];
 extern TerrainLine ST06_TERRAIN_LINES[1];
 
+INCLUDE_RODATA("st06/nonmatchings/st06", ST06_TERRAIN_LINE_ENDS);
+
 /* Constructs the stage: Fight, with virtual table STAGE_BOSS_VTABLE, and its one collision line (the floor, from
  * x -0x7000 to 0x7000), built from ST06_TERRAIN_LINE_ENDS and linked into COLLISION_LINKS. */
 StageBoss *StageBoss_init(StageBoss *this) {
@@ -206,7 +208,7 @@ void StageBoss_startRound(StageBoss *this) {
  * 0x3C3, z from -0x5D1 by 0x5D1, whose colors the tick sets from a hue that turns. */
 typedef struct St06RingPoint {
     /* 0x0 */ Vec3 position;
-    /* 0xC */ u32 color; /* a CVECTOR as a word */
+    /* 0xC */ CVECTOR color;
 } St06RingPoint;
 
 typedef struct Unk800D4958 {
@@ -417,6 +419,8 @@ void func_800D4520(Unk800D4468 *this, s32 level) {
     }
 }
 
+INCLUDE_RODATA("st06/nonmatchings/st06", ST06_FROZEN_FRAME_RECT);
+
 /* Unk800D4468's draw: func_800D45BC when 0x20 is 0, func_800D46C4 otherwise. */
 void func_800D457C(Unk800D4468 *this, s32 arg) {
     if (this->unk20 == 0) {
@@ -464,6 +468,9 @@ void func_800D45BC(Unk800D4468 *this, s32 arg) {
     }
 }
 
+INCLUDE_RODATA("st06/nonmatchings/st06", D_800D3848);
+INCLUDE_RODATA("st06/nonmatchings/st06", D_800D385C);
+
 INCLUDE_ASM("st06/nonmatchings/st06", func_800D46C4);
 
 extern EntityVtable D_800D3AFC;
@@ -504,7 +511,43 @@ Unk800D4958 *func_800D4958(Unk800D4958 *this) {
     return this;
 }
 
-INCLUDE_ASM("st06/nonmatchings/st06", func_800D4A00);
+/* Converts a hsv color into rgb and returns rgb as a word. */
+static inline u32 hsvToRgbWord(CVECTOR *rgb, s32 hue, s32 saturation, u8 value) {
+    convertHsvToRgb(rgb, hue, saturation, value);
+    return *(u32 *)rgb;
+}
+
+/* The color of the ring point at (row, column). */
+static inline CVECTOR *ringPointColor(Unk800D4958 *this, s32 row, s32 column) {
+    return &this->points[row][column].color;
+}
+
+/* Unk800D4958's tick: follows the stage's scroll, turns the hue by 8 and colors each ring point with the hue at half
+ * the level, darker by the row's sine and towards the last column. */
+void func_800D4A00(Unk800D4958 *this, StageBoss *stage) {
+    s32 row;
+    s32 column;
+    s32 brightness;
+
+    this->scrollX = stage->scrollX;
+    this->hsv.hue += 8;
+    this->hsv.value = this->level >> 1;
+    {
+        HsvColor hsv = this->hsv;
+        CVECTOR rgb = { 0, 0, 0, 0 };
+
+        for (row = 0; row < 18; row++) {
+            brightness = (this->hsv.value * COS_SIN_TABLE[((row << 11) / 17) & 0xFFF].sin) >> 12;
+            for (column = 0; column < 12; column++) {
+                hsv.value = brightness * (11 - column) / 11;
+                /* The match depends on the color's address coming from an inline: returned as a value, the address
+                 * starts with `this`, so the row's start adds 0x30 to row * 192 and then `this` (in place, the row's
+                 * multiply comes first and 0x30 lands on `this`). */
+                *(u32 *)ringPointColor(this, row, column) = hsvToRgbWord(&rgb, hsv.hue, hsv.saturation, hsv.value);
+            }
+        }
+    }
+}
 
 INCLUDE_ASM("st06/nonmatchings/st06", func_800D4B78);
 
@@ -526,6 +569,8 @@ extern EntityVtable ST06_SPINNER_VTABLE;
 extern s32 ST06_SPIN_NODES[4];
 
 St06Spinner *St06Spinner_init(St06Spinner *this, Mesh *mesh);
+
+INCLUDE_RODATA("st06/nonmatchings/st06", ST06_SPIN_NODES);
 
 /* Constructs an St06SpinGroup: an St06Spinner for each of the four meshes of
  * ST06_SPIN_NODES in scene, each put into the stage's entity group. */
@@ -678,6 +723,9 @@ void func_800D51BC(Unk800D5164 *this) {
         this->unk24++;
     }
 }
+
+INCLUDE_RODATA("st06/nonmatchings/st06", D_800D398C);
+INCLUDE_RODATA("st06/nonmatchings/st06", D_800D399C);
 
 INCLUDE_ASM("st06/nonmatchings/st06", func_800D5254);
 
@@ -873,3 +921,16 @@ void func_800D5B14(Entity *this, s32 flags) {
         entityOperatorDelete(this);
     }
 }
+
+/* the virtual tables and the data after them, in the object's order */
+INCLUDE_RODATA("st06/nonmatchings/st06", D_800D39FC);
+INCLUDE_RODATA("st06/nonmatchings/st06", D_800D3A24);
+INCLUDE_RODATA("st06/nonmatchings/st06", D_800D3A4C);
+INCLUDE_RODATA("st06/nonmatchings/st06", D_800D3A74);
+INCLUDE_RODATA("st06/nonmatchings/st06", ST06_SPINNER_VTABLE);
+INCLUDE_RODATA("st06/nonmatchings/st06", ST06_SPIN_GROUP_VTABLE);
+INCLUDE_RODATA("st06/nonmatchings/st06", D_800D3AFC);
+INCLUDE_RODATA("st06/nonmatchings/st06", D_800D3B2C);
+INCLUDE_RODATA("st06/nonmatchings/st06", D_800D3B5C);
+INCLUDE_RODATA("st06/nonmatchings/st06", STAGE_BOSS_VTABLE);
+INCLUDE_RODATA("st06/nonmatchings/st06", ST06_ITEM_SPAWN_POINTS);

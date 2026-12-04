@@ -16,7 +16,7 @@
 Entity *ImperialdramonSpecial1Effect_init(Entity *this, Fighter *fighter, VECTOR *pos, Fight *fight);
 extern VECTOR D_800690E0;
 extern TrailPoint D_800690F0[];
-extern EntityVtable D_800691EC;
+extern EntityVtable IMPERIALDRAMON_SPECIAL3_SPIRAL_VTABLE;
 extern VtableEntry IMPERIALDRAMON_SPECIAL3_HITBOX_HIT_VTABLE[];
 extern EntityVtable IMPERIALDRAMON_SPECIAL3_HITBOX_VTABLE;
 extern EntityVtable IMPERIALDRAMON_SPECIAL3_EFFECT_VTABLE;
@@ -57,7 +57,8 @@ void Imperialdramon_spawnAttackBurst(Fighter *this);
 /* the constructors of the entities spawned below */
 Entity *ImperialdramonSpecial1Hitbox_init(void *this, Fighter *fighter, Vec3 *position, Vec3 *velocity, Fight *unk228);
 Entity *ImperialdramonSpecial3Effect_init(void *this, Fighter *fighter, Vec3 *position, Vec3 *velocity, Fight *unk228);
-struct Unk80091498 *func_80091498(struct Unk80091498 *this, Fighter *fighter, Vec3 *position, Fight *obj);
+struct ImperialdramonSpecial3Spiral *ImperialdramonSpecial3Spiral_init(struct ImperialdramonSpecial3Spiral *this,
+                                                                       Fighter *fighter, Vec3 *position, Fight *obj);
 extern VECTOR D_800690D0;
 
 /* Builds Imperialdramon: a Fighter with its own vtable and its hold state from 0x4A6 cleared. */
@@ -855,20 +856,18 @@ typedef struct ImperialdramonSpecial1Hitbox {
     /* 0x080 */ Fighter *fighter;
     /* 0x084 */ Fight *fight;
     /* 0x088 */ s16 side;
-    /* 0x08A */ s16 unk8A;
-    /* 0x08C */ s32 unk8C;
-    /* 0x090 */ u16 unk90;
-    /* 0x092 */ u16 unk92;
+    /* 0x08A */ s16 length;    /* the beam's: eases to side * 720, clamped to +-700 (the tick) */
+    /* 0x08C */ s32 headScale; /* the head quad's x and y scale: 0xDFF plus a sine of the frame */
+    /* 0x090 */ u16 frame;
+    /* 0x092 */ u16 state;
     /* 0x094 */ s16 unk94;
     /* 0x096 */ s16 vramY;
     /* 0x098 */ s32 speed;
-    /* 0x09C */ s32 unk9C;
-    /* 0x0A0 */ Vec3 velocity;
-    /* 0x0AC */ u8 unkAC[4];
-    /* 0x0B0 */ Vec3 position;
-    /* 0x0BC */ u8 unkBC[4];
-    /* 0x0C0 */ GridVertex unkC0[4][4];
-    /* 0x140 */ SVECTOR corners[4];
+    /* 0x09C */ s32 distance;  /* how far it has flown: the tick deletes it past 0x1E00 (0x1000 in JP) */
+    /* 0x0A0 */ VECTOR velocity;
+    /* 0x0B0 */ VECTOR position; /* the tick and the draw copy its four words */
+    /* 0x0C0 */ GridVertex beamCorners[4][4]; /* the four beam quads, side by side along x */
+    /* 0x140 */ SVECTOR headCorners[4];       /* the head quad */
 } ImperialdramonSpecial1Hitbox;
 
 /* Builds Imperialdramon's special move 1 hitbox (0x160 bytes): a 0xF0 sphere with knockback (vx << 6, -|vx << 6|, 0),
@@ -889,21 +888,21 @@ Entity *ImperialdramonSpecial1Hitbox_init(void *this, Fighter *fighter, Vec3 *po
     knockback.vx <<= 6;
     knockback.vz = 0;
     knockback.vy = -abs(knockback.vx);
-    Hit_setKnockback(&h->parts.base, (Vec3 *)&knockback);
+    Hit_setKnockback(&h->parts.base, &knockback);
     h->vramY = Fighter_getVramY(fighter);
     h->fighter = fighter;
     h->fight = unk228;
-    h->unk92 = 0;
+    h->state = 0;
     h->unk94 = 0;
     h->speed = vecGetLength((VECTOR *)velocity);
-    h->unk9C = 0;
+    h->distance = 0;
     {
         s32 x = velocity->vx;
         s32 y = velocity->vy;
         s32 z = velocity->vz;
 
-        h->unk90 = 0;
-        h->unk8A = 0;
+        h->frame = 0;
+        h->length = 0;
         h->velocity.vx = x;
         h->velocity.vy = y;
         h->velocity.vz = z;
@@ -916,7 +915,7 @@ Entity *ImperialdramonSpecial1Hitbox_init(void *this, Fighter *fighter, Vec3 *po
     } else {
         Fight_addSide1Shape(unk228, &part->link);
     }
-    h->unk8C = 0;
+    h->headScale = 0;
     {
         s32 x = position->vx;
         s32 y = position->vy;
@@ -932,36 +931,36 @@ Entity *ImperialdramonSpecial1Hitbox_init(void *this, Fighter *fighter, Vec3 *po
 
         p = h;
         for (i = 3; i >= 0; i--) {
-            p->unkC0[0][3].vx = 0;
-            p->unkC0[0][1].vx = 0;
-            p->unkC0[0][2].vx = 0;
-            p->unkC0[0][0].vx = 0;
-            p->unkC0[0][1].vy = neg;
-            p->unkC0[0][0].vy = neg;
-            p->unkC0[0][3].vy = pos;
-            p->unkC0[0][2].vy = pos;
-            p->unkC0[0][3].vz = 0;
-            p->unkC0[0][2].vz = 0;
-            p->unkC0[0][1].vz = 0;
-            p->unkC0[0][0].vz = 0;
+            p->beamCorners[0][3].vx = 0;
+            p->beamCorners[0][1].vx = 0;
+            p->beamCorners[0][2].vx = 0;
+            p->beamCorners[0][0].vx = 0;
+            p->beamCorners[0][1].vy = neg;
+            p->beamCorners[0][0].vy = neg;
+            p->beamCorners[0][3].vy = pos;
+            p->beamCorners[0][2].vy = pos;
+            p->beamCorners[0][3].vz = 0;
+            p->beamCorners[0][2].vz = 0;
+            p->beamCorners[0][1].vz = 0;
+            p->beamCorners[0][0].vz = 0;
             p = (ImperialdramonSpecial1Hitbox *)((u8 *)p + 0x20);
         }
     }
     {
         s32 side = h->side;
 
-        h->corners[1].vy = -0x100;
-        h->corners[0].vy = -0x100;
-        h->corners[3].vy = 0x100;
-        h->corners[2].vy = 0x100;
-        h->corners[3].vz = -0x40;
-        h->corners[2].vz = -0x40;
-        h->corners[1].vz = -0x40;
-        h->corners[0].vz = -0x40;
-        h->corners[2].vx = -side << 7;
-        h->corners[0].vx = -side << 7;
-        h->corners[3].vx = side << 8;
-        h->corners[1].vx = side << 8;
+        h->headCorners[1].vy = -0x100;
+        h->headCorners[0].vy = -0x100;
+        h->headCorners[3].vy = 0x100;
+        h->headCorners[2].vy = 0x100;
+        h->headCorners[3].vz = -0x40;
+        h->headCorners[2].vz = -0x40;
+        h->headCorners[1].vz = -0x40;
+        h->headCorners[0].vz = -0x40;
+        h->headCorners[2].vx = -side << 7;
+        h->headCorners[0].vx = -side << 7;
+        h->headCorners[3].vx = side << 8;
+        h->headCorners[1].vx = side << 8;
     }
     if (Fighter_getCharacter(h->fighter) == 5) {
         Fighter_playSound(h->fighter, 0x95);
@@ -997,21 +996,21 @@ void ImperialdramonSpecial1Hitbox_tick(ImperialdramonSpecial1Hitbox *this) {
     VECTOR pos;
     s32 i;
 
-    switch (this->unk92) {
+    switch (this->state) {
     case 0:
-        this->unk8C = (COS_SIN_TABLE[(this->unk90 << 9) & 0xFFF].sin >> 3) + 0xDFF;
-        this->unk8A += (this->side * 720 - this->unk8A) >> 4;
-        if (this->unk8A > 700) {
-            this->unk8A = 700;
+        this->headScale = (COS_SIN_TABLE[(this->frame << 9) & 0xFFF].sin >> 3) + 0xDFF;
+        this->length += (this->side * 720 - this->length) >> 4;
+        if (this->length > 700) {
+            this->length = 700;
         }
-        if (this->unk8A < -700) {
-            this->unk8A = -700;
+        if (this->length < -700) {
+            this->length = -700;
         }
         for (i = 0; i < 4; i++) {
-            this->unkC0[i][2].vx = this->unkC0[i][0].vx = i * this->unk8A;
-            this->unkC0[i][3].vx = this->unkC0[i][1].vx = (i + 1) * this->unk8A;
+            this->beamCorners[i][2].vx = this->beamCorners[i][0].vx = i * this->length;
+            this->beamCorners[i][3].vx = this->beamCorners[i][1].vx = (i + 1) * this->length;
         }
-        if ((s16)abs(this->unk8A) > 400) {
+        if ((s16)abs(this->length) > 400) {
             s32 x, y, z;
 
             this->velocity.vx += this->side << 4;
@@ -1025,19 +1024,19 @@ void ImperialdramonSpecial1Hitbox_tick(ImperialdramonSpecial1Hitbox *this) {
             this->position.vy = y;
             this->position.vz = z;
 #if VERSION_JP
-            this->unk9C += abs(this->speed);
+            this->distance += abs(this->speed);
 #else
-            this->unk9C += vecGetLength((VECTOR *)&this->velocity);
+            this->distance += vecGetLength(&this->velocity);
 #endif
         }
 #if VERSION_JP
-        if (this->unk9C <= 0x1000) {
+        if (this->distance <= 0x1000) {
 #else
-        if (this->unk9C <= 0x1E00) {
+        if (this->distance <= 0x1E00) {
 #endif
             break;
         }
-        this->unk92++;
+        this->state++;
         /* fall through */
     case 1:
         if (this != NULL) {
@@ -1046,12 +1045,12 @@ void ImperialdramonSpecial1Hitbox_tick(ImperialdramonSpecial1Hitbox *this) {
         }
         return;
     }
-    pos = *(VECTOR *)&this->position;
-    pos.vx += this->unk8A << 2;
+    pos = this->position;
+    pos.vx += this->length << 2;
     this->parts.part.position.vx = pos.vx;
     this->parts.part.position.vy = pos.vy;
     this->parts.part.position.vz = pos.vz;
-    this->unk90++;
+    this->frame++;
 }
 
 /* On a hit: Hit_apply; when it struck a fighter it takes its position (unused) and disables its sphere. */
@@ -1572,8 +1571,8 @@ typedef struct ImperialdramonSpecial3Effect {
     /* 0x01C */ Fight *obj;    /* ImperialdramonSpecial3Effect_init's fifth argument; Fight_random draws numbers from
                                 * it */
     /* 0x020 */ s16 unk20;           /* frames in state 2 */
-    /* 0x022 */ u8 unk22;            /* 0x80 from ImperialdramonSpecial3Effect_init, eased to 0 */
-    /* 0x023 */ u8 unk23;            /* 0 from ImperialdramonSpecial3Effect_init, eased to 0x84 */
+    /* 0x022 */ u8 brightness[2];    /* grey levels of the draw's two quads: [0] 0x80 from the init, eased to 0;
+                                   * [1] 0 from the init, eased to 0x84 (at 0x80 the first quad is skipped) */
     /* 0x024 */ s16 side;            /* the sign of the velocity's x */
     /* 0x026 */ u16 timer;           /* counts the frames */
     /* 0x028 */ u16 state;
@@ -1583,12 +1582,12 @@ typedef struct ImperialdramonSpecial3Effect {
     /* 0x034 */ s32 unk34;
     /* 0x038 */ u8 unk38[0x48 - 0x38];
     /* 0x048 */ VECTOR position;     /* the character's point 1 moved by D_80069188 (Fighter_getNodePosition) */
-    /* 0x058 */ VECTOR unk58;        /* position, 128 toward side */
+    /* 0x058 */ VECTOR trailPosition; /* position, 128 toward side: where the draw puts the trail's ribbon */
     /* 0x068 */ u8 unk68[0x78 - 0x68];
     /* 0x078 */ SVECTOR corners[4];  /* (+-0x80, +-0x40, 0) */
-    /* 0x098 */ s32 unk98;           /* 0x1000 from ImperialdramonSpecial3Effect_init, eased to 0x3200 */
-    /* 0x09C */ s32 unk9C;           /* 0x1000 from ImperialdramonSpecial3Effect_init, halved every frame of state 3 */
-    /* 0x0A0 */ s16 unkA0[16][4];
+    /* 0x098 */ s32 trailScaleX;     /* 0x1000 from ImperialdramonSpecial3Effect_init, eased to 0x3200 */
+    /* 0x09C */ s32 trailScaleY;     /* 0x1000 from ImperialdramonSpecial3Effect_init, halved every frame of state 3 */
+    /* 0x0A0 */ GridVertex trail[16]; /* the ribbon's points: x = i * side * 192 */
     /* 0x120 */ VECTOR particles[64]; /* positions */
     /* 0x520 */ VECTOR velocities[64];
 } ImperialdramonSpecial3Effect; /* size 0x920 */
@@ -1608,15 +1607,15 @@ Entity *ImperialdramonSpecial3Effect_init(void *this, Fighter *fighter, Vec3 *po
     entityInit(this, 0);
     e->entity.vtable = &IMPERIALDRAMON_SPECIAL3_EFFECT_VTABLE;
     e->vramY = Fighter_getVramY(fighter);
-    e->unk22 = 0x80;
+    e->brightness[0] = 0x80;
     e->fighter = fighter;
     e->state = 0;
-    e->unk23 = 0;
+    e->brightness[1] = 0;
     e->unk34 = 0;
     e->timer = 0;
     e->count = 0;
-    e->unk98 = 0x1000;
-    e->unk9C = 0x1000;
+    e->trailScaleX = 0x1000;
+    e->trailScaleY = 0x1000;
     e->unk20 = 0;
     e->obj = unk228;
     if (velocity->vx >= 0) {
@@ -1643,9 +1642,9 @@ Entity *ImperialdramonSpecial3Effect_init(void *this, Fighter *fighter, Vec3 *po
     e->corners[2].vz = 0;
     e->corners[1].vz = 0;
     e->corners[0].vz = 0;
-    e->unk58.vy = e->position.vy;
-    e->unk58.vz = e->position.vz;
-    e->unk58.vx = e->position.vx + (e->side << 7);
+    e->trailPosition.vy = e->position.vy;
+    e->trailPosition.vz = e->position.vz;
+    e->trailPosition.vx = e->position.vx + (e->side << 7);
     for (i = 0x3F; i >= 0; i--) {
         *px = (Fight_random(e->obj) & 0xFFF) - 0x800;
         *py = (Fight_random(e->obj) & 0xFFF) - 0x800;
@@ -1665,9 +1664,9 @@ Entity *ImperialdramonSpecial3Effect_init(void *this, Fighter *fighter, Vec3 *po
     for (; i < 16; i++) {
         s16 v = i * (e->side * 3 << 6);
 
-        p->unkA0[0][1] = 0;
-        p->unkA0[0][2] = 0;
-        p->unkA0[0][0] = v;
+        p->trail[0].vy = 0;
+        p->trail[0].vz = 0;
+        p->trail[0].vx = v;
         p = (ImperialdramonSpecial3Effect *)((u8 *)p + 8);
     }
     Fighter_playSound(e->fighter, 0x97);
@@ -1703,9 +1702,9 @@ static inline VECTOR *vecAddInPlaceInline(VECTOR *a, VECTOR *b) {
 INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", D_80069188);
 
 /* Follows the character's point 1 moved by D_80069188; moves the particles, and puts one that came within 32 of the
- * point back at random, a quarter of its offset as velocity; eases unk22 and unk23. Then by state: after 6 frames makes
- * func_80091498's entity, grows unk98 toward 0x3200 while unk58 bobs, waits 12 frames, halves unk9C below 5 and deletes
- * itself. */
+ * point back at random, a quarter of its offset as velocity; eases the brightness. Then by state: after 6 frames makes
+ * the spiral (ImperialdramonSpecial3Spiral), grows trailScaleX toward 0x3200 while trailPosition bobs, waits 12
+ * frames, halves trailScaleY below 5 and deletes itself. */
 void ImperialdramonSpecial3Effect_tick(ImperialdramonSpecial3Effect *this) {
     VECTOR offset = D_80069188;
     VECTOR distance;
@@ -1715,9 +1714,9 @@ void ImperialdramonSpecial3Effect_tick(ImperialdramonSpecial3Effect *this) {
     s32 i;
 
     Fighter_getNodePosition(this->fighter, &this->position, 1, &offset);
-    this->unk58.vy = this->position.vy;
-    this->unk58.vz = this->position.vz;
-    this->unk58.vx = this->position.vx + (this->side << 7);
+    this->trailPosition.vy = this->position.vy;
+    this->trailPosition.vz = this->position.vz;
+    this->trailPosition.vx = this->position.vx + (this->side << 7);
     this->count += 16;
     if (this->count > 64) {
         this->count = 64;
@@ -1738,11 +1737,11 @@ void ImperialdramonSpecial3Effect_tick(ImperialdramonSpecial3Effect *this) {
             this->velocities[i].vy = -this->particles[i].vy >> 2;
         }
     }
-    if (this->unk23 != 0x80) {
-        this->unk22 += (0 - this->unk22) >> 2;
-        this->unk23 += (0x84 - this->unk23) >> 2;
+    if (this->brightness[1] != 0x80) {
+        this->brightness[0] += (0 - this->brightness[0]) >> 2;
+        this->brightness[1] += (0x84 - this->brightness[1]) >> 2;
     } else {
-        this->unk22 = 0;
+        this->brightness[0] = 0;
     }
     switch (this->state) {
     case 0:
@@ -1751,17 +1750,18 @@ void ImperialdramonSpecial3Effect_tick(ImperialdramonSpecial3Effect *this) {
         }
         child = allocEntityMemory(0x38);
         if (child != NULL) {
-            /* position is a VECTOR here, a Vec3 to func_80091498 (it reads the three words) */
-            func_80091498(entityOperatorNewAt(0x38, child), this->fighter, (Vec3 *)&this->position, this->obj);
+            /* position is a VECTOR here, a Vec3 to ImperialdramonSpecial3Spiral_init (it reads the three words) */
+            ImperialdramonSpecial3Spiral_init(entityOperatorNewAt(0x38, child), this->fighter, (Vec3 *)&this->position,
+                                              this->obj);
         }
         Fighter_addEntity(this->fighter, child);
         this->state++;
         /* fallthrough */
     case 1:
-        /* The match depends on the sine as the first operand (unk58.vy += ... swaps the registers). */
-        this->unk58.vy = (COS_SIN_TABLE[(this->timer << 10) & 0xC00].sin >> 7) + this->unk58.vy;
-        this->unk98 += (0x3200 - this->unk98) >> 1;
-        if (this->unk98 < 0x3100) {
+        /* The match depends on the sine as the first operand (trailPosition.vy += ... swaps the registers). */
+        this->trailPosition.vy = (COS_SIN_TABLE[(this->timer << 10) & 0xC00].sin >> 7) + this->trailPosition.vy;
+        this->trailScaleX += (0x3200 - this->trailScaleX) >> 1;
+        if (this->trailScaleX < 0x3100) {
             break;
         }
         this->state++;
@@ -1774,8 +1774,8 @@ void ImperialdramonSpecial3Effect_tick(ImperialdramonSpecial3Effect *this) {
         this->state++;
         /* fallthrough */
     case 3:
-        this->unk9C -= this->unk9C >> 1;
-        if (this->unk9C >= 5) {
+        this->trailScaleY -= this->trailScaleY >> 1;
+        if (this->trailScaleY >= 5) {
             break;
         }
         this->state++;
@@ -1977,32 +1977,34 @@ void func_80091328(Unk800919EC *this, Camera *camera) {
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
 }
 
-/* The entity class of vtable D_800691EC (0x38 bytes), made for a character 0x40 below a position. */
-typedef struct Unk80091498 {
+/* The special move 3's spiral (0x38 bytes), which ImperialdramonSpecial3Effect_tick makes for the character 0x40 below
+ * its position. */
+typedef struct ImperialdramonSpecial3Spiral {
     /* 0x00 */ Entity entity;
     /* 0x18 */ Fighter *fighter;
     /* 0x1C */ s16 facing; /* Fighter_getFacing of the character: 1 or -1 */
-    /* 0x1E */ u16 age;   /* frames: func_80091584 counts it up to 41 */
-    /* 0x20 */ u8 unk20;
+    /* 0x1E */ u16 age;   /* frames: ImperialdramonSpecial3Spiral_tick counts it up to 41 */
+    /* 0x20 */ u8 shade;  /* the grey of its quads: eases from 0 to 0x80 */
     /* 0x21 */ u8 unk21;
     /* 0x22 */ s16 vramY; /* Fighter_getVramY of the character */
-    /* 0x24 */ s32 unk24;
-    /* 0x28 */ Vec3 position;
-} Unk80091498;
+    /* 0x24 */ s32 scale; /* the y and z scale of its matrix: 0x1C00, eased to 0 after 10 frames */
+    /* 0x28 */ VECTOR position; /* the character's node 1 moved by D_800691B0 (set again by each draw) */
+} ImperialdramonSpecial3Spiral;
 
-/* Constructs the entity of vtable D_800691EC for a character, 0x40 below position. obj is not read
+/* Constructs the spiral for a character, 0x40 below position. obj is not read
  * (ImperialdramonSpecial3Effect_tick passes it). */
-Unk80091498 *func_80091498(Unk80091498 *this, Fighter *fighter, Vec3 *position, Fight *obj) {
+ImperialdramonSpecial3Spiral *ImperialdramonSpecial3Spiral_init(ImperialdramonSpecial3Spiral *this, Fighter *fighter,
+                                                                Vec3 *position, Fight *obj) {
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_800691EC;
+    this->entity.vtable = &IMPERIALDRAMON_SPECIAL3_SPIRAL_VTABLE;
     this->vramY = Fighter_getVramY(fighter);
     this->fighter = fighter;
     this->age = 0;
-    this->unk20 = 0;
+    this->shade = 0;
     this->facing = Fighter_getFacing(fighter);
-    this->unk24 = 0x1C00;
+    this->scale = 0x1C00;
     x = position->vx;
     y = position->vy + 0x40;
     z = position->vz;
@@ -2013,21 +2015,21 @@ Unk80091498 *func_80091498(Unk80091498 *this, Fighter *fighter, Vec3 *position, 
     return this;
 }
 
-/* The destructor of the entity class of vtable D_800691EC, which func_80091498 installs. */
-void func_80091530(Entity *this, s32 flags) {
-    this->vtable = &D_800691EC;
+/* The spiral's destructor. */
+void ImperialdramonSpecial3Spiral_destroy(Entity *this, s32 flags) {
+    this->vtable = &IMPERIALDRAMON_SPECIAL3_SPIRAL_VTABLE;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* Its tick: unk20 eases a quarter of the way to 0x80, after 10 frames unk24 eases a quarter of the way to 0, and
+/* Its tick: shade eases a quarter of the way to 0x80, after 10 frames scale eases a quarter of the way to 0, and
  * after 40 frames it deletes itself. */
-void func_80091584(Unk80091498 *this) {
-    this->unk20 += (0x80 - this->unk20) >> 2;
+void ImperialdramonSpecial3Spiral_tick(ImperialdramonSpecial3Spiral *this) {
+    this->shade += (0x80 - this->shade) >> 2;
     if (this->age > 10) {
-        this->unk24 += -this->unk24 >> 2;
+        this->scale += -this->scale >> 2;
     }
     if (this->age > 40) {
         entityDelete(&this->entity);
@@ -2038,7 +2040,102 @@ void func_80091584(Unk80091498 *this) {
 
 INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", D_800691B0);
 
-INCLUDE_ASM("game/nonmatchings/fighters/imperialdramon", func_80091620);
+extern VECTOR D_800691B0;
+
+/* engine getSin and getCos, inlined. */
+static inline s16 getSinInline(s32 angle) {
+    return COS_SIN_TABLE[angle & 0xFFF].sin;
+}
+
+static inline s16 getCosInline(s32 angle) {
+    return COS_SIN_TABLE[angle & 0xFFF].cos;
+}
+
+/* Turns the spiral's matrix by its age around x, and around y when the character faces left. */
+static inline void turnSpiral(MATRIX *m, ImperialdramonSpecial3Spiral *this) {
+    matrixRotateX(m, this->age << 10);
+    if (this->facing < 0) {
+        matrixRotateY(m, 0x800);
+    }
+}
+
+/* Its draw: a spiral of 72 quads along x at the character's node 1 moved by D_800691B0, a seventh of a turn and 0x2B
+ * apart, widening to radius 0x120 over the first 5, scaled by scale and greyed by shade.
+ * The match depends on three forms: scale read before the matrix stores (combine narrows a load to lhu only with no
+ * store in between); the matrix calls through turnSpiral (its parameter keeps &m in a saved register); and the table
+ * reads through getSinInline/getCosInline, whose s32 angle drops two insns before GCSE: its table size decides the
+ * order of the hoisted corner addresses, and so their spill slots. */
+void ImperialdramonSpecial3Spiral_draw(ImperialdramonSpecial3Spiral *this, Camera *camera) {
+    MatrixWords m;
+    SVECTOR v[4];
+    PolyFT4Shape shape;
+    s16 angle = 0;
+    s16 x = 0;
+    s32 scale;
+    u16 vramY;
+    s32 i;
+
+    Fighter_getNodePosition(this->fighter, &this->position, 1, &D_800691B0);
+    scale = this->scale;
+    m.m.t[0] = 0;
+    m.m.t[1] = 0;
+    m.m.t[2] = 0;
+    m.words[0] = 0x2800;
+    m.words[1] = 0;
+    m.words[3] = 0;
+    m.words[2] = (u16)scale;
+    m.words[4] = (u16)scale;
+    turnSpiral(&m.m, this);
+    setTranslationImp(m.m.t, &this->position);
+    setModelMatrix(&m.m);
+    UV_BYTES(shape.uv0)[0] = 0xFF;
+    UV_BYTES(shape.uv0)[1] = 0x20;
+    UV_BYTES(shape.uv1)[0] = 0xFF;
+    UV_BYTES(shape.uv1)[1] = 0x5F;
+    UV_BYTES(shape.uv2)[0] = 0xE0;
+    UV_BYTES(shape.uv2)[1] = 0x20;
+    UV_BYTES(shape.uv3)[0] = 0xE0;
+    UV_BYTES(shape.uv3)[1] = 0x5F;
+    shape.color = this->shade | (this->shade << 8) | (this->shade << 16);
+    shape.flags = 9;
+    vramY = this->vramY;
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
+    shape.clut = getClut(0x1C0, vramY + 0xF3);
+    for (i = 0; i < 72; i++) {
+        s16 radius;
+        s16 y;
+        s16 z;
+        s16 nextX;
+        s16 nextY;
+        s16 nextZ;
+
+        radius = i < 5 ? i * 0x48 : 0x120;
+        y = (getSinInline(angle) * radius) >> 12;
+        z = (getCosInline(angle) * radius) >> 12;
+        nextX = x + 0x2B;
+        nextY = (getSinInline(angle + 0x249) * radius) >> 12;
+        nextZ = (getCosInline(angle + 0x249) * radius) >> 12;
+        v[0].vx = x;
+        v[0].vy = y;
+        v[0].vz = z;
+        v[1].vx = nextX;
+        v[1].vy = nextY;
+        v[1].vz = nextZ;
+        v[2].vx = x + 0x50;
+        v[2].vy = y;
+        v[2].vz = z;
+        v[3].vx = nextX + 0x50;
+        v[3].vy = nextY;
+        v[3].vz = nextZ;
+        x = nextX;
+        angle += 0x249;
+        shape.corners[0] = &v[0];
+        shape.corners[1] = &v[1];
+        shape.corners[2] = &v[2];
+        shape.corners[3] = &v[3];
+        PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift + 2);
+    }
+}
 
 /* The destructor of the entity class of vtable D_80069364, which func_8008E9B4 installs. */
 void func_80091908(Entity *this, s32 flags) {
@@ -2076,7 +2173,7 @@ Unk800919EC *func_800919EC(Unk800919EC *this, u16 vramY, Vec3 *position, VECTOR 
 }
 
 INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", D_800691C4);
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", D_800691EC);
+INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", IMPERIALDRAMON_SPECIAL3_SPIRAL_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", IMPERIALDRAMON_SPECIAL3_HITBOX_HIT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", IMPERIALDRAMON_SPECIAL3_HITBOX_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", IMPERIALDRAMON_SPECIAL3_EFFECT_VTABLE);

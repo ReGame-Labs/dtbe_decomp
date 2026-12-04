@@ -1598,10 +1598,10 @@ Unk800BE39C *func_800BE39C(Unk800BE39C *this, s32 fighter, Vec3 *position, u32 d
     }
 
     this->base.color = *color;
-    this->base.unk98 = 0x80;
-    this->base.unk9A = 0x80;
-    this->base.unk9C = 0x40;
-    this->base.unk9E = 0x40;
+    this->base.window.x = 0x80;
+    this->base.window.y = 0x80;
+    this->base.window.w = 0x40;
+    this->base.window.h = 0x40;
     this->unkD8 = arg4;
     this->unkDC = 0;
     this->base.clut = getClut(0x1C0, this->base.vramY + 0xFE);

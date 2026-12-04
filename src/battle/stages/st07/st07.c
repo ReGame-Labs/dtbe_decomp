@@ -1,6 +1,7 @@
 #include "common.h"
 #include "engine/task/entity.h"
 #include "battle/game.h"
+#include "gte.h"
 #include "battle/game_classes.h"
 #include "battle/stage_objects.h"
 #include "engine/game/game_state.h"
@@ -162,6 +163,9 @@ void StageBallShoot_startRound(StageBallShoot *this) {
 BallShootController *StageBallShoot_createController(void *this, s32 unk, BattleSide *battleSide) {
     return BallShootController_init(operatorNew(0x18), battleSide);
 }
+
+INCLUDE_RODATA("st07/nonmatchings/st07", ST07_VIEW_TARGET);
+INCLUDE_RODATA("st07/nonmatchings/st07", ST07_VIEW_EYE);
 
 /* Clears six of the stage's halfwords; StageBallShoot_startRound calls it first. */
 void st07_clearState(StageBallShoot *this) {
@@ -510,7 +514,7 @@ void St07Ball_destroy(Entity *this, s32 flags) {
 }
 
 s32 St07Ball_testGoal(St07Ball *this, s32 arg);
-void st07_spawnGoalEffect(St07Ball *this, u16 index, s32 arg);
+void st07_spawnGoalEffect(St07Ball *this, s32 side, s32 arg);
 
 /* St07Ball's tick: falls (0x71C added to the force) and moves by func_80079C1C's step (in 1/256ths); it deletes
  * itself once St07Ball_testGoal says so, or once it is below the ground (y > 0), leaving a BonusLandingMark at
@@ -595,7 +599,49 @@ s32 St07Ball_testGoal(St07Ball *this, s32 arg) {
     return BALL_GOAL_MISS;
 }
 
-INCLUDE_ASM("st07/nonmatchings/st07", st07_spawnGoalEffect);
+/* The goals in a row of a side's hit counter. */
+#define ST07_HITS_PER_ROW 5
+
+/* A goal of side (its hits already counted): the flying mark Unk800D449C from the goal point's projection on the
+ * screen to the new hit's place in the side's counter, two rows (y 0xB0, then 0xC2) filled from the left for side 0
+ * and from the right for side 1. */
+void st07_spawnGoalEffect(St07Ball *this, s32 side, s32 arg) {
+    SVECTOR counter;
+    SVECTOR screen; /* RotTransPers writes its x and y */
+    SVECTOR goal;
+    long depth;
+    long flag;
+
+    gte_loadRotTrans(SCRATCH_VIEW_MATRIX);
+    if (this->stage->hits[side] <= ST07_HITS_PER_ROW) {
+        if (side == 0) {
+            counter.vx = this->stage->hits[side] * 16 + 0x13;
+        } else {
+            counter.vx = 0x133 - this->stage->hits[side] * 16;
+        }
+        counter.vy = 0xB0;
+    } else {
+        if (side == 0) {
+            counter.vx = this->stage->hits[side] * 16 - 0x2D;
+        } else {
+            counter.vx = 0x123 - (this->stage->hits[side] - ST07_HITS_PER_ROW) * 16;
+        }
+        counter.vy = 0xC2;
+    }
+    /* The match depends on the s16 locals: the game reads x and z with lh (s32 locals or direct stores give lhu). */
+    {
+        s16 x = this->stage->goalPoints[1].vx;
+        s16 y = this->stage->goalPoints[1].vy + 0x180;
+        s16 z = this->stage->goalPoints[1].vz;
+
+        goal.vx = x;
+        goal.vy = y;
+        goal.vz = z;
+    }
+    RotTransPers(&goal, (long *)&screen, &depth, &flag);
+    entityAddSibling(&this->entity, NEW_ENTITY(sizeof(Unk800D449C), func_800D449C, this->stage, &screen, &counter,
+                                               side));
+}
 
 /* St07Ball's draw: the square turned about z by its angle at its position, with the 64 by 64 picture at
  * (0x28, 0) of the 8-bit texture page at x 640 and the CLUT at (0, 480), opaque. The match depends on the matrix
@@ -731,6 +777,8 @@ void BonusThrower_throw(BonusThrower *this) {
     }
 }
 
+INCLUDE_RODATA("st07/nonmatchings/st07", D_800D3844);
+
 INCLUDE_ASM("st07/nonmatchings/st07", BonusThrower_place);
 
 INCLUDE_ASM("st07/nonmatchings/st07", BonusThrower_draw);
@@ -859,3 +907,12 @@ INCLUDE_ASM("st07/nonmatchings/st07", St07Board_draw);
 void BallShootController_destroy(BallShootController *this, s32 flags) {
     Controller_destroy(&this->base, flags);
 }
+
+/* the virtual tables and the data after them, in the object's order */
+INCLUDE_RODATA("st07/nonmatchings/st07", BALL_SHOOT_CONTROLLER_VTABLE);
+INCLUDE_RODATA("st07/nonmatchings/st07", ST07_BOARD_VTABLE);
+INCLUDE_RODATA("st07/nonmatchings/st07", BONUS_LANDING_MARK_VTABLE);
+INCLUDE_RODATA("st07/nonmatchings/st07", BONUS_THROWER_VTABLE);
+INCLUDE_RODATA("st07/nonmatchings/st07", ST07_BALL_VTABLE);
+INCLUDE_RODATA("st07/nonmatchings/st07", D_800D3914);
+INCLUDE_RODATA("st07/nonmatchings/st07", STAGE_BALL_SHOOT_VTABLE);

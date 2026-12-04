@@ -1,0 +1,1823 @@
+/* Arena 1's stage, st01.bin (StageNature and the entities of its scenery). Built as C++: where a VECTOR is passed by
+ * value to an entity's constructor, the game copies it into a temporary after the allocation, as g++ does for the
+ * argument of a constructor called by `new` (func_800D4ECC); cc1 passes the field itself. Every function keeps its
+ * C name. */
+
+#include "common.h"
+#include "battle/game.h"
+#include "battle/game_classes.h"
+#include "battle/stage_objects.h"
+#include "psyq.h"
+#include "abs.h"
+#include "engine/gfx/camera.h"
+#include "engine/gfx/ordering_table.h"
+#include "engine/gfx/mesh_scene.h"
+#include "engine/gfx/scene_graph.h"
+#include "engine/gfx/look_at.h"
+#include "engine/math/divide.h"
+#include "engine/math/sin_cos.h"
+#include "engine/sound/sound_control.h"
+#include "engine/task/entity.h"
+#include "engine/system/memory.h"
+
+EXTERN_C_BEGIN
+
+/* the virtual tables the functions below install */
+extern EntityVtable D_800D3B1C;
+extern EntityVtable D_800D3B44;
+extern EntityVtable D_800D3B6C;
+extern EntityVtable D_800D3B94;
+extern EntityVtable D_800D3BBC;
+extern EntityVtable D_800D3BE4;
+extern EntityVtable ST01_DEBRIS_VTABLE;
+extern EntityVtable D_800D3C34;
+extern EntityVtable ST01_RISING_QUADS_VTABLE;
+extern EntityVtable ST01_HOVER_QUAD_VTABLE;
+extern EntityVtable ST01_PULSE_GRID_VTABLE;
+extern EntityVtable D_800D3CD4;
+extern VtableEntry STAGE_HIT_VTABLE[];
+extern VtableEntry STAGE_NATURE_VTABLE[];
+
+/* The sounds the stage plays. */
+enum {
+    ST01_SOUND_FALL = 0x58,    /* the fall event's, stopped when it ends */
+    ST01_SOUND_AMBIENT = 0x5A, /* every 256 frames of scenery */
+};
+
+/* Arena 1's stage, "Nature" in STAGE_NAMES (StageNature_init, virtual table STAGE_NATURE_VTABLE): a Fight whose
+ * scenery animates CLUTs and textures, swings a node, and runs a fall event (st01_tickFallEvent); it draws its own
+ * group through its own camera (st01_drawGroup) and puts the fighters back where the scenery moved them. */
+typedef struct StageNature {
+    /* 0x000 */ Fight base;
+    /* 0xD38 */ MeshScene *scene;
+    /* 0xD3C */ s32 frames; /* the scenery's frames (StageNature_tickScenery) */
+    /* 0xD40 */ s32 roundCount; /* the rounds started (StageNature_startRound counts them and plays its first round's
+                                * sound only at 0); cleared by the constructor */
+    /* 0xD44 */ u32 sound;     /* sound handles, stopped by the destructor */
+    /* 0xD48 */ u32 fallSound; /* the fall event's (ST01_SOUND_FALL) */
+    /* 0xD4C */ Camera camera; /* its table linked after the battle camera's (StageNature_drawWorld) */
+    /* 0xD88 */ Group group;   /* the mesh of node ST01_GROUP_NODE (st01_moveGroupNode) */
+    /* 0xDE8 */ s16 unkDE8;
+    /* 0xDEA */ s16 blinkShown[4];  /* the blinking meshes, by blink: in the scene's group (1) or taken out (0) */
+    /* 0xDF2 */ s16 unkDF2[4];      /* blinkShown's copy after each toggle of state 0 (func_800D5274) */
+    /* 0xDFA */ s16 blinkFrames[4]; /* of the state */
+    /* 0xE02 */ s16 blinkStates[4];
+    /* 0xE0A */ s16 blinkWaits[4];  /* state 0's frames, an eighth of them while unkE12 is set */
+    /* 0xE12 */ s16 unkE12; /* set to 1 while st01_tickFallEvent's entities fall */
+    /* 0xE14 */ Mesh *blinkMeshes[4]; /* the scene's meshes of nodes D_800D3830 */
+    /* 0xE24 */ u16 swayState;  /* st01_tickSway: 0 waits, 1 picks a target, 2 eases to it, 3 eases back */
+    /* 0xE26 */ u16 swayFrames; /* frames in the state */
+    /* 0xE28 */ RECT clutRectA;     /* 16 by 2 pixels at (0x300, 0xF3): two CLUTs */
+    /* 0xE30 */ RECT clutRectB;     /* 16 by 5 pixels at (0x300, 0xE5): five CLUTs */
+    /* 0xE38 */ u16 clutsA[2][16]; /* those CLUTs read back from VRAM (st01_readAnimatedCluts), animated by */
+    /* 0xE78 */ u16 clutsB[5][16]; /* func_800D5A50, which sets some colours and loads them again */
+    /* 0xF18 */ RECT clutRect;  /* 16 by 1 pixels at (0x310, 0xFE): a CLUT */
+    /* 0xF20 */ u16 clut[16];    /* that CLUT read back from VRAM (st01_readClut) */
+    /* 0xF40 */ u16 clutCopy[16]; /* and a second copy */
+    /* 0xF60 */ u16 unkF60; /* cleared with unkF70's reset (func_800D4BFC), set by func_800D4C54 */
+    /* 0xF62 */ u8 unkF62[0xF70 - 0xF62];
+    /* 0xF70 */ s32 unkF70[3]; /* -0xC49, -0xBF1, -0xB51 after func_800D4BFC; func_800D4C54 reads them */
+    /* 0xF7C */ s16 fallingCount; /* the St01FallingObjects alive */
+    /* 0xF7E */ s16 fallState;    /* st01_tickFallEvent's state */
+    /* 0xF80 */ s32 fallTimer;    /* and its frames */
+    /* 0xF84 */ s16 swayTargetX; /* random, -0x3E to 0x40 */
+    /* 0xF86 */ s16 swayTargetY; /* random, -0x1F to 0x20 */
+    /* 0xF88 */ s16 swayX;       /* eases towards the target less 7, then back to 0 (func_800D9CF8 reads it) */
+    /* 0xF8A */ s16 swayY;
+    /* 0xF8C */ u8 unkF8C[0xF94 - 0xF8C];
+    /* 0xF94 */ VECTOR fighterPositions[2]; /* by side, saved after each tick (StageNature_tick) */
+    /* 0xFB4 */ VECTOR lastPositions[2]; /* fighterPositions as func_800D4ECC last saw them (also set by
+                                          * st01_saveFighterPositions) */
+    /* 0xFD4 */ s16 continueShown; /* Fight_isContinueShown, each frame (StageNature_tickScenery) */
+} StageNature;
+
+/* this stage's functions that run each frame (StageNature_tickScenery) */
+void st01_keepFightersInside(StageNature *stage);
+void st01_tickSway(StageNature *stage);
+void st01_spawnFallingObject(StageNature *stage);
+void func_800D4ECC(StageNature *stage);
+void st01_scrollTexture(StageNature *stage);
+void func_800D5274(StageNature *stage);
+void st01_tickFallEvent(StageNature *stage);
+void func_800D5A50(StageNature *stage);
+void func_800D5534(StageNature *stage);
+void st01_cycleClut(StageNature *stage);
+void func_800D4C54(StageNature *stage);
+
+/* The overlay is one object: its .rodata is the functions' data in their order (included above each function that
+ * reads it; the two tables first), then the virtual tables (at the end of the file) */
+INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3824);
+INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3830);
+/* Constructs the stage: Fight, with virtual table STAGE_NATURE_VTABLE, its camera and group; the fight's camera gets
+ * back colour 0x800 grey, its lights and far 0x3C00; the stage's camera the same field of view and far, and its own
+ * lights (from above, the right and the left, all from behind) and back colour. The vectors are auto initializers
+ * (their constant pool is D_800D3840..D_800D3880, the four 0x800 greys merged into one) copied where they are
+ * declared, after groupInit; the match depends on fov kept an int until cameraSetFov narrows it. */
+StageNature *StageNature_init(StageNature *stage) {
+    Fight_init(&stage->base);
+    stage->base.vtable = STAGE_NATURE_VTABLE;
+    cameraInit(&stage->camera, 1);
+    groupInit(&stage->group);
+    {
+        VECTOR direction0 = { 0, 0x1000, 0x800 };
+        VECTOR direction1 = { 0x1000, 0, 0x800 };
+        VECTOR direction2 = { -0x1000, 0, 0x800 };
+        VECTOR color0 = { 0xC00, 0xC00, 0xC00 };
+        VECTOR color1 = { 0x800, 0x800, 0x800 };
+        VECTOR color2 = { 0x800, 0x800, 0x800 };
+        VECTOR backColor = { 0x800, 0x800, 0x800 };
+        VECTOR fightBackColor = { 0x800, 0x800, 0x800 };
+        Camera *camera = Fight_getCamera(&stage->base);
+        s32 fov;
+
+        cameraSetBackColor(camera, &fightBackColor);
+        cameraApplyLights(camera);
+        cameraSetFar(camera, 0x3C00);
+        fov = cameraGetFov(camera);
+        cameraReset(&stage->camera);
+        cameraSetFov(&stage->camera, fov);
+        cameraSetFar(&stage->camera, 0x3C00);
+        cameraSetLightDirection0(&stage->camera, &direction0);
+        cameraSetLightDirection1(&stage->camera, &direction1);
+        cameraSetLightDirection2(&stage->camera, &direction2);
+        cameraSetLightColor0(&stage->camera, &color0);
+        cameraSetLightColor1(&stage->camera, &color1);
+        cameraSetLightColor2(&stage->camera, &color2);
+        cameraSetBackColor(&stage->camera, &backColor);
+    }
+    stage->fallingCount = 0;
+    stage->roundCount = 0;
+    stage->sound = 0;
+    stage->fallSound = 0;
+    return stage;
+}
+
+/* The stage's destructor: stops its two sounds, destroys its group and camera, then the battle
+ * object's (Fight_destroy). */
+void StageNature_destroy(StageNature *stage, s32 flags) {
+    stage->base.vtable = STAGE_NATURE_VTABLE;
+    stopSound(stage->sound);
+    stopSound(stage->fallSound);
+    groupDestroy(&stage->group, DESTROY_BASES);
+    cameraDestroy(&stage->camera, DESTROY_BASES);
+    Fight_destroy(&stage->base, flags);
+}
+
+INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3890);
+INCLUDE_RODATA("st01/nonmatchings/st01", D_800D38E0);
+INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3910);
+INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3930);
+INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3960);
+INCLUDE_ASM("st01/nonmatchings/st01", StageNature_startRound);
+
+/* The stage's override of Fight_tick: the base tick and st01_keepFightersInside, then saves the positions of the
+ * fighters of sides 0 and 1. */
+void StageNature_tick(StageNature *stage) {
+    Fight_tick(&stage->base);
+    st01_keepFightersInside(stage);
+    Fighter_getPosition(Fight_getFighter(&stage->base, 0), (Vec3 *)&stage->fighterPositions[0]);
+    Fighter_getPosition(Fight_getFighter(&stage->base, 1), (Vec3 *)&stage->fighterPositions[1]);
+}
+
+#if VERSION_US
+/* The stage's override of Fight_isFallen: whether position is more than 0x200 below the arena's bottom (y grows
+ * downwards). */
+s32 StageNature_isFallen(StageNature *stage, Vec3 *position) {
+    return stage->base.boundBottom + 0x200 < position->vy;
+}
+
+/* The camera's eye of Fight, which Fight_updateCamera computes (as in st05). */
+#define BASE_EYE(stage) ((stage)->base.eye)
+
+/* The stage's override of Fight_updateCamera: the base update, then keeps the eye at y 0 or above it (lower y),
+ * copying it into the LookAt when it moves it. The match depends on the eye read into locals before the copy, as in
+ * StageVolcano_updateCamera (st05). */
+void StageNature_updateCamera(StageNature *stage) {
+    LookAt *lookAt;
+    s32 x;
+    s32 y;
+    s32 z;
+
+    Fight_updateCamera(&stage->base);
+    if (BASE_EYE(stage).vy > 0) {
+        BASE_EYE(stage).vy = 0;
+        lookAt = Fight_getLookAt(&stage->base);
+        lookAt->dirty = 1;
+        x = BASE_EYE(stage).vx;
+        y = BASE_EYE(stage).vy;
+        z = BASE_EYE(stage).vz;
+        lookAt->eye.vx = x;
+        lookAt->eye.vy = y;
+        lookAt->eye.vz = z;
+    }
+}
+#endif
+
+/* The stage's override of Fight_tickScenery: the base step, then, unless the continue prompt is shown or
+ * func_8006F144 holds before the round is over, runs the stage's parts, plays ST01_SOUND_AMBIENT every 256 frames
+ * and counts the frame. */
+void StageNature_tickScenery(StageNature *stage) {
+    Fight_tickScenery(&stage->base);
+    if (Fight_isContinueShown(&stage->base)) {
+        stage->continueShown = 1;
+        return;
+    }
+    stage->continueShown = 0;
+    if (func_8006F144(&stage->base) && !Fight_isRoundOver(&stage->base)) {
+        return;
+    }
+    st01_tickSway(stage);
+    st01_spawnFallingObject(stage);
+    func_800D4ECC(stage);
+    st01_scrollTexture(stage);
+    func_800D5274(stage);
+    st01_tickFallEvent(stage);
+    func_800D5A50(stage);
+    func_800D5534(stage);
+    st01_cycleClut(stage);
+    func_800D4C54(stage);
+    if ((u8)stage->frames == 0) {
+        soundControlPlaySound(&SOUND_CONTROL, ST01_SOUND_AMBIENT, 0);
+    }
+    stage->frames++;
+}
+
+/* value brought within low..high */
+static inline s32 clampBetween(s32 value, s32 low, s32 high) {
+    value = value < high ? value : high;
+    return value < low ? low : value;
+}
+
+/* Keeps both fighters inside the arena, by twice the character's height: no lower than -0xC00, x within 0xEC0 on
+ * either side. */
+void st01_keepFightersInside(StageNature *stage) {
+    s32 side;
+
+    for (side = 0; side < 2; side++) {
+        s32 size = FIGHTER_PARAMS[Fighter_getCharacter(Fight_getFighter(&stage->base, side))].height * 2;
+        Vec3 position;
+
+        Fighter_getPosition(Fight_getFighter(&stage->base, side), &position);
+        if (position.vy - size < -0xC00) {
+            position.vy = size - 0xC00;
+            Fighter_setPosition(Fight_getFighter(&stage->base, side), &position);
+        }
+        if (position.vx < size - 0xEC0 || 0xEC0 - size < position.vx) {
+            position.vx = clampBetween(position.vx, size - 0xEC0, 0xEC0 - size);
+        }
+        Fighter_setPosition(Fight_getFighter(&stage->base, side), &position);
+    }
+}
+
+void st01_drawGroup(StageNature *stage);
+
+/* The stage's override of Fight_drawWorld: st01_drawGroup first, then links the stage's
+ * own ordering table after the camera's first-drawn slot. */
+void StageNature_drawWorld(StageNature *stage) {
+    Camera *camera;
+
+    st01_drawGroup(stage);
+    camera = Fight_getCamera(&stage->base);
+    Fight_drawWorld(stage);
+    orderingTableLinkAfter(&stage->camera.ot, camera->ot.firstDrawn);
+}
+
+/* Clears the sway (st01_tickSway); called by StageNature_init. */
+void st01_clearState(StageNature *stage) {
+    stage->swayTargetX = 0;
+    stage->swayTargetY = 0;
+    stage->swayX = 0;
+    stage->swayY = 0;
+    stage->swayState = 0;
+    stage->swayFrames = 0;
+}
+
+/* The size of value, as a halfword. */
+static inline s16 st01_abs16(s16 value) {
+    return abs(value);
+}
+
+/* Steps the stage's sway: after 0x80 frames it picks a random target, eases the sway an eighth of the way to the
+ * target less 7 each frame for 0x100 frames, then eases it back by an eighth a frame until both are within 8 of 0 and
+ * starts again. The match depends on the ease written target - (sway + 7) (fold turns it into the game's
+ * (target - 7) - sway) and on the halfword abs (the game narrows the builtin's result again). */
+void st01_tickSway(StageNature *stage) {
+    switch (stage->swayState) {
+    case 0:
+        if (++stage->swayFrames < 0x80) {
+            break;
+        }
+        stage->swayState++;
+    case 1:
+        stage->swayTargetX = ((Fight_random(&stage->base) & 0x3F) - 0x1F) * 2;
+        stage->swayTargetY = (Fight_random(&stage->base) & 0x3F) - 0x1F;
+        stage->swayFrames = 0;
+        stage->swayState++;
+    case 2:
+        stage->swayFrames++;
+        stage->swayX += (stage->swayTargetX - (stage->swayX + 7)) >> 3;
+        stage->swayY += (stage->swayTargetY - (stage->swayY + 7)) >> 3;
+        if (stage->swayFrames < 0x100) {
+            break;
+        }
+        stage->swayState++;
+    case 3:
+        stage->swayX -= stage->swayX >> 3;
+        stage->swayY -= stage->swayY >> 3;
+        if (st01_abs16(stage->swayX) < 9 && st01_abs16(stage->swayY) < 9) {
+            stage->swayTargetX = 0;
+            stage->swayTargetY = 0;
+            stage->swayX = 0;
+            stage->swayY = 0;
+            stage->swayFrames = 0;
+            stage->swayState = 0;
+        }
+    }
+}
+
+/* The entity class func_800D9744 constructs (virtual table D_800D3B44, 0x3C bytes), sixteen of which
+ * func_800D4B14 spreads over the stage: each waits, rises on a sine path about baseY in its direction, and flies
+ * off when a fighter comes near (its tick, func_800D984C, steps state 0 to 3). */
+typedef struct Unk800D9744 {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ Fight *owner;
+    /* 0x1C */ Vec3 position;
+    /* 0x28 */ u8 unk28[0x2C - 0x28];
+    /* 0x2C */ s16 baseY;     /* the start's vy, which the sine path is about */
+    /* 0x2E */ s16 direction; /* 1 or -1 at random; turned around by the tick */
+    /* 0x30 */ u16 state;
+    /* 0x32 */ u16 frame;     /* the sprite's frame, from timer */
+    /* 0x34 */ u16 timer;     /* random at the start */
+    /* 0x36 */ s16 speed;     /* + direction a frame while flying off */
+    /* 0x38 */ u8 unk38[0x3C - 0x38];
+} Unk800D9744;
+
+Unk800D9744 *func_800D9744(Unk800D9744 *object, Fight *owner, Vec3 *start);
+
+/* Adds 16 entities of func_800D9744's class to the stage: eight with a random positive x and y -0x7D0, eight
+ * with a random negative x and y -0x800. The match depends on each side's vy being a local set before the random
+ * call: its constant then lives across the call and loop hoists it into a saved register, as in the game (a
+ * plain `vec.vy = -0x7D0` after vx sets it next to its store and keeps it in the loop). */
+void func_800D4B14(StageNature *stage) {
+    Vec3 vec;
+    Entity *entity;
+    s32 i;
+
+    for (i = 0; i < 16; i++) {
+        if (i < 8) {
+            s32 vy = -0x7D0;
+
+            vec.vx = ((Fight_random(&stage->base) & 0x1F) << 4) + 0x800;
+            vec.vy = vy;
+        } else {
+            s32 vy = -0x800;
+
+            vec.vx = -(((Fight_random(&stage->base) & 0x1F) << 4) + 0x800);
+            vec.vy = vy;
+        }
+        vec.vz = 0;
+        entity = NEW_ENTITY_OF(Unk800D9744, func_800D9744, &stage->base, &vec);
+        if (entity != NULL) {
+            Fight_addStageEntity(&stage->base, entity);
+        }
+    }
+}
+
+/* Resets the three words at 0xF70 to -0xC49, -0xBF1 and -0xB51 and clears the halfword at 0xF60. The values are an
+ * auto array initializer (its constant pool is D_800D3A30), copied by the loop. */
+void func_800D4BFC(StageNature *stage) {
+    s32 values[3] = { -0xC49, -0xBF1, -0xB51 };
+    s32 i;
+
+    for (i = 0; i < 3; i++) {
+        stage->unkF70[i] = values[i];
+    }
+    stage->unkF60 = 0;
+}
+
+INCLUDE_ASM("st01/nonmatchings/st01", func_800D4C54);
+
+/* Reads the 16-colour CLUT at (0x310, 0xFE) back from VRAM twice, into 0xF20 and 0xF40. */
+void st01_readClut(StageNature *stage) {
+    stage->clutRect.x = 0x310;
+    stage->clutRect.y = 0xFE;
+    stage->clutRect.w = 16;
+    stage->clutRect.h = 1;
+    StoreImage(&stage->clutRect, (u_long *)stage->clut);
+    StoreImage(&stage->clutRect, (u_long *)stage->clutCopy);
+}
+
+/* Cycles entries 8 to 13 of the CLUT, two steps a frame, from the copy, and loads it back to VRAM. */
+void st01_cycleClut(StageNature *stage) {
+    s32 i;
+
+    for (i = 0; i < 6; i++) {
+        stage->clut[8 + i] = stage->clutCopy[(i + stage->frames * 2) % 6 + 8];
+    }
+    LoadImage(&stage->clutRect, (u_long *)stage->clut);
+}
+
+/* Saves the positions of the characters of sides 0 and 1 as their last positions. */
+void st01_saveFighterPositions(StageNature *stage) {
+    Fighter_getPosition(Fight_getFighter(&stage->base, 0), (Vec3 *)&stage->lastPositions[0]);
+    Fighter_getPosition(Fight_getFighter(&stage->base, 1), (Vec3 *)&stage->lastPositions[1]);
+}
+
+/* The entity class of virtual table D_800D3BE4 (func_800D84B8, 0x54 bytes): a quad near a position that rises by
+ * speed until it reaches peak, then spreads and fades (func_800D8650). */
+typedef struct Unk800D84B8 {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ SVECTOR position;
+    /* 0x20 */ s16 peak;      /* the rise at which it spreads: 0x100 - D_800DA060[character] * 0x80 */
+    /* 0x22 */ u16 frames;
+    /* 0x24 */ u16 state;
+    /* 0x26 */ u8 brightness; /* 0x80, quartered each frame while it spreads */
+    /* 0x28 */ u16 speed;     /* 0x3F..0x42 */
+    /* 0x2A */ s16 rise;      /* how far the top corners are from center */
+    /* 0x2C */ SVECTOR center; /* a random point within 0x80 in x and z */
+    /* 0x34 */ SVECTOR corners[4];
+} Unk800D84B8; /* size 0x54 */
+Unk800D84B8 *func_800D84B8(Unk800D84B8 *object, Fight *stage, VECTOR position, s32 side);
+
+/* For each side whose character is near the floor (y within 0x7F) and has moved since the last tick, a rising quad
+ * (func_800D84B8) at its feet every 4 frames, or at once when its height changed; then saves the position. The match
+ * depends on g++: the by-value position is copied into a temporary after the allocation (the file header says how). */
+void func_800D4ECC(StageNature *stage) {
+    s32 side;
+
+    for (side = 0; side < 2; side++) {
+        if (stage->fighterPositions[side].vy >= -0x7F && stage->fighterPositions[side].vy <= 0x7F) {
+            if (stage->fighterPositions[side].vx == stage->lastPositions[side].vx &&
+                stage->fighterPositions[side].vy == stage->lastPositions[side].vy) {
+                continue;
+            }
+            if ((stage->frames & 3) == 0 || stage->fighterPositions[side].vy != stage->lastPositions[side].vy) {
+                Entity *entity =
+                    NEW_ENTITY_OF(Unk800D84B8, func_800D84B8, &stage->base, stage->fighterPositions[side], side);
+
+                if (entity != NULL) {
+                    Fight_addStageEntity(&stage->base, entity);
+                }
+            }
+        }
+        /* the match depends on the copy as a Vec3 (three words) */
+        *(Vec3 *)&stage->lastPositions[side] = *(Vec3 *)&stage->fighterPositions[side];
+    }
+}
+
+/* The node of the stage's scene whose mesh st01_moveGroupNode moves into the stage's group: the only code
+ * difference of this function between the releases (the scene data behind it was not checked). */
+#if VERSION_JP
+#define ST01_GROUP_NODE 17
+#else
+#define ST01_GROUP_NODE 16
+#endif
+
+/* Copies the 8 by 64 pixels at (0x338, 0x80) in VRAM to (0x2E0, 0) and to (0x2E0, 0x40), then moves the mesh of
+ * node ST01_GROUP_NODE of the stage's scene into the stage's group at 0xD88. */
+void st01_moveGroupNode(StageNature *stage) {
+    RECT rect;
+    Mesh *mesh;
+
+    rect.x = 0x338;
+    rect.y = 0x80;
+    rect.w = 8;
+    rect.h = 64;
+    MoveImage(&rect, 0x2E0, 0);
+    rect.x = 0x338;
+    rect.y = 0x80;
+    rect.w = 8;
+    rect.h = 64;
+    MoveImage(&rect, 0x2E0, 0x40);
+    mesh = stage->scene->meshes[ST01_GROUP_NODE];
+    listRemove(&mesh->object.link);
+    groupAddChild(&stage->group, &mesh->object);
+}
+
+/* Copies the 8 by 64 pixels at (0x2E0, (63 - frames) % 64) in VRAM to (0x338, 0x80) each tick: a texture that
+ * scrolls one line per tick (st04_scrollTexture's, every tick). The match depends on the s32 copy of frames:
+ * read in place, the front end narrows the halfword result to an lhu. */
+void st01_scrollTexture(StageNature *stage) {
+    s32 count = stage->frames;
+    RECT rect;
+
+    rect.x = 0x2E0;
+    rect.y = (0x3F - count) & 0x3F;
+    rect.w = 8;
+    rect.h = 64;
+    MoveImage(&rect, 0x338, 0x80);
+}
+
+INCLUDE_ASM("st01/nonmatchings/st01", func_800D512C);
+
+/* Stores a random 0x40 to 0x230 frames in *wait (the fight's random numbers). */
+static inline void st01_rollBlinkWait(Fight *fight, s16 *wait) {
+    *wait = ((ABS(Fight_random(fight)) & 0x1F) + 4) << 4;
+}
+
+INCLUDE_ASM("st01/nonmatchings/st01", func_800D5274);
+
+/* Draws the stage's group through its own camera, set to the battle's view. */
+void st01_drawGroup(StageNature *stage) {
+    Camera *camera = &stage->camera;
+    MATRIX view;
+
+    cameraClearOt(camera);
+    lookAtGetView(Fight_getLookAt(&stage->base), &view);
+    cameraSetView(camera, &view);
+    sceneObjectDrawInView(&stage->group.object, camera);
+    groupInvalidate(&stage->group);
+}
+
+INCLUDE_ASM("st01/nonmatchings/st01", func_800D5534);
+
+/* Ends the fall event: clears its state and timer and stops its sound, if any. */
+void st01_stopFallEvent(StageNature *stage) {
+    u32 sound = stage->fallSound;
+
+    stage->fallState = 0;
+    stage->fallTimer = 0;
+    if (sound != 0) {
+        stopSound(sound);
+        stage->fallSound = 0;
+    }
+}
+
+/* An object that falls on the arena (St01FallingObject_init, virtual table ST01_FALLING_OBJECT_VTABLE): a mesh of
+ * the stage's scene with a StageHit and a CollisionSphere. */
+typedef struct St01FallingObject {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ StageNature *stage; /* counts them at 0xF7C */
+    /* 0x1C */ MeshScene *scene;
+    /* 0x20 */ Mesh *mesh; /* node 9 of the scene */
+    /* 0x24 */ StageHit hit; /* damage 0x830002D8 */
+    /* 0x38 */ u8 unk38[0x3C - 0x38];
+    /* 0x3C */ CollisionSphere sphere;
+    /* 0x84 */ s32 frames; /* counts every tick (St01FallingObject_tick) */
+    /* 0x88 */ u8 unk88[0x8C - 0x88];
+    /* 0x8C */ s16 pushes; /* how many times a fighter pushed it, up to 6 (St01FallingObject_touchFighter) */
+    /* 0x8E */ s16 unk8E; /* cleared at construction */
+    /* 0x90 */ s32 scale;      /* the model matrix's diagonal (func_800D607C): grows by scaleSpeed, up to
+                                 * 0xFFF - kind * 0x400 (func_800D652C) */
+    /* 0x94 */ s32 scaleSpeed; /* 0x100 - kind * 0x40 at first, then 0xFF */
+    /* 0x98 */ s16 pushSpeed;  /* the pushing fighter's facing * 0xAA (St01FallingObject_touchFighter), slowing by
+                                 * 1/32 a step */
+    /* 0x9A */ u8 unk9A[0x9C - 0x9A];
+    /* 0x9C */ Vec3 force; /* cleared after each step (St01FallingObject_fall); func_800D652C adds vx to the x
+                            * each step and rolls the object by vz */
+    /* 0xA8 */ s32 forcePad;
+    /* 0xAC */ Vec3 velocity;
+    /* 0xB8 */ s32 velocityPad;
+    /* 0xBC */ u8 unkBC[0xC0 - 0xBC];
+    /* 0xC0 */ s32 angleZ;     /* rolls by pushSpeed * 4 while pushed */
+    /* 0xC4 */ s16 pushMargin; /* 0x200 once pushed: how much farther in x the object may go */
+    /* 0xC6 */ u8 unkC6[0xC8 - 0xC6];
+    /* 0xC8 */ Vec3 position;
+    /* 0xD4 */ u8 unkD4[0xD8 - 0xD4];
+    /* 0xD8 */ s32 angleX; /* rolls towards the front (func_800D652C), 0x100 at first */
+    /* 0xDC */ u8 unkDC[0xE8 - 0xDC];
+    /* 0xE8 */ u16 kind; /* 0..2: indexes ST01_FLOOR_OFFSETS, and picks what a touch does
+                          * (St01FallingObject_touchFighter) */
+    /* 0xEA */ s16 touched[2]; /* per side: set when the object touches that fighter (St01FallingObject_touchFighter) */
+    /* 0xEE */ s16 pushDirection; /* the facing of the fighter that pushed it (St01FallingObject_touchFighter); 0
+                                   * again once it reaches the edge */
+    /* 0xF0 */ s16 holdFrames[2]; /* per side: 90 after the object hits that fighter (St01FallingObject_touchFighter) */
+    /* 0xF4 */
+} St01FallingObject;
+
+St01FallingObject *St01FallingObject_init(St01FallingObject *object, StageNature *stage, MeshScene *scene, Vec3 *vec);
+
+/* A new St01FallingObject for the stage, in its scene (st01_tickFallEvent and st01_spawnFallingObject). The match
+ * depends on vec going through this helper's parameter: its address is taken into a register before the allocation. */
+static inline Entity *newFallingObject(StageNature *stage, Vec3 *vec) {
+    return NEW_ENTITY_OF(St01FallingObject, St01FallingObject_init, stage, stage->scene, vec);
+}
+
+/* A gray particle that starts at a random place and falls (St01Debris_init) or starts around a position
+ * (St01Debris_initAt); virtual table ST01_DEBRIS_VTABLE, made by st01_tickFallEvent and func_800D5534. */
+typedef struct St01Debris {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ Fight *stage; /* a StageNature: its sway moves the anchor */
+    /* 0x1C */ s16 swingShift; /* 4: the swing is the sine shifted by it; spinning, it grows as the particle falls */
+    /* 0x1E */ u16 spinning;   /* a random bit: the swing narrows and the fall speeds up */
+    /* 0x20 */ u32 color;      /* grey, brown once it lands */
+    /* 0x24 */ u16 state;      /* St01Debris_tick: 0 falls, 1 settles back, 2 sinks; then deleted */
+    /* 0x26 */ s16 swing;      /* x off the anchor, from the sine of angle */
+    /* 0x28 */ u16 angle;      /* random, one step a frame */
+    /* 0x2A */ u8 unk2A[0x2C - 0x2A];
+    /* 0x2C */ Vec3 anchor;    /* follows the stage's sway */
+    /* 0x38 */ u8 unk38[0x3C - 0x38];
+    /* 0x3C */ Vec3 position;  /* where it is drawn: the anchor's x plus the swing, its own y and z */
+    /* 0x48 */ s32 fallSpeed;  /* random, 6 to 13 */
+} St01Debris;
+
+St01Debris *St01Debris_init(St01Debris *debris, Fight *stage);
+
+/* The fall event, one state at a time: after 0x400 frames, 20 St01Debris and ST01_SOUND_FALL; once no
+ * St01FallingObject is alive, one more St01Debris every 8 frames and an St01FallingObject every 0x40 frames from
+ * frame 0x5B, while 0x32C sways; it ends at frame 0x11B or when the round is over. */
+void st01_tickFallEvent(StageNature *stage) {
+    s32 i;
+    s32 frame;
+
+    switch (stage->fallState) {
+    case 0:
+        if (++stage->fallTimer < 0x400) {
+            break;
+        }
+        for (i = 0; i < 20; i++) {
+            Entity *entity = NEW_ENTITY_OF(St01Debris, St01Debris_init, &stage->base);
+            if (entity != NULL) {
+                Fight_addStageEntity(&stage->base, entity);
+            }
+        }
+        stage->fallTimer = 0;
+        stage->fallState++;
+        if (stage->unkE12 == 0) {
+            stage->unkE12 = 1;
+        }
+        if (stage->fallSound == 0) {
+            stage->fallSound = soundControlPlaySound(&SOUND_CONTROL, ST01_SOUND_FALL, 0);
+        }
+        /* fall through */
+    case 1:
+        if (stage->fallingCount != 0) {
+            break;
+        }
+        stage->fallState++;
+        /* fall through */
+    case 2:
+        if ((stage->fallTimer & 7) == 0) {
+            Entity *entity = NEW_ENTITY_OF(St01Debris, St01Debris_init, &stage->base);
+            if (entity != NULL) {
+                Fight_addStageEntity(&stage->base, entity);
+            }
+        }
+        if ((stage->fallTimer & 0x3F) == 0 && stage->fallTimer >= 0x5B) {
+            Vec3 vec;
+            Entity *entity;
+
+            vec.vx = 0;
+            vec.vy = 0;
+            vec.vz = 0x2000;
+            entity = newFallingObject(stage, &vec);
+            if (entity != NULL) {
+                Fight_addStageEntity(&stage->base, entity);
+            }
+        }
+        frame = ++stage->fallTimer;
+        stage->base.target.vx += COS_SIN_TABLE[(frame << 10) & 0xFFF].sin >> 9;
+        if (frame >= 0x11B || Fight_isRoundOver(&stage->base) != 0) {
+            u32 sound;
+
+            if (stage->unkE12 != 0) {
+                stage->unkE12 = 0;
+            }
+            sound = stage->fallSound;
+
+            stage->fallTimer = 0;
+            stage->fallState = 0;
+            if (sound != 0) {
+                stopSound(sound);
+                stage->fallSound = 0;
+            }
+        }
+        break;
+    }
+}
+
+/* Every 0x200 frames, when no St01FallingObject is alive and no fall event runs, adds a new one to the stage.
+ * The two halfword tests are one word load: gcc merges tests of adjacent fields. */
+void st01_spawnFallingObject(StageNature *stage) {
+    Entity *entity;
+
+    if (((stage->frames + 0x80) & 0x1FF) == 0 && stage->fallingCount == 0 && stage->fallState == 0
+        && Fight_isRoundOver(&stage->base) == 0) {
+        Vec3 vec;
+
+        vec.vx = 0;
+        vec.vy = 0;
+        vec.vz = 0x2000;
+        entity = newFallingObject(stage, &vec);
+        if (entity != NULL) {
+            Fight_addStageEntity(&stage->base, entity);
+        }
+    }
+}
+
+/* Takes the mesh of node 9 out of the stage's scene's group and hides that node. */
+void func_800D5974(StageNature *stage) {
+    listRemove(&stage->scene->meshes[9]->object.link);
+    meshSceneHideNode(stage->scene, 9);
+}
+
+/* Reads the two CLUTs at (0x300, 0xF3) and the five at (0x300, 0xE5) back from VRAM, for func_800D5A50 to
+ * animate. */
+void st01_readAnimatedCluts(StageNature *stage) {
+    stage->clutRectA.x = 0x300;
+    stage->clutRectA.y = 0xF3;
+    stage->clutRectA.w = 16;
+    stage->clutRectA.h = 2;
+    StoreImage(&stage->clutRectA, (u_long *)stage->clutsA);
+    stage->clutRectB.x = 0x300;
+    stage->clutRectB.y = 0xE5;
+    stage->clutRectB.w = 16;
+    stage->clutRectB.h = 5;
+    StoreImage(&stage->clutRectB, (u_long *)stage->clutsB);
+}
+
+INCLUDE_ASM("st01/nonmatchings/st01", func_800D5A50);
+
+/* Constructs a StageHit with its damage. */
+StageHit *StageHit_init(StageHit *hit, s32 damage) {
+    hit->vtable = STAGE_HIT_VTABLE;
+    hit->damage = damage;
+    return hit;
+}
+
+/* StageHit's slot 0x08: this stage's hit adds nothing into the sphere it touches. */
+void StageHit_apply(StageHit *hit, CollisionSphere *sphere) {
+}
+
+extern EntityVtable ST01_FALLING_OBJECT_VTABLE;
+
+void func_800D5E84(St01FallingObject *object);
+
+/* Constructs a falling object of the stage at position: a copy of the scene's mesh node 9 added to the scene, a
+ * StageHit with a CollisionSphere of radius 0x280 added to the fight's shapes; the stage counts one more. */
+St01FallingObject *St01FallingObject_init(St01FallingObject *fallingObject, StageNature *stage, MeshScene *scene,
+                                          Vec3 *position) {
+    entityInit(&fallingObject->entity, ENTITY_KIND_STAGE_OBJECT);
+    fallingObject->entity.vtable = &ST01_FALLING_OBJECT_VTABLE;
+    StageHit_init(&fallingObject->hit, 0x830002D8);
+    CollisionSphere_init(&fallingObject->sphere, position, 0x280, &fallingObject->hit);
+    fallingObject->scene = scene;
+    fallingObject->stage = stage;
+    stage->fallingCount++;
+    fallingObject->mesh = meshInit((Mesh *)operatorNew(sizeof(Mesh)), meshSceneRelocateNodeTmd(fallingObject->scene, 9), 0);
+    groupAddChild(&fallingObject->scene->group, &fallingObject->mesh->object);
+    fallingObject->frames = 0;
+    fallingObject->unk8E = 0;
+    func_800D5E84(fallingObject);
+    Fight_addStageShape(&fallingObject->stage->base, &fallingObject->sphere.link);
+    transformSetParentKeepLocalInline(&fallingObject->mesh->object.transform, NULL);
+    return fallingObject;
+}
+
+
+/* Deletes a scene object through its virtual destructor (engine scene_graph.c's inline). */
+static inline void sceneObjectDelete(SceneObject *object) {
+    if (object != NULL) {
+        object->vtable->destroy.func((u8 *)object + object->vtable->destroy.delta, DESTROY_DELETE);
+    }
+}
+
+/* St01FallingObject's destructor: one entity fewer for the stage, the mesh out of the scene and deleted, then its
+ * member's and its base's destructors, inlined, and entityDestroy. */
+void St01FallingObject_destroy(St01FallingObject *fallingObject, s32 flags) {
+    ListNode *link;
+
+    fallingObject->entity.vtable = &ST01_FALLING_OBJECT_VTABLE;
+    fallingObject->stage->fallingCount--;
+    listRemove(&fallingObject->mesh->object.link);
+    sceneObjectDelete(&fallingObject->mesh->object);
+    fallingObject->sphere.vtable = COLLISION_SHAPE_VTABLE;
+    /* listRemove(&fallingObject->sphere.link) written out: the match depends on this access order, as in st04's
+     * func_800D8618 */
+    link = &fallingObject->sphere.link;
+    fallingObject->sphere.link.next->prev = fallingObject->sphere.link.prev;
+    link->prev->next = fallingObject->sphere.link.next;
+    fallingObject->sphere.link.next = link;
+    fallingObject->sphere.link.prev = link;
+    fallingObject->hit.vtable = COLLISION_OWNER_VTABLE;
+    entityDestroy(&fallingObject->entity, 0);
+    if (flags & DESTROY_FREE) {
+        entityOperatorDelete(fallingObject);
+    }
+}
+
+void func_800D607C(St01FallingObject *object);
+void func_800D67F8(St01FallingObject *object);
+
+/* St01FallingObject's tick: its two steps, then each fighter it hit is held while its hold frames count down. */
+void St01FallingObject_tick(St01FallingObject *object) {
+    s32 side;
+
+    func_800D607C(object);
+    func_800D67F8(object);
+    for (side = 0; side < 2; side++) {
+        if (object->touched[side] != 0 && object->holdFrames[side] != 0) {
+            Fighter *fighter = Fight_getFighter(&object->stage->base, side);
+            Vec3 position;
+
+            Fighter_getPosition(fighter, &position);
+            if (position.vz != 0) {
+                Fighter_hold(fighter, 1);
+            }
+            object->holdFrames[side]--;
+        }
+    }
+    object->frames++;
+}
+
+INCLUDE_ASM("st01/nonmatchings/st01", func_800D5E84);
+
+INCLUDE_ASM("st01/nonmatchings/st01", func_800D607C);
+
+/* A point of the floor's profile under the falling objects: the floor's height at a depth. */
+typedef struct St01FloorPoint {
+    /* 0x0 */ s32 y;
+    /* 0x4 */ s32 z;
+} St01FloorPoint;
+
+extern St01FloorPoint ST01_FLOOR_PROFILE[4]; /* by decreasing depth */
+extern s32 ST01_FLOOR_OFFSETS[3];            /* by kind: how far above the floor the object stops */
+
+/* The height the object stops at for a depth: the floor's profile, interpolated between the first point nearer
+ * than z and the one before it, less the kind's offset (func_800D607C keeps the object above it). The match
+ * depends on the offset from the point computed first (the game addresses that point's z before the rest). */
+s32 St01FallingObject_getFloorY(St01FallingObject *object, s32 z) {
+    s32 found;
+    s32 i;
+    s32 offset;
+    s32 slope;
+
+    found = 0;
+    for (i = 0; i < 4; i++) {
+        if (ST01_FLOOR_PROFILE[i].z < z) {
+            found = i;
+            i = 0xFF;
+        }
+    }
+    offset = (z << 8) - ST01_FLOOR_PROFILE[found].z;
+    slope = (ST01_FLOOR_PROFILE[found - 1].y - ST01_FLOOR_PROFILE[found].y) /
+            (ST01_FLOOR_PROFILE[found - 1].z - ST01_FLOOR_PROFILE[found].z);
+    return ((ST01_FLOOR_PROFILE[found].y - offset * slope) >> 8) - ST01_FLOOR_OFFSETS[object->kind];
+}
+
+/* Falls one step: gravity into the force, the force over a mass of 5 into the vertical velocity, and 1/8 of that
+ * velocity (in 1/256 units) into the height. The match depends on the step local (the operands' pseudo order
+ * decides the schedule). */
+void St01FallingObject_fall(St01FallingObject *object) {
+    s32 step;
+
+    object->force.vy += 0x238C;
+    object->velocity.vy += divide16(object->force.vy, 0x50000);
+    object->force.vy = 0;
+    step = object->velocity.vy >> 3;
+    object->position.vy = ((object->position.vy << 8) + step) >> 8;
+}
+
+INCLUDE_ASM("st01/nonmatchings/st01", func_800D652C);
+
+INCLUDE_ASM("st01/nonmatchings/st01", func_800D67F8);
+
+/* Hits fighter at velocity: 0x2D80 damage for an object of kind 1, half of it for the others. The match depends on
+ * this helper: the game takes &velocity once, before the kind test. */
+static inline void st01_throwFighter(Fighter *fighter, u16 kind, Vec3 *velocity) {
+    if (kind == 1) {
+        Fighter_takeHit(fighter, 0x83002D80, velocity, 0);
+    } else {
+        Fighter_takeHit(fighter, 0x830016C0, velocity, 0);
+    }
+}
+
+/* What the object does to the fighter of side that touches it, by kind: kind 0 hits it upward and back by its mass
+ * (and holds the object 90 frames for that side); kind 2 is pushed along while the fighter is not attack idle, up to
+ * 6 pushes; otherwise (kind 1, or kind 2 past that) it hits the fighter away from the object. A hit spark follows
+ * two heights above the fighter's position, or at the object when pushed. */
+void St01FallingObject_touchFighter(St01FallingObject *object, s32 side) {
+    Fighter *fighter = Fight_getFighter(&object->stage->base, side);
+    s32 pushed = 0;
+    s32 hit = 0;
+    Vec3 velocity;
+    Vec3 position;
+    VECTOR direction;
+    Entity *spark;
+
+    direction.vx = 0;
+    direction.vy = 0;
+    direction.vz = 0;
+    direction.pad = 0;
+    switch (object->kind) {
+    case 0: {
+        s32 mass;
+
+        mass = fighter->mass;
+        velocity.vx = 0;
+        velocity.vy = -(s32)(((s64)mass * 0xAAA0) >> 16);
+        velocity.vz = -(s32)(((s64)mass * 0x38E0) >> 16);
+        fighter->rotation.vy = 0;
+        fighter->targetRotation.vy = 0;
+        fighter->velocity.vx = 0;
+        fighter->velocity.vy = 0;
+        fighter->velocity.vz = 0;
+        fighter->velocityPad = 0;
+        Fighter_takeHit(fighter, 0x43002D80, &velocity, 0);
+        object->holdFrames[side] = 90;
+        object->touched[side] = 1;
+        break;
+    }
+    case 2:
+        if (!Fighter_isAttackIdle(fighter) && object->pushes < 6) {
+            object->pushDirection = Fighter_getFacing(fighter);
+            object->pushSpeed = Fighter_getFacing(fighter) * 0xAA;
+            pushed = 1;
+            object->pushes++;
+            break;
+        }
+        /* fallthrough */
+    case 1:
+        hit = 1;
+        object->touched[side] = 1;
+        break;
+    }
+    Fighter_getPosition(fighter, &position);
+    if (hit) {
+        s32 away;
+
+        away = 1;
+        if (object->position.vx > position.vx) {
+            away = -1;
+        }
+        velocity.vx = away * 0x6388;
+        velocity.vy = -0x38E0;
+        velocity.vz = 0;
+        st01_throwFighter(fighter, object->kind, &velocity);
+    }
+    if (!pushed) {
+        position.vy -= FIGHTER_PARAMS[Fighter_getCharacter(fighter)].height * 2;
+    } else {
+        position = object->position;
+    }
+    spark = NEW_ENTITY_OF(HitSpark, HitSpark_init, &position, &direction, 0x80, 0x808080);
+    entityAddSibling(&object->entity, spark);
+}
+
+/* Returns the local matrix of the mesh (transformGetLocal, inlined). */
+MATRIX *func_800D6C94(St01FallingObject *fallingObject) {
+    return &fallingObject->mesh->object.transform.local.m;
+}
+
+/* Not matched yet. Clears a word of the mesh's node (when it has one) and copies a MATRIX (32 bytes) into the one
+ * 0x24 further on as two block moves of four loads then four stores, which GCC 2.95.2 does not emit (see
+ * engine/gfx/camera.c). func_800D636C of st09 has the same body. */
+INCLUDE_ASM("st01/nonmatchings/st01", func_800D6CA0);
+
+/* Where StageNature_startRound puts one Unk800D6D08 (a 16-byte entry of its table, passed by value). */
+typedef struct Unk800D6D08Place {
+    /* 0x00 */ s32 x;
+    /* 0x04 */ s32 size; /* the grid's side */
+    /* 0x08 */ s32 z;
+    /* 0x0C */ s32 shade; /* the grey of its colour */
+} Unk800D6D08Place;
+
+/* The class func_800D6D08 constructs (virtual table D_800D3CD4): a 2 by 2 grid of quads with one grey colour. */
+typedef struct Unk800D6D08 {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ u32 color;
+    /* 0x1C */ u16 angle;
+    /* 0x20 */ GridVertex grid[3][3]; /* the quads' corners: (x + column * size / 2, 0x80, z + row * size / 2) */
+    /* 0x68 */ Vec3 position;
+    /* 0x74 */ s32 shade;
+} Unk800D6D08; /* size 0x78 (StageNature_startRound's allocation) */
+
+/* Unk800D6D08's constructor: the grid's corners at the place (the owner and the index StageNature_startRound
+ * passes are not kept), the grey colour. The match depends on `step * row` in that operand order (the game's
+ * mult). */
+Unk800D6D08 *func_800D6D08(Unk800D6D08 *object, Fight *owner, Unk800D6D08Place place, s32 index) {
+    s32 row;
+    s32 column;
+    s16 step;
+
+    entityInit(&object->entity, 0);
+    object->entity.vtable = &D_800D3CD4;
+    object->position.vx = place.x;
+    object->position.vy = 0;
+    object->position.vz = place.z;
+    object->shade = place.shade;
+    step = place.size >> 1;
+    for (row = 0; row < 3; row++) {
+        for (column = 0; column < 3; column++) {
+            object->grid[row][column].vx = object->position.vx + column * step;
+            object->grid[row][column].vy = 0x80;
+            object->grid[row][column].vz = object->position.vz + step * row;
+        }
+    }
+    object->color = (u8)place.shade | ((u8)place.shade << 8) | ((u8)place.shade << 16);
+    object->angle = 0;
+    return object;
+}
+
+/* The destructor of the entity class of vtable D_800D3CD4, which func_800D6D08 installs. */
+void func_800D6DF4(Entity *entity, s32 flags) {
+    entity->vtable = &D_800D3CD4;
+    entityDestroy(entity, 0);
+    if (flags & DESTROY_FREE) {
+        entityOperatorDelete(entity);
+    }
+}
+
+/* The sine of an angle, from COS_SIN_TABLE, as an int. The match depends on this being a function that returns an
+ * int (getSinInline returns an s16 and loads it with lh, which this function's game code does not). */
+static inline s32 sineOf(s32 angle) {
+    return COS_SIN_TABLE[angle & 0xFFF].sin;
+}
+
+/* Unk800D6D08's tick: its grey follows a sine of the angle around its shade (blue 10 lower), then the angle
+ * steps by 0x20. The match depends on the angle stepped after the color is stored: the game reads it again. */
+void func_800D6E48(Unk800D6D08 *object) {
+    u32 level = ((u8)object->shade + (sineOf(object->angle << 4) >> 9)) & 0xFF;
+    u32 blue = (level - 10) & 0xFF;
+
+    object->color = level | (level << 8) | (blue << 16);
+    object->angle += 0x20;
+}
+
+INCLUDE_ASM("st01/nonmatchings/st01", func_800D6EA4);
+
+/* A 3 by 9 grid of points around a position, with a pulsing level (St01PulseGrid_init, virtual table
+ * ST01_PULSE_GRID_VTABLE). */
+typedef struct St01PulseGrid {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ u16 phase;
+    /* 0x1A */ u16 level; /* 0x80 at first */
+    /* 0x1C */ GridVertex points[3][9]; /* position + (column * 0x100, row * 0xC0, 0) */
+    /* 0xF4 */ VECTOR position;
+} St01PulseGrid; /* size 0x104 (StageNature_startRound's allocation) */
+
+/* St01PulseGrid's constructor: the grid's points from the VECTOR's position (the owner is not kept). */
+St01PulseGrid *St01PulseGrid_init(St01PulseGrid *grid, Fight *owner, VECTOR position) {
+    s32 row;
+    s32 column;
+
+    entityInit(&grid->entity, 0);
+    grid->entity.vtable = &ST01_PULSE_GRID_VTABLE;
+    grid->phase = 0;
+    grid->position.vx = position.vx;
+    grid->position.vy = position.vy;
+    grid->position.vz = position.vz;
+    for (row = 0; row < 3; row++) {
+        for (column = 0; column < 9; column++) {
+            grid->points[row][column].vx = grid->position.vx + column * 0x100;
+            grid->points[row][column].vy = grid->position.vy + row * 0xC0;
+            grid->points[row][column].vz = grid->position.vz;
+        }
+    }
+    grid->level = 0x80;
+    return grid;
+}
+
+/* St01PulseGrid's destructor. */
+void St01PulseGrid_destroy(Entity *entity, s32 flags) {
+    entity->vtable = &ST01_PULSE_GRID_VTABLE;
+    entityDestroy(entity, 0);
+    if (flags & DESTROY_FREE) {
+        entityOperatorDelete(entity);
+    }
+}
+
+/* St01PulseGrid's tick: the level follows a sine of the phase (64 to 96), and the phase steps. */
+void St01PulseGrid_tick(St01PulseGrid *grid) {
+    grid->level = ((COS_SIN_TABLE[(grid->phase << 4) & 0xFFF].sin >> 7) + 160) >> 1;
+    grid->phase++;
+}
+
+INCLUDE_ASM("st01/nonmatchings/st01", St01PulseGrid_draw);
+
+/* A grey quad that hovers in a figure eight around a position and flickers (St01HoverQuad_init, virtual table
+ * ST01_HOVER_QUAD_VTABLE). */
+typedef struct St01HoverQuad {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ u16 phase;     /* a random start; the tick steps it, the draw turns it into the offsets */
+    /* 0x1A */ s16 amplitude; /* the offsets' scale */
+    /* 0x1C */ s16 unk1C;
+    /* 0x1E */ u8 pad1E[2];
+    /* 0x20 */ u32 color; /* 0x808080 at first; the tick sets a grey level from the phase's sine */
+    /* 0x24 */ Vec3 position;
+    /* 0x30 */ u8 unk30[4];
+} St01HoverQuad;
+
+/* St01HoverQuad's constructor: the VECTOR's three components are the position and its pad the amplitude. */
+St01HoverQuad *St01HoverQuad_init(St01HoverQuad *quad, Fight *owner, VECTOR position) {
+    entityInit(&quad->entity, 0);
+    quad->entity.vtable = &ST01_HOVER_QUAD_VTABLE;
+    quad->unk1C = 0;
+    quad->phase = Fight_random(owner) & 0xFFF;
+    quad->color = 0x808080;
+    quad->position.vx = position.vx;
+    quad->position.vy = position.vy;
+    quad->position.vz = position.vz;
+    quad->amplitude = position.pad;
+    return quad;
+}
+
+/* St01HoverQuad's destructor. */
+void St01HoverQuad_destroy(Entity *entity, s32 flags) {
+    entity->vtable = &ST01_HOVER_QUAD_VTABLE;
+    entityDestroy(entity, 0);
+    if (flags & DESTROY_FREE) {
+        entityOperatorDelete(entity);
+    }
+}
+
+/* getSin (engine/math/sin_cos.c), inline. */
+static inline s16 getSinInline(s32 angle) {
+    return COS_SIN_TABLE[angle & 0xFFF].sin;
+}
+
+/* St01HoverQuad's tick: sets the quad's color from the sine of the phase, a level of 0 to 0xFF around 0x80 in
+ * green and blue and a quarter of it in red, then steps the phase. The match depends on the phase stepped after the
+ * color is stored: the game reads it again for the step. */
+void St01HoverQuad_tick(St01HoverQuad *quad) {
+    u32 level = ((getSinInline(quad->phase) >> 6) - 0x80) & 0xFF;
+
+    quad->color = (level >> 2) | (level << 8) | (level << 16);
+    quad->phase++;
+}
+
+INCLUDE_ASM("st01/nonmatchings/st01", St01HoverQuad_draw);
+
+/* Eight grey quads that rise over a position and fade (St01RisingQuads_init, virtual table
+ * ST01_RISING_QUADS_VTABLE; StageNature_startRound makes one). */
+typedef struct St01RisingQuads {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ Fight *owner;
+    /* 0x1C */ u16 frames;
+    /* 0x1E */ u8 pad1E[2];
+    /* 0x20 */ Vec3 position;
+    /* 0x2C */ u8 unk2C[4];
+    /* 0x30 */ u8 shades[8]; /* by quad: its grey level, 0x80 when it starts */
+    /* 0x38 */ GridVertex quads[8]; /* by quad: vx a random x offset from the position, vy the height above it (rises
+                                      * from 0 towards 0xF9, starts again at 0xC8), vz the position's z */
+} St01RisingQuads; /* size 0x78 */
+
+/* St01RisingQuads's constructor: the VECTOR's position, and each quad at a random x and height. */
+St01RisingQuads *St01RisingQuads_init(St01RisingQuads *risingQuads, Fight *owner, VECTOR position) {
+    s32 i;
+
+    entityInit(&risingQuads->entity, 0);
+    risingQuads->entity.vtable = &ST01_RISING_QUADS_VTABLE;
+    risingQuads->owner = owner;
+    risingQuads->position.vx = position.vx;
+    risingQuads->position.vy = position.vy;
+    risingQuads->position.vz = position.vz;
+    for (i = 0; i < 8; i++) {
+        risingQuads->shades[i] = 0x80;
+        risingQuads->quads[i].vx = (Fight_random(owner) & 0xFF) - 0x7F;
+        risingQuads->quads[i].vy = Fight_random(owner) & 0xFF;
+        risingQuads->quads[i].vz = risingQuads->position.vz;
+    }
+    risingQuads->frames = 0;
+    return risingQuads;
+}
+
+/* St01RisingQuads's destructor. */
+void St01RisingQuads_destroy(Entity *entity, s32 flags) {
+    entity->vtable = &ST01_RISING_QUADS_VTABLE;
+    entityDestroy(entity, 0);
+    if (flags & DESTROY_FREE) {
+        entityOperatorDelete(entity);
+    }
+}
+
+/* St01RisingQuads's tick: each quad rises an eighth of the way to 0xF9 and fades as it goes; at 0xC8 it starts again
+ * from height 0 at a new random x. */
+void St01RisingQuads_tick(St01RisingQuads *risingQuads) {
+    u8 *shade = risingQuads->shades;
+    GridVertex *quad = risingQuads->quads;
+    s32 i;
+
+    for (i = 0; i < 8; i++) {
+        quad->vy += (0xF9 - quad->vy) >> 3;
+        if (quad->vy < 0xFF) {
+            *shade = (0xFF - quad->vy) >> 1;
+        } else {
+            *shade = 0;
+        }
+        if (quad->vy >= 0xC8) {
+            quad->vx = (Fight_random(risingQuads->owner) & 0xFF) - 0x7F;
+            quad->vy = 0;
+            *shade = 0x80;
+        }
+        shade++;
+        quad++;
+    }
+    risingQuads->frames++;
+}
+
+INCLUDE_ASM("st01/nonmatchings/st01", St01RisingQuads_draw);
+
+/* The class func_800D7A94 constructs (virtual table D_800D3C34): four quads around a side's fighter, at random
+ * offsets. */
+typedef struct Unk800D7A94 {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ StageNature *stage;
+    /* 0x1C */ u16 side;
+    /* 0x1E */ u16 frames;
+    /* 0x20 */ Vec3 position;     /* the side's fighter's, followed every tick */
+    /* 0x2C */ u8 unk2C[0x30 - 0x2C];
+    /* 0x30 */ u8 shades[4];      /* 0x80 at first */
+    /* 0x34 */ GridVertex quads[4]; /* offsets: x -0x40 to 0x3F, y 0 to 0x1F, z 0 to 0xFF */
+} Unk800D7A94;
+
+/* Copies a position into a Unk800D7A94, the three words read before any store (as vecCopy). */
+static inline void unk800D7A94SetPosition(Unk800D7A94 *object, VECTOR *position) {
+    s32 x, y, z;
+
+    x = position->vx;
+    y = position->vy;
+    z = position->vz;
+    object->position.vx = x;
+    object->position.vy = y;
+    object->position.vz = z;
+}
+
+/* Unk800D7A94's constructor: at the side's fighter, four quads at random offsets. */
+Unk800D7A94 *func_800D7A94(Unk800D7A94 *object, StageNature *stage, s32 side) {
+    s32 i;
+
+    entityInit(&object->entity, 0);
+    object->entity.vtable = &D_800D3C34;
+    object->side = side;
+    object->stage = stage;
+    unk800D7A94SetPosition(object, &stage->fighterPositions[object->side]);
+    for (i = 0; i < 4; i++) {
+        object->shades[i] = 0x80;
+        object->quads[i].vx = (Fight_random(&stage->base) & 0x7F) - 0x40;
+        object->quads[i].vy = Fight_random(&stage->base) & 0x1F;
+        object->quads[i].vz = Fight_random(&stage->base) & 0xFF;
+    }
+    object->frames = 0;
+    return object;
+}
+
+/* The destructor of the entity class of vtable D_800D3C34, which func_800D7A94 installs. */
+void func_800D7B8C(Entity *entity, s32 flags) {
+    entity->vtable = &D_800D3C34;
+    entityDestroy(entity, 0);
+    if (flags & DESTROY_FREE) {
+        entityOperatorDelete(entity);
+    }
+}
+
+/* Unk800D7A94's tick: follows the side's fighter; each quad rises a quarter of the way to 0x7D, fading as it goes,
+ * and starts again at 0x78; the further the fighter is from y 0 the darker they are (none once it is above -0x80). */
+void func_800D7BE0(Unk800D7A94 *object) {
+    s32 i;
+
+    unk800D7A94SetPosition(object, &object->stage->fighterPositions[object->side]);
+    for (i = 0; i < 4; i++) {
+        object->quads[i].vz += (0x7D - object->quads[i].vz) >> 2;
+        if (object->quads[i].vz < 0x80) {
+            object->shades[i] = 0x80 - object->quads[i].vz;
+        } else {
+            object->shades[i] = 0;
+        }
+        if (object->quads[i].vz >= 0x78) {
+            object->quads[i].vz = 0;
+            object->shades[i] = 0x80;
+        }
+        if (object->position.vy < -0x80) {
+            object->shades[i] = 0;
+        } else {
+            object->shades[i] >>= (object->position.vy >= 0 ? object->position.vy : -object->position.vy) >> 3;
+        }
+    }
+    object->frames++;
+}
+
+INCLUDE_ASM("st01/nonmatchings/st01", func_800D7CE8);
+
+/* Constructs a particle of the stage at a random x (-0x800 to 0x7FF) and z (0 to 0x3FF), at y -0xD00. */
+St01Debris *St01Debris_init(St01Debris *debris, Fight *stage) {
+    entityInit(&debris->entity, 0);
+    debris->entity.vtable = &ST01_DEBRIS_VTABLE;
+    debris->stage = stage;
+    debris->position.vx = debris->anchor.vx = (Fight_random(stage) & 0xFFF) - 0x800;
+    debris->position.vy = debris->anchor.vy = -0xD00;
+    debris->position.vz = debris->anchor.vz = Fight_random(stage) & 0x3FF;
+    debris->fallSpeed = (Fight_random(stage) & 7) + 6;
+    debris->spinning = ((s32)Fight_random(stage) >> 3) & 1;
+    debris->state = debris->swing = 0;
+    debris->angle = Fight_random(stage) & 0xFFF;
+    debris->color = 0x808080;
+    debris->swingShift = 4;
+    return debris;
+}
+
+/* St01Debris_init with the place given: x and z around it (x - 0xFF + 0..0x1FF, z - 0x80 + 0..0xFF) and y as it
+ * is. The position is passed by value (debris, stage, then x and y in $a2 and $a3 and z on the stack): that is why the
+ * game reloads them from the stack after each Fight_random call. */
+St01Debris *St01Debris_initAt(St01Debris *debris, Fight *stage, Vec3 pos) {
+    entityInit(&debris->entity, 0);
+    debris->entity.vtable = &ST01_DEBRIS_VTABLE;
+    debris->stage = stage;
+    debris->position.vx = debris->anchor.vx = pos.vx + (((s32)Fight_random(stage) & 0x1FF) - 0xFF);
+    debris->position.vy = debris->anchor.vy = pos.vy;
+    debris->position.vz = debris->anchor.vz = pos.vz + (((s32)Fight_random(stage) & 0xFF) - 0x80);
+    debris->fallSpeed = (Fight_random(stage) & 7) + 6;
+    debris->spinning = ((s32)Fight_random(stage) >> 3) & 1;
+    debris->state = debris->swing = 0;
+    debris->angle = Fight_random(stage) & 0xFFF;
+    debris->color = 0x808080;
+    debris->swingShift = 4;
+    return debris;
+}
+
+/* St01Debris's destructor. */
+void St01Debris_destroy(Entity *entity, s32 flags) {
+    entity->vtable = &ST01_DEBRIS_VTABLE;
+    entityDestroy(entity, 0);
+    if (flags & DESTROY_FREE) {
+        entityOperatorDelete(entity);
+    }
+}
+
+/* St01Debris's tick. Falling, it swings about its anchor (spinning, narrower and faster each frame); landed at y 0
+ * it turns brown (it is deleted if x is off the ground, -0x93F to 0x8BF), its swing dies down while z goes back
+ * to -0x300, then it sinks to y 0x800 and is deleted. Until then the anchor follows the stage's sway. */
+void St01Debris_tick(St01Debris *debris, Fight *stage) {
+    StageNature *nature;
+
+    switch (debris->state) {
+    case 0:
+        if (debris->spinning == 0) {
+            debris->swing = COS_SIN_TABLE[(debris->angle << 6) & 0xFFF].sin >> 4;
+            debris->position.vy += debris->fallSpeed;
+            debris->position.vx = debris->anchor.vx + debris->swing;
+        } else {
+            s32 y = debris->position.vy;
+
+            debris->swingShift += (y + 0x800) >> 11;
+            debris->fallSpeed += (y + 0x800) >> 10;
+            debris->swing = COS_SIN_TABLE[(debris->angle << 6) & 0xFFF].sin >> debris->swingShift;
+            debris->position.vy = y + debris->fallSpeed;
+            debris->position.vx = debris->anchor.vx + debris->swing;
+        }
+        if (debris->position.vy < 0) {
+            break;
+        }
+        debris->color = 0x805020;
+        if (debris->position.vx < -0x93F || debris->position.vx > 0x8BF) {
+            entityDelete(&debris->entity);
+            return;
+        }
+        debris->state++;
+        /* fallthrough */
+    case 1:
+        debris->swing += -debris->swing >> 2;
+        debris->position.vz -= 0x20;
+        if (debris->position.vz > -0x300) {
+            break;
+        }
+        debris->state++;
+        /* fallthrough */
+    case 2:
+        debris->position.vy += 0x20;
+        if (debris->position.vy < 0x800) {
+            break;
+        }
+        debris->position.vy = debris->anchor.vy;
+        debris->position.vx = debris->anchor.vx = (Fight_random(stage) & 0xFFF) - 0x800;
+        debris->state = 0xFF;
+        debris->position.vz = debris->anchor.vz;
+        entityDelete(&debris->entity);
+        return;
+    }
+    nature = (StageNature *)debris->stage;
+    debris->anchor.vx += nature->swayX;
+    debris->anchor.vy += nature->swayY;
+    debris->angle++;
+}
+
+INCLUDE_ASM("st01/nonmatchings/st01", St01Debris_draw);
+
+extern s32 D_800DA060[]; /* by character: 1 or 0, the peak is 0x80 or 0x100 */
+
+/* Constructs the entity at position (y 0x4C) for side's fighter: its peak from the character, a random speed and
+ * center, the corners a 0x100-wide line through the center. */
+Unk800D84B8 *func_800D84B8(Unk800D84B8 *object, Fight *stage, VECTOR position, s32 side) {
+    entityInit(&object->entity, 0);
+    object->entity.vtable = &D_800D3BE4;
+    object->peak = D_800DA060[Fighter_getCharacter(Fight_getFighter(stage, side))];
+    object->position.vx = position.vx;
+    object->position.vy = 0x4C;
+    object->position.vz = position.vz;
+    object->frames = 0;
+    object->state = 0;
+    object->speed = (Fight_random(stage) & 3) + 0x3F;
+    object->brightness = 0x80;
+    object->rise = 0;
+    object->center.vx = (Fight_random(stage) & 0xFF) - 0x80;
+    object->center.vy = 0;
+    object->center.vz = (Fight_random(stage) & 0xFF) - 0x80;
+    object->corners[0].vx = object->corners[2].vx = object->center.vx - 0x80;
+    object->corners[1].vx = object->corners[3].vx = object->center.vx + 0x80;
+    object->corners[0].vy = object->corners[1].vy = object->corners[2].vy = object->corners[3].vy = object->center.vy;
+    object->corners[0].vz = object->corners[1].vz = object->corners[2].vz = object->corners[3].vz = object->center.vz;
+    object->peak = 0x100 - (object->peak << 7);
+    return object;
+}
+
+/* The destructor of the entity class of vtable D_800D3BE4, which func_800D84B8 installs. */
+void func_800D85FC(Entity *entity, s32 flags) {
+    entity->vtable = &D_800D3BE4;
+    entityDestroy(entity, 0);
+    if (flags & DESTROY_FREE) {
+        entityOperatorDelete(entity);
+    }
+}
+
+/* Sets *distance to how far apart *a and *b are. */
+static inline void setDistance(s16 *distance, s16 *a, s16 *b) {
+    *distance = ABS(*a - *b);
+}
+
+/* Unk800D84B8's tick: state 0 raises the top corners by speed until rise (the top's height above the center) reaches
+ * peak; state 1 lowers them back while the left and right corners spread by speed and the brightness falls by a
+ * quarter a frame, until rise is 0; state 2 deletes it. Frames count while it rises or spreads. The match depends on
+ * rise set through setDistance (stored through its pointer, then read back) and on speed read after it in state 0
+ * but before it in state 1. */
+void func_800D8650(Unk800D84B8 *object) {
+    s32 speed;
+
+    switch (object->state) {
+    case 0:
+        setDistance(&object->rise, &object->center.vy, &object->corners[1].vy);
+        speed = object->speed;
+        object->corners[0].vy -= speed;
+        object->corners[1].vy -= speed;
+        if (object->rise < object->peak) {
+            break;
+        }
+        object->rise = object->peak;
+        object->brightness = 0x80;
+        object->state++;
+    case 1:
+        speed = object->speed;
+        setDistance(&object->rise, &object->center.vy, &object->corners[1].vy);
+        object->corners[0].vy += speed;
+        object->corners[1].vy += speed;
+        object->corners[0].vx -= speed;
+        object->corners[2].vx -= speed;
+        object->corners[1].vx += speed;
+        object->corners[3].vx += speed;
+        object->brightness -= object->brightness >> 2;
+        if (object->rise > 0) {
+            break;
+        }
+        object->rise = 0;
+        object->brightness = 0;
+        object->state++;
+    case 2:
+        object->state++;
+        entityDelete(&object->entity);
+        return;
+    }
+    object->frames++;
+}
+
+INCLUDE_ASM("st01/nonmatchings/st01", func_800D8808);
+
+/* A value per character (-1 for some), which the entity of vtable D_800D3BBC keeps for each side's fighter. */
+extern s32 D_800D3A3C[];
+INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3A3C);
+
+/* The entity class of virtual table D_800D3BBC (func_800D8994): a quad that takes the two sides' values in turn
+ * (count & 1) and is not drawn while its value is -1; its tick (func_800D8AF4) opens and closes it about
+ * y -0x29B. */
+typedef struct Unk800D8994 {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ u8 unk18[0x28 - 0x18];
+    /* 0x28 */ s16 sideValues[2]; /* D_800D3A3C of each side's character */
+    /* 0x2C */ s16 value;         /* sideValues[count & 1]; -1: not drawn */
+    /* 0x2E */ u16 wait;          /* the frames a state waits, random */
+    /* 0x30 */ u16 count;
+    /* 0x32 */ u16 frames;
+    /* 0x34 */ u16 stateFrames;
+    /* 0x36 */ u16 state;
+    /* 0x38 */ u8 unk38[0x3A - 0x38];
+    /* 0x3A */ s16 opening; /* 0x102 while open; the corners stand a third of it above and below y -0x29B */
+    /* 0x3C */ SVECTOR corners[4];
+} Unk800D8994; /* size 0x5C */
+
+/* Constructs the entity: each side's value from its character, its corners (a quad at x 0x9DE..0xAA8 slanting from
+ * z 0x297 to 0x25D, y -0x29B), the rest cleared and a random first wait below 0x20. */
+Unk800D8994 *func_800D8994(Unk800D8994 *object, Fight *stage) {
+    s32 side;
+
+    entityInit(&object->entity, 0);
+    object->entity.vtable = &D_800D3BBC;
+    for (side = 0; side < 2; side++) {
+        object->sideValues[side] = D_800D3A3C[Fighter_getCharacter(Fight_getFighter(stage, side))];
+    }
+    object->corners[0].vx = object->corners[2].vx = 0x9DE;
+    object->corners[1].vx = object->corners[3].vx = 0xAA8;
+    object->corners[0].vy = object->corners[1].vy = object->corners[2].vy = object->corners[3].vy = -0x29B;
+    object->corners[0].vz = object->corners[2].vz = 0x297;
+    object->corners[1].vz = object->corners[3].vz = 0x25D;
+    object->frames = 0;
+    object->state = 0;
+    object->stateFrames = 0;
+    object->opening = 0;
+    object->count = 0;
+    object->value = 0;
+    object->wait = Fight_random(stage) & 0x1F;
+    return object;
+}
+
+/* The destructor of the entity class of vtable D_800D3BBC, which func_800D8994 installs. */
+void func_800D8AA0(Entity *entity, s32 flags) {
+    entity->vtable = &D_800D3BBC;
+    entityDestroy(entity, 0);
+    if (flags & DESTROY_FREE) {
+        entityOperatorDelete(entity);
+    }
+}
+
+/* The tick: waits a random time, opens the quad (opening 0x102), waits again, then closes it, takes the other side's
+ * value and starts over; the corners follow it. */
+void func_800D8AF4(Unk800D8994 *object, Fight *stage) {
+    switch (object->state) {
+    case 0:
+        if (++object->stateFrames < object->wait) {
+            break;
+        }
+        object->wait = Fight_random(stage) & 0xF;
+        object->stateFrames = 0;
+        object->state++;
+    case 1:
+        object->opening = 0x102;
+        object->state++;
+    case 2:
+        if (++object->stateFrames < object->wait) {
+            break;
+        }
+        object->stateFrames = 0;
+        object->state++;
+    case 3:
+        object->opening = 0;
+        object->wait = Fight_random(stage) & 0x1F;
+        object->count++;
+        object->value = object->sideValues[object->count & 1];
+        object->opening = 0; /* cleared again after the call, as the game does */
+        object->state = 0;
+    }
+    object->frames++;
+    object->corners[0].vy = object->corners[1].vy = -0x29B - object->opening / 3;
+    object->corners[2].vy = object->corners[3].vy = object->opening / 3 - 0x29B;
+}
+
+INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3A9C);
+INCLUDE_ASM("st01/nonmatchings/st01", func_800D8C70);
+
+/* The entity class of virtual table D_800D3B94 (func_800D8E1C constructs two of them, 0x44 bytes): it sways around
+ * center by sines of its phase (func_800D8F08). */
+typedef struct Unk800D8E1C {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ VECTOR position; /* center plus the sway */
+    /* 0x28 */ VECTOR center;
+    /* 0x38 */ s16 direction; /* -1 for the first, 1 for the second: the sign of the x and z sway */
+    /* 0x3A */ u16 phase;     /* a random start, stepped each tick */
+    /* 0x3C */ u8 sphere[4];
+    /* 0x40 */ s16 tilts[2]; /* the draw's z angles (func_800D8FD4): the sine of phase * 256, / 4, and its negative */
+} Unk800D8E1C;
+
+/* Unk800D8E1C's constructor: both at (-0x900, -0x580, -0x200), the second (index 1) swaying the other way. */
+Unk800D8E1C *func_800D8E1C(Unk800D8E1C *object, Fight *owner, s32 index) {
+    entityInit(&object->entity, 0);
+    object->entity.vtable = &D_800D3B94;
+    object->position.vx = object->center.vx = -0x900;
+    object->position.vy = object->center.vy = -0x580;
+    object->position.vz = object->center.vz = -0x200;
+    object->direction = (index == 0) ? -1 : 1;
+    object->tilts[1] = 0;
+    object->tilts[0] = 0;
+    object->phase = Fight_random(owner);
+    return object;
+}
+
+/* Unk800D8E1C's destructor. */
+void func_800D8EB4(Entity *entity, s32 flags) {
+    entity->vtable = &D_800D3B94;
+    entityDestroy(entity, 0);
+    if (flags & DESTROY_FREE) {
+        entityOperatorDelete(entity);
+    }
+}
+
+/* Unk800D8E1C's tick: position sways around center by sines of the phase (x and z by direction, cut to 16 bits),
+ * tilts follow a faster sine, and the phase steps. The match depends on the x and z sways reading the table directly
+ * (lhu, then shifts) while the others go through getSin (lh). */
+void func_800D8F08(Unk800D8E1C *object) {
+    s32 swayX;
+    s32 swayZ;
+    s32 swayY;
+    s32 sine;
+
+    sine = getSinInline(object->phase * 256) >> 2;
+    swayY = getSinInline(object->phase * 32) >> 5;
+    swayX = (COS_SIN_TABLE[(object->phase * 8) & 0xFFF].sin >> 2) * object->direction;
+    swayZ = (COS_SIN_TABLE[(object->phase * 16) & 0xFFF].sin >> 2) * object->direction;
+    object->tilts[0] = sine;
+    object->tilts[1] = -sine;
+    object->phase++;
+    object->position.vy = object->center.vy + swayY;
+    object->position.vx = object->center.vx + (s16)swayX;
+    object->position.vz = object->center.vz + (s16)swayZ;
+}
+
+INCLUDE_ASM("st01/nonmatchings/st01", func_800D8FD4);
+
+/* An entity of the class of virtual table D_800D3B6C: a quad of four corners at a position shifted and scaled by
+ * size, with a delay of 0x3F to 0x42 and 0x80 at r. */
+typedef struct Unk800D9158 {
+    Entity entity;
+    s16 unk18;
+    s16 unk1A;
+    s16 unk1C;
+    s16 unk1E;
+    u16 size;
+    s16 unk22;
+    s16 unk24;
+    u16 unk26;
+    u8 r;
+    u8 pad29;
+    s16 delay;
+    s16 pad2C;
+    s16 pad2E;
+    SVECTOR corners[4];
+} Unk800D9158;
+
+/* Constructs it. The position is a VECTOR passed by value (x and y in $a2 and $a3, z and the pad on the stack, size
+ * after them as a u16), as in St01Debris_initAt. */
+Unk800D9158 *func_800D9158(Unk800D9158 *object, Fight *stage, VECTOR pos, u16 size) {
+    s16 shift;
+    s32 zOff;
+    s32 yOff;
+
+    entityInit(&object->entity, 0);
+    object->entity.vtable = &D_800D3B6C;
+    object->unk24 = 0;
+    object->unk26 = 0;
+    object->size = size;
+    object->unk18 = pos.vx;
+    object->unk22 = 0x1000 - (size << 8);
+    shift = ((0x800 - pos.vz) >> 4) >> object->size;
+    zOff = shift - 0x40;
+    object->unk1C = pos.vz + zOff - (size << 7);
+    yOff = shift + 0x140;
+    object->unk1A = pos.vy + yOff - (size << 6);
+    object->delay = (Fight_random(stage) & 3) + 0x3F;
+    object->r = 0x80;
+    object->pad2C = 0;
+    object->corners[0].vx = object->corners[2].vx = -0x80;
+    object->corners[1].vx = object->corners[3].vx = 0x80;
+    object->corners[0].vy = object->corners[1].vy = object->corners[2].vy = object->corners[3].vy = 0;
+    object->corners[0].vz = object->corners[1].vz = object->corners[2].vz = object->corners[3].vz = 0;
+    return object;
+}
+
+
+/* The destructor of the entity class of vtable D_800D3B6C, which func_800D9158 installs. */
+void func_800D927C(Entity *entity, s32 flags) {
+    entity->vtable = &D_800D3B6C;
+    entityDestroy(entity, 0);
+    if (flags & DESTROY_FREE) {
+        entityOperatorDelete(entity);
+    }
+}
+
+INCLUDE_ASM("st01/nonmatchings/st01", func_800D92D0);
+
+INCLUDE_ASM("st01/nonmatchings/st01", func_800D9458);
+
+/* Constructs one of them at start, in a random direction and with a random timer. */
+Unk800D9744 *func_800D9744(Unk800D9744 *object, Fight *owner, Vec3 *start) {
+    entityInit(&object->entity, 0);
+    object->entity.vtable = &D_800D3B44;
+    object->owner = owner;
+    /* The match depends on a store in each arm (a ternary puts the value in another register). */
+    if ((Fight_random(owner) & 1) == 0) {
+        object->direction = -1;
+    } else {
+        object->direction = 1;
+    }
+    object->position.vx = start->vx;
+    object->position.vy = object->baseY = start->vy;
+    object->position.vz = start->vz;
+    object->timer = Fight_random(owner);
+    object->state = 0;
+    object->frame = 0;
+    object->speed = 0;
+    return object;
+}
+
+/* The destructor of the entity class of vtable D_800D3B44, which func_800D9744 installs. */
+void func_800D97F8(Entity *entity, s32 flags) {
+    entity->vtable = &D_800D3B44;
+    entityDestroy(entity, 0);
+    if (flags & DESTROY_FREE) {
+        entityOperatorDelete(entity);
+    }
+}
+
+INCLUDE_ASM("st01/nonmatchings/st01", func_800D984C);
+
+INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3AAC);
+INCLUDE_ASM("st01/nonmatchings/st01", func_800D9A98);
+
+/* The entity class func_800D9BF4 constructs (virtual table D_800D3B1C, 0x34 bytes); its tick counts at 0x1C, which
+ * the constructor clears. */
+typedef struct Unk800D9BF4 {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ Fight *owner;
+    /* 0x1C */ u16 frames; /* counted by the tick: the sway's sine */
+    /* 0x1E */ s16 kind;   /* 0 or 1: the square, picture and CLUT (StageNature_init passes whether its counter has
+                            * reached 6) */
+    /* 0x20 */ s16 angle;  /* about y */
+    /* 0x22 */ u8 pad22[2];
+    /* 0x24 */ Vec3 position;
+    /* 0x30 */ s32 unk30; /* 0x1000 at first */
+} Unk800D9BF4;
+
+/* Unk800D9BF4's constructor: the owner, a copy of the position and of *arg3 (StageNature_init passes a table
+ * entry's position and the u16 at its 0xC), and arg4. */
+Unk800D9BF4 *func_800D9BF4(Unk800D9BF4 *object, Fight *owner, Vec3 *position, u16 *arg3, s16 arg4) {
+    s32 x, y, z;
+
+    entityInit(&object->entity, 0);
+    object->entity.vtable = &D_800D3B1C;
+    object->owner = owner;
+    object->kind = arg4;
+    x = position->vx;
+    y = position->vy;
+    z = position->vz;
+    object->position.vx = x;
+    object->position.vy = y;
+    object->position.vz = z;
+    object->angle = *arg3;
+    object->unk30 = 0x1000;
+    object->frames = 0;
+    return object;
+}
+
+/* The destructor of the entity class of vtable D_800D3B1C, which func_800D9BF4 installs. */
+void func_800D9C90(Entity *entity, s32 flags) {
+    entity->vtable = &D_800D3B1C;
+    entityDestroy(entity, 0);
+    if (flags & DESTROY_FREE) {
+        entityOperatorDelete(entity);
+    }
+}
+
+/* The tick of D_800D3B1C: adds 1 to 0x1C. */
+void func_800D9CE4(Unk800D9BF4 *object) {
+    object->frames++;
+}
+
+INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3ACC);
+INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3AEC);
+INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3B0C);
+INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3B14);
+INCLUDE_ASM("st01/nonmatchings/st01", func_800D9CF8);
+
+/* StageHit's destructor: CollisionOwner's, inlined. */
+void StageHit_destroy(CollisionOwner *owner, s32 flags) {
+    owner->vtable = COLLISION_OWNER_VTABLE;
+    if (flags & DESTROY_FREE) {
+        operatorDelete(owner);
+    }
+}
+
+/* Sets the hit's knockback, reading all three components before writing any (as vecCopy does). */
+void StageHit_setKnockback(StageHit *hit, Vec3 *knockback) {
+    s32 x, y, z;
+
+    x = knockback->vx;
+    y = knockback->vy;
+    z = knockback->vz;
+    hit->knockback.vx = x;
+    hit->knockback.vy = y;
+    hit->knockback.vz = z;
+}
+
+/* the virtual tables */
+INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3B1C);
+INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3B44);
+INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3B6C);
+INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3B94);
+INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3BBC);
+INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3BE4);
+INCLUDE_RODATA("st01/nonmatchings/st01", ST01_DEBRIS_VTABLE);
+INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3C34);
+INCLUDE_RODATA("st01/nonmatchings/st01", ST01_RISING_QUADS_VTABLE);
+INCLUDE_RODATA("st01/nonmatchings/st01", ST01_HOVER_QUAD_VTABLE);
+INCLUDE_RODATA("st01/nonmatchings/st01", ST01_PULSE_GRID_VTABLE);
+INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3CD4);
+INCLUDE_RODATA("st01/nonmatchings/st01", ST01_FALLING_OBJECT_VTABLE);
+INCLUDE_RODATA("st01/nonmatchings/st01", STAGE_HIT_VTABLE);
+INCLUDE_RODATA("st01/nonmatchings/st01", STAGE_NATURE_VTABLE);
+
+EXTERN_C_END

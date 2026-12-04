@@ -11,10 +11,10 @@
 #include "engine/gfx/prim/alloc_sprt.h"
 #include "engine/gfx/prim/alloc_line_g2.h"
 #include "engine/gfx/camera.h"
+#include "engine/math/sin_cos.h"
 #include "gte.h"
 
 extern EntityVtable D_8006D54C;
-extern EntityVtable D_8006D524;
 extern EntityVtable PARTICLE_IMPLOSION_VTABLE;
 extern EntityVtable PARTICLE_BURST_VTABLE;
 extern EntityVtable D_8006D2EC;
@@ -32,20 +32,25 @@ typedef struct CutIn {
     /* 0x24 */ s32 frame; /* 60 frames of speed lines */
     /* 0x28 */ Sprite sprite;
 } CutIn;
+
+/* A speed line of the cut-in (SpeedLine_init, virtual table SPEED_LINE_VTABLE): a horizontal line whose front
+ * moves at speed and its back at half of it. */
+typedef struct SpeedLine {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ s32 frontX; /* backX + speed at first */
+    /* 0x1C */ s32 backX;
+    /* 0x20 */ s32 y;
+    /* 0x24 */ s32 speed;
+    /* 0x28 */ s32 unk28;
+    /* 0x2C */ s32 unk2C;
+} SpeedLine;
+
 void spriteAnimFillShape(SpriteAnim *sprite, PolyFT4Shape *shape, SVECTOR *corners);
 
 void Trail_record(Trail *this);
 void Trail_fadeColors(Trail *this);
 
 Entity *func_800C38D8(Entity *this, Vec3 *arg1, Vec3 *arg2, s32 arg3, s32 arg4);
-
-/* The constructors of the particle classes of vtables D_8006D54C, D_8006D524 and D_8006D4D4, which
- * createParticle gets inlined like func_8006D574_init (out-of-line copies: func_800C69C4, func_800C6A74; the
- * D_8006D4D4 one is func_8006D4D4_initSized, game_classes.h). */
-static inline void func_8006D524_init(Entity *this, VECTOR *pos, VECTOR *vel, s32 size, u32 color) {
-    Particle_initById((Particle *)this, 6, pos, vel, size, color, 0);
-    this->vtable = &D_8006D524;
-}
 
 /* Creates a particle entity of a kind (0 to 11) at pos moving by vel, with size and color: 0 to 6 and 8 are
  * Particle_initById's sprites on that frame (0 to 5 grey, 8 still) with the inlined constructors of
@@ -679,21 +684,40 @@ CutIn *CutIn_init(CutIn *this, s32 side) {
     return this;
 }
 
-INCLUDE_ASM("game/nonmatchings/game_0g", CutIn_tick);
+SpeedLine *SpeedLine_init(SpeedLine *this, s32 x, s32 y, s32 speed);
+
+/* The cut-in's tick: the slide eases halfway to 0xAD; for the first 60 frames 4 speed lines a frame start from the
+ * side's edge (x 0 or 0x17C, less the slide and half the row) on a random row below y 0x2C (16 further up or down by
+ * side) at a random speed of 15 to 46 (negative for side 0); then it fades 0x20 a frame and deletes itself once clear.
+ * The match depends on the generator's address taken before the frame test and on row reused as the line's y. */
+void CutIn_tick(CutIn *this) {
+    MersenneTwister *random = &RANDOM;
+    s32 i;
+
+    this->slide += (0xAD - this->slide) >> 1;
+    if (this->frame < 60) {
+        for (i = 0; i < 4; i++) {
+            s32 side = this->side;
+            s32 dir = side != 0 ? 1 : -1;
+            s32 speed = dir * ((mersenneTwisterGenerate(random) & 0x1F) + 15);
+            s32 row = mersenneTwisterGenerate(random) % 120;
+            s32 x = side * 0x17C - dir * this->slide - (row >> 1);
+
+            row += 0x2C;
+            row += dir * 16;
+            entityAddSibling(&this->entity, NEW_ENTITY(sizeof(SpeedLine), SpeedLine_init, x, row, speed));
+        }
+    } else {
+        this->alpha -= 0x20;
+        if (this->alpha <= 0) {
+            entityDelete(&this->entity);
+            return;
+        }
+    }
+    this->frame++;
+}
 
 INCLUDE_ASM("game/nonmatchings/game_0g", CutIn_draw);
-
-/* A speed line of the cut-in (SpeedLine_init, virtual table SPEED_LINE_VTABLE): a horizontal line whose front
- * moves at speed and its back at half of it. */
-typedef struct SpeedLine {
-    /* 0x00 */ Entity entity;
-    /* 0x18 */ s32 frontX; /* backX + speed at first */
-    /* 0x1C */ s32 backX;
-    /* 0x20 */ s32 y;
-    /* 0x24 */ s32 speed;
-    /* 0x28 */ s32 unk28;
-    /* 0x2C */ s32 unk2C;
-} SpeedLine;
 
 extern EntityVtable SPEED_LINE_VTABLE;
 
@@ -777,7 +801,56 @@ TransformFlash *TransformFlash_init(TransformFlash *this, BattleSide *owner) {
     return this;
 }
 
-INCLUDE_ASM("game/nonmatchings/game_0g", TransformFlash_tick);
+void TransformFlash_spawnFlare(TransformFlash *this);
+void TransformFlash_spawnBurst(TransformFlash *this, s32 arg1, s32 count);
+
+/* The flash's tick, at its side's fighter. Phase 0, 16 frames: at frame 8 adds the side's func_800C4F74 entity as a
+ * sibling; the height eases a sixteenth of the frame towards the other form's, a flare is spawned each frame, and
+ * the radius swells and shrinks back on a half sine of maxRadius. Phase 1: after 40 frames a burst, and maxRadius
+ * doubles. Phase 2: the radius eases an eighth towards maxRadius while alpha falls by 0x18; deleted at 0. The flash
+ * then follows the fighter, height above its position. */
+void TransformFlash_tick(TransformFlash *this) {
+    Fighter *fighter = this->side->current;
+    Entity *child;
+
+    switch (this->phase) {
+    case 0:
+        if (this->frame == 8) {
+            child = allocEntityMemory(0x4A8);
+            if (child != NULL) {
+                func_800C4F74(entityOperatorNewAt(0x4A8, child), this->side);
+            }
+            entityAddSibling(&this->entity, child);
+        }
+        this->height += (this->targetHeight - this->height) * this->frame / 16;
+        TransformFlash_spawnFlare(this);
+        this->radius = (this->maxRadius * COS_SIN_TABLE[(this->frame << 6) & 0xFFF].sin) >> 12;
+        this->frame++;
+        if (this->frame >= 16) {
+            this->frame = 0;
+            this->phase++;
+        }
+        break;
+    case 1:
+        this->frame++;
+        if (this->frame > 40) {
+            TransformFlash_spawnBurst(this, 9, -0x3C);
+            this->maxRadius *= 2;
+            this->phase++;
+        }
+        break;
+    case 2:
+        this->radius += (this->maxRadius - this->radius) >> 3;
+        this->alpha -= 0x18;
+        if (this->alpha <= 0) {
+            entityDelete(&this->entity);
+            return;
+        }
+        break;
+    }
+    Fighter_getPosition(fighter, &this->position);
+    this->position.vy -= this->height;
+}
 
 /* Spawns the entity of func_800C3CFC at the position, as a sibling. */
 void TransformFlash_spawnFlare(TransformFlash *this) {
@@ -857,7 +930,83 @@ void TransformFlash_draw(TransformFlash *this, Camera *camera) {
     PRIM_BUFFER_FREE = packet;
 }
 
-INCLUDE_ASM("game/nonmatchings/game_0g", func_800C4F74);
+extern EntityVtable D_8006D36C;
+
+/* Sets v to (x, y, z). */
+static inline void setSVector(SVECTOR *v, s16 x, s16 y, s16 z) {
+    v->vx = x;
+    v->vy = y;
+    v->vz = z;
+}
+
+/* each character's clut row, added to 0x1F1 */
+extern s8 D_8006D728[];
+
+/* Constructs the sphere of owner's evolution around its fighter: 16 rings of 6 vertices from pole to pole (every
+ * other ring turned half a step), joined by 84 four-cornered faces, each from a ring's vertex to the next but one
+ * ring's; heights as TransformFlash_init, radius 1.5 times them, clut row by the character. */
+Unk800C4F74 *func_800C4F74(Unk800C4F74 *this, BattleSide *owner) {
+    Fighter *fighter;
+    s32 ring;
+    s32 j;
+    s32 face;
+    s32 next;
+    s32 previous;
+
+    entityInit(&this->entity, 0);
+    this->entity.vtable = &D_8006D36C;
+    fighter = owner->current;
+    this->canEvolve = Fighter_canEvolve(fighter);
+    this->owner = owner;
+    Fighter_getPosition(fighter, &this->position);
+    this->height = Fighter_getParams(fighter)->height;
+    TransformFlash_setFormHeight(&this->otherHeight, fighter, &this->height);
+    this->unk490 = 0;
+    this->unk494 = 0x80;
+    this->unk498 = 0;
+    this->unk49C = 0;
+    this->unk4A0 = 0;
+    this->unk488 = this->height * 3 >> 1;
+    this->unk48C = this->otherHeight * 3 >> 1;
+    this->clut = getClut(0x200, 0x1F1 + D_8006D728[Fighter_getCharacter(fighter)]);
+    for (ring = 0; ring < 16; ring++) {
+        s32 latitude = (ring << 11) / 15;
+        s32 sin = COS_SIN_TABLE[latitude & 0xFFF].sin;
+        s32 cos = COS_SIN_TABLE[latitude & 0xFFF].cos;
+        s32 offset = (ring & 1) * 0x155;
+
+        for (j = 0; j < 6; j++) {
+            s32 longitude = (j << 12) / 6 + offset;
+
+            setSVector(&this->vertices[ring][j], sin * COS_SIN_TABLE[longitude & 0xFFF].sin >> 12, cos,
+                       sin * COS_SIN_TABLE[longitude & 0xFFF].cos >> 12);
+        }
+    }
+    face = 0;
+    for (ring = 0; ring < 14; ring++) {
+        for (j = 0; j < 6; j++) {
+            if (ring & 1) {
+                next = j + 1;
+                previous = j;
+                if (next >= 6) {
+                    next -= 6;
+                }
+            } else {
+                next = j;
+                previous = j - 1;
+                if (previous < 0) {
+                    previous += 6;
+                }
+            }
+            this->faces[face][0] = ring * 6 + j;
+            this->faces[face][1] = (ring + 1) * 6 + next;
+            this->faces[face][2] = (ring + 1) * 6 + previous;
+            this->faces[face][3] = (ring + 2) * 6 + j;
+            face++;
+        }
+    }
+    return this;
+}
 
 /* Updates the transformed ring effect state (0: grow & rise, 1: ease scale, 2/3: fade out & delete). */
 void func_800C52C4(Unk800C4F74 *this) {
@@ -866,7 +1015,7 @@ void func_800C52C4(Unk800C4F74 *this) {
 
     switch (this->unk498) {
     case 0:
-        *(s32 *)&this->unk480[0] += ((*(s32 *)&this->unk480[4] - *(s32 *)&this->unk480[0]) * this->unk49C) / 16;
+        this->height += ((this->otherHeight - this->height) * this->unk49C) / 16;
         this->unk488 += 8;
         if (this->unk49C >= 17) {
             this->unk498 = 1;
@@ -874,7 +1023,7 @@ void func_800C52C4(Unk800C4F74 *this) {
         break;
     case 1:
         this->unk488 += (this->unk48C - this->unk488) >> 2;
-        if (*(s32 *)&this->unk18[0] != 0) {
+        if (this->canEvolve != 0) {
             if (this->unk49C >= 51) {
                 this->unk48C <<= 1;
                 this->unk498 = 2;
@@ -898,13 +1047,80 @@ void func_800C52C4(Unk800C4F74 *this) {
     }
 update_pos:
     Fighter_getPosition(fighter, &this->position);
-    this->position.vy -= *(s32 *)&this->unk480[0];
+    this->position.vy -= this->height;
     this->unk490 = (this->unk490 + 1) & 7;
     this->unk4A0 += 6;
     this->unk49C++;
 }
 
-INCLUDE_ASM("game/nonmatchings/game_0g", func_800C5480);
+/* Draws the evolution sphere at its position as textured quads: the first unk4A0 faces (all 84 at most), turned
+ * by its age, unk488 wide and an eighth more in height, in animation frame unk490 (16 x 16 pictures from
+ * (0x80, 0xB0)), grey at unk494 and semi-transparent once that is under 0x80. */
+void func_800C5480(Unk800C4F74 *this, Camera *camera) {
+    MatrixWords m;
+    PolyFT4Shape shape;
+    MATRIX *mat = &m.m;
+    u8 *packet = PRIM_BUFFER_FREE;
+    s32 width;
+    s32 height;
+    u_long *ot;
+    s32 zShift;
+    u8 (*face)[4];
+    u8 (*end)[4];
+    s32 count;
+    s32 grey;
+    u8 frame;
+    u8 u;
+    u8 v;
+
+    width = this->unk488;
+    setTranslation(m.m.t, &this->position);
+    m.words[0] = ONE;
+    m.words[1] = 0;
+    m.words[2] = ONE;
+    m.words[3] = 0;
+    m.words[4] = ONE;
+    height = width + (width >> 3);
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    matrixRotateY(mat, this->unk49C << 5);
+    matrixScale(mat, width, height, width);
+    setModelMatrix(mat);
+    shape.flags = 0;
+    grey = this->unk494;
+    shape.tpage = 0x18;
+    frame = this->unk490;
+    shape.color = grey | (grey << 8) | (grey << 16);
+    u = ((frame & 3) << 4) | 0x80;
+    v = ((frame & ~3) << 2) + 0xB0;
+    UV_BYTES(shape.uv2)[0] = u;
+    UV_BYTES(shape.uv0)[0] = u;
+    UV_BYTES(shape.uv3)[0] = u + 15;
+    UV_BYTES(shape.uv1)[0] = u + 15;
+    UV_BYTES(shape.uv1)[1] = v;
+    UV_BYTES(shape.uv0)[1] = v;
+    UV_BYTES(shape.uv3)[1] = v + 15;
+    UV_BYTES(shape.uv2)[1] = v + 15;
+    shape.clut = this->clut;
+    if (grey < 0x80) {
+        shape.flags = 8;
+    }
+    face = this->faces;
+    count = this->unk4A0;
+    if (count >= 85) {
+        count = 84;
+    }
+    end = face + count;
+    do {
+        shape.corners[0] = &this->vertices[0][(*face)[0]];
+        shape.corners[1] = &this->vertices[0][(*face)[1]];
+        shape.corners[2] = &this->vertices[0][(*face)[2]];
+        shape.corners[3] = &this->vertices[0][(*face)[3]];
+        packet = buildPolyFT4(&shape, packet, ot, zShift);
+        face++;
+    } while (face < end);
+    PRIM_BUFFER_FREE = packet;
+}
 
 extern EntityVtable TRAIL_VTABLE;
 void Trail_setPoints(Trail *this, TrailPoint *entries, s32 count);
@@ -998,7 +1214,7 @@ void Trail_record(Trail *this) {
         sample->y = y;
         sample->z = z;
         /* one word: a CVECTOR assignment copies with lwl/lwr, the game with lw/sw */
-        *(u32 *)&sample->color = *(u32 *)&point->color;
+        sample->color = *(u32 *)&point->color;
         point++;
     }
     last = &this->samples[0][previous];
@@ -1012,7 +1228,36 @@ void Trail_record(Trail *this) {
     this->validCount++;
 }
 
-INCLUDE_ASM("game/nonmatchings/game_0g", Trail_fadeColors);
+/* Fades the samples behind the head: the j-th of each point's ring takes its color scaled by (n - j) / n, n the
+ * samples drawn less 1 (fewer when fewer were recorded), so the tail goes black. The match depends on the point
+ * read by pointer arithmetic (the game adds the index before the base) and on the sample color stored as a u32
+ * field (its base register is then a known pointer, so loop.c hoists color.r/g/b out of the inner loop). */
+void Trail_fadeColors(Trail *this) {
+    CVECTOR color;
+    CVECTOR faded;
+    s32 n = this->length - 1;
+    s32 recorded = this->validCount - 1;
+    s32 head = this->head;
+    s32 pointCount = this->pointCount;
+    s32 i;
+    s32 j;
+
+    if (recorded < n) {
+        n = recorded;
+    }
+    faded.cd = 0;
+    for (i = 0; i < pointCount; i++) {
+        TrailSample *samples = this->samples[i];
+
+        color = (this->points + i)->color;
+        for (j = 1; j <= n; j++) {
+            faded.r = color.r * (n - j) / n;
+            faded.g = color.g * (n - j) / n;
+            faded.b = color.b * (n - j) / n;
+            samples[(head - j) & 31].color = *(u32 *)&faded;
+        }
+    }
+}
 
 /* Copies up to 4 entries of the table, all but their word at 0x10, and keeps their count. The match depends on
  * the entries indexed and the table walked with a post-increment taken first (its pointer moves at the loop's top),
@@ -1105,11 +1350,11 @@ void Trail_drawStrips(Trail *this, Camera *camera) {
             if (i == 0 && strips >= 2) {
                 shape.colors[0] = shape.colors[2] = 0;
             } else {
-                shape.colors[0] = *(u32 *)&newer->color;
-                shape.colors[2] = *(u32 *)&nextNewer->color;
+                shape.colors[0] = newer->color;
+                shape.colors[2] = nextNewer->color;
             }
-            shape.colors[1] = *(u32 *)&older->color;
-            shape.colors[3] = *(u32 *)&nextOlder->color;
+            shape.colors[1] = older->color;
+            shape.colors[3] = nextOlder->color;
             packet = buildPolyG4(&shape, packet, ot, zShift);
         }
         cur = prev;
@@ -1122,10 +1367,8 @@ void Trail_drawStrips(Trail *this, Camera *camera) {
 typedef struct ParticleSpray {
     /* 0x00 */ Entity entity;
     /* 0x18 */ s32 kind;
-    /* 0x1C */ Vec3 position;
-    /* 0x28 */ s32 positionPad;
-    /* 0x2C */ Vec3 velocity;
-    /* 0x38 */ s32 velocityPad;
+    /* 0x1C */ VECTOR position;
+    /* 0x2C */ VECTOR velocity;
     /* 0x3C */ s32 size;
     /* 0x40 */ s32 count;
     /* 0x44 */ s32 color;
@@ -1161,7 +1404,69 @@ ParticleSpray *ParticleSpray_init(ParticleSpray *this, s32 kind, Vec3 *pos, Vec3
     return this;
 }
 
-INCLUDE_ASM("game/nonmatchings/game_0g", ParticleSpray_tick);
+/* Adds a particle of the spray's kind and color at position moving by velocity, a sibling of the spray. */
+static inline void emitSprayParticle(ParticleSpray *this, VECTOR *position, VECTOR *velocity, s32 size) {
+    entityAddSibling(&this->entity, createParticle(this->kind, position, velocity, size, this->color));
+}
+
+/* Emits the spray's particles: each starts at pos and moves by vel, both shifted by the same random jitter below
+ * half of vel's length plus 1 on each axis; one a frame while count is positive, all at once while it is negative;
+ * deletes the spray at 0. The match depends on RANDOM's address taken into a local first, on the particle added
+ * through emitSprayParticle (&position stays in a saved register), and on the jittered coordinates read into locals
+ * before they are added to (sched1 does not sink a register set twice, so the game reads all six words first). */
+void ParticleSpray_tick(ParticleSpray *this) {
+    MersenneTwister *random = &RANDOM;
+    VECTOR position;
+    VECTOR velocity;
+    VECTOR jitter;
+    s32 range;
+    s32 size;
+    s32 count;
+    s32 dx, dy, dz;
+    s32 px, py, pz;
+    s32 vx, vy, vz;
+
+    do {
+        position = this->position;
+        velocity = this->velocity;
+        size = this->size;
+        range = (vecGetLength(&velocity) >> 1) + 1;
+        dx = (s32)mersenneTwisterGenerate(random) % range;
+        dy = (s32)mersenneTwisterGenerate(random) % range;
+        dz = (s32)mersenneTwisterGenerate(random) % range;
+        jitter.vx = dx;
+        jitter.vy = dy;
+        jitter.vz = dz;
+        px = position.vx;
+        py = position.vy;
+        pz = position.vz;
+        vx = velocity.vx;
+        vy = velocity.vy;
+        vz = velocity.vz;
+        px += jitter.vx;
+        py += jitter.vy;
+        pz += jitter.vz;
+        vx += jitter.vx;
+        vy += jitter.vy;
+        vz += jitter.vz;
+        position.vx = px;
+        position.vy = py;
+        position.vz = pz;
+        velocity.vx = vx;
+        velocity.vy = vy;
+        velocity.vz = vz;
+        emitSprayParticle(this, &position, &velocity, size);
+        if (this->count < 0) {
+            count = this->count + 1;
+        } else {
+            count = this->count - 1;
+        }
+        this->count = count;
+    } while (count < 0);
+    if (count == 0) {
+        entityDelete(&this->entity);
+    }
+}
 
 /* Constructs an ParticleEmitter (vtable D_8006D2EC): count particles around pos. */
 ParticleEmitter *func_800C6088(ParticleEmitter *this, s32 arg1, Vec3 *pos, s32 radius, s32 arg4, s32 count, s32 arg6) {
@@ -1184,7 +1489,64 @@ ParticleEmitter *func_800C6088(ParticleEmitter *this, s32 arg1, Vec3 *pos, s32 r
     return this;
 }
 
-INCLUDE_ASM("game/nonmatchings/game_0g", func_800C6134);
+/* Adds a particle of the emitter's kind and color at position moving by velocity, a sibling of the emitter. */
+static inline void emitParticle(ParticleEmitter *this, VECTOR *position, VECTOR *velocity, s32 size) {
+    entityAddSibling(&this->entity, createParticle(this->kind, position, velocity, size, this->color));
+}
+
+/* Emits the emitter's particles: each at a random offset below spread + 1 turned by random angles about z and y from
+ * its position, moving outwards by 1/32 of that offset; one a frame while count is positive, all at once while it is
+ * negative; deletes the emitter at 0. The match depends on RANDOM's address taken into a local first, on spread + 1
+ * kept in one local, on the particle added through emitParticle (&position stays in a saved register), and on the
+ * position read into locals before the offset is added to them (sched1 does not sink a register set twice, so the
+ * game reads all six words before the sums). */
+void func_800C6134(ParticleEmitter *this) {
+    MersenneTwister *random = &RANDOM;
+    VECTOR position;
+    VECTOR offset;
+    MATRIX m;
+    s32 size;
+    s32 range;
+    s32 angleZ, angleY;
+    s32 count;
+    s32 x, y, z;
+
+    do {
+        range = this->spread + 1;
+        position = this->position;
+        size = this->size;
+        offset.vx = (s32)mersenneTwisterGenerate(random) % range;
+        offset.vy = 0;
+        offset.vz = 0;
+        angleZ = mersenneTwisterGenerate(random) & 0x7FF;
+        angleY = mersenneTwisterGenerate(random) & 0x7FF;
+        matrixInitRotationZ(&m, angleZ);
+        matrixRotateY(&m, angleY);
+        matrixTransformVec(&m, &offset, &offset);
+        x = position.vx;
+        y = position.vy;
+        z = position.vz;
+        x += offset.vx;
+        y += offset.vy;
+        z += offset.vz;
+        position.vx = x;
+        position.vy = y;
+        position.vz = z;
+        offset.vx >>= 5;
+        offset.vy >>= 5;
+        offset.vz >>= 5;
+        emitParticle(this, &position, &offset, size);
+        if (this->count < 0) {
+            count = this->count + 1;
+        } else {
+            count = this->count - 1;
+        }
+        this->count = count;
+    } while (count < 0);
+    if (count == 0) {
+        entityDelete(&this->entity);
+    }
+}
 
 /* Constructs a ParticleEmitter (vtable PARTICLE_BURST_VTABLE): count particles around pos. */
 ParticleEmitter *ParticleBurst_init(ParticleEmitter *this, s32 kind, Vec3 *pos, s32 spread, s32 size, s32 count,
@@ -1208,7 +1570,61 @@ ParticleEmitter *ParticleBurst_init(ParticleEmitter *this, s32 kind, Vec3 *pos, 
     return this;
 }
 
-INCLUDE_ASM("game/nonmatchings/game_0g", ParticleBurst_tick);
+/* Sets m to the identity. The diagonal's later words copied from words[0] keep their stores relative to sp, as in
+ * the original (as wargreymon.c's setIdentityAt). */
+static inline void setIdentity(MatrixWords *m) {
+    m->words[0] = ONE;
+    m->words[1] = 0;
+    m->words[2] = m->words[0];
+    m->words[3] = 0;
+    m->words[4] = m->words[0];
+    m->m.t[0] = 0;
+    m->m.t[1] = 0;
+    m->m.t[2] = 0;
+}
+
+/* Spawns the burst's particles at its position, each at a random speed below spread turned by random angles about z
+ * and y: one a frame while count is positive, all at once while it is negative; deletes the emitter at 0. The match
+ * depends on RANDOM's address taken into a local first (the game sets it before the loop). */
+void ParticleBurst_tick(ParticleEmitter *this) {
+    MersenneTwister *random = &RANDOM;
+    VECTOR position;
+    VECTOR velocity;
+    MatrixWords m;
+    s32 spread;
+    s32 size;
+    s32 angleZ;
+    s32 angleY;
+    s32 count;
+
+    do {
+        spread = 1;
+        if (this->spread != 0) {
+            spread = this->spread;
+        }
+        position = this->position;
+        size = this->size;
+        velocity.vx = (s32)mersenneTwisterGenerate(random) % spread;
+        velocity.vy = 0;
+        velocity.vz = 0;
+        angleZ = mersenneTwisterGenerate(random) & 0x7FF;
+        angleY = mersenneTwisterGenerate(random) & 0x7FF;
+        setIdentity(&m);
+        matrixRotateZ(&m.m, angleZ);
+        matrixRotateY(&m.m, angleY);
+        matrixTransformVec(&m.m, &velocity, &velocity);
+        entityAddSibling(&this->entity, createParticle(this->kind, &position, &velocity, size, this->color));
+        if (this->count < 0) {
+            count = this->count + 1;
+        } else {
+            count = this->count - 1;
+        }
+        this->count = count;
+    } while (count < 0);
+    if (count == 0) {
+        entityDelete(&this->entity);
+    }
+}
 
 /* Constructs a ParticleEmitter (vtable PARTICLE_IMPLOSION_VTABLE): count particles around pos. */
 ParticleEmitter *ParticleImplosion_init(ParticleEmitter *this, s32 kind, Vec3 *pos, s32 spread, s32 size, s32 count,
@@ -1232,7 +1648,58 @@ ParticleEmitter *ParticleImplosion_init(ParticleEmitter *this, s32 kind, Vec3 *p
     return this;
 }
 
-INCLUDE_ASM("game/nonmatchings/game_0g", ParticleImplosion_tick);
+/* Emits the implosion's particles: each at a random offset below spread + 1 turned by random angles about z and y
+ * from its position, moving back towards it by 1/16 of that offset; one a frame while count is positive, all at once
+ * while it is negative; deletes the emitter at 0. The match depends on the same forms as func_800C6134 (RANDOM's
+ * address in a local, emitParticle, the position read into locals before the sums). */
+void ParticleImplosion_tick(ParticleEmitter *this) {
+    MersenneTwister *random = &RANDOM;
+    VECTOR position;
+    VECTOR offset;
+    MatrixWords m;
+    s32 size;
+    s32 range;
+    s32 angleZ, angleY;
+    s32 count;
+    s32 x, y, z;
+
+    do {
+        range = this->spread + 1;
+        position = this->position;
+        size = this->size;
+        offset.vx = (s32)mersenneTwisterGenerate(random) % range;
+        offset.vy = 0;
+        offset.vz = 0;
+        angleZ = mersenneTwisterGenerate(random) & 0x7FF;
+        angleY = mersenneTwisterGenerate(random) & 0x7FF;
+        setIdentity(&m);
+        matrixRotateZ(&m.m, angleZ);
+        matrixRotateY(&m.m, angleY);
+        matrixTransformVec(&m.m, &offset, &offset);
+        x = position.vx;
+        y = position.vy;
+        z = position.vz;
+        x += offset.vx;
+        y += offset.vy;
+        z += offset.vz;
+        position.vx = x;
+        position.vy = y;
+        position.vz = z;
+        offset.vx = -offset.vx >> 4;
+        offset.vy = -offset.vy >> 4;
+        offset.vz = -offset.vz >> 4;
+        emitParticle(this, &position, &offset, size);
+        if (this->count < 0) {
+            count = this->count + 1;
+        } else {
+            count = this->count - 1;
+        }
+        this->count = count;
+    } while (count < 0);
+    if (count == 0) {
+        entityDelete(&this->entity);
+    }
+}
 
 /* Returns the first word of what it is given. Nothing in game.bin calls it. */
 s32 func_800C67C0(s32 *words) {

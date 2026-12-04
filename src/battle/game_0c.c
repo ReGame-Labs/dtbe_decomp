@@ -340,21 +340,66 @@ Vec3 *getCrossingPoint(Vec3 *out, VECTOR *ends, s32 startDistance, s32 endDistan
     return out;
 }
 
-INCLUDE_ASM("game/nonmatchings/game_0c", castTerrainLink);
+s32 getTerrainLineDot(TerrainLine *this, VECTOR *point);
+s32 getTerrainLineDistance(TerrainLine *this, VECTOR *point);
+s32 isInTerrainLineSpan(TerrainLine *this, VECTOR *point);
+u32 *swapTerrainLines(u32 *a, u32 *b);
+extern Vec3 TERRAIN_UP;
+
+/* Casts the segment from start to end at the link's collision lines: both ends must lie near the link's plane
+ * (|vz| < 8 in world space). Takes the ends into the link's space (flattened onto it) and returns 1 at the first
+ * line facing TERRAIN_UP that the segment crosses from its front to its back within its span, after moving that
+ * line to the front of the link's lines and copying it with the two distances into the probe; returns 0 when
+ * none is crossed. */
+s32 castTerrainLink(MeshSceneLink *link, TerrainProbe *probe, Vec3 *start, Vec3 *end) {
+    MATRIX toLocal;
+    VECTOR up;
+    TerrainLine *line;
+    s32 i;
+    s32 startDistance;
+    s32 endDistance;
+
+    if (abs(start->vz) >= 8 || abs(end->vz) >= 8) {
+        return 0;
+    }
+    matrixInvertRigid(&toLocal, link->world);
+    matrixTransformVec(&toLocal, &probe->localStart, (VECTOR *)start);
+    matrixTransformVec(&toLocal, &probe->localEnd, (VECTOR *)end);
+    probe->localStart.vz = 0;
+    probe->localEnd.vz = 0;
+    matrixRotateVec(&toLocal, &up, (VECTOR *)&TERRAIN_UP);
+    line = (TerrainLine *)link->lines;
+    for (i = link->lineCount; i != 0; i--, line++) {
+        if (getTerrainLineDot(line, &up) >= 0) {
+            startDistance = getTerrainLineDistance(line, &probe->localStart);
+            endDistance = getTerrainLineDistance(line, &probe->localEnd);
+            if (startDistance >= 0 && endDistance < 0) {
+                getCrossingPoint((Vec3 *)&probe->localHit, &probe->localStart, startDistance, endDistance);
+                if (isInTerrainLineSpan(line, &probe->localHit)) {
+                    probe->line = *(TerrainLine *)swapTerrainLines((u32 *)line, (u32 *)link->lines);
+                    probe->startDistance = startDistance;
+                    probe->endDistance = endDistance;
+                    return 1;
+                }
+            }
+        }
+    }
+    return 0;
+}
 
 /* The dot product of the line's normal with point (x, y). */
-s32 getTerrainLineDot(TerrainLine *this, s32 *point) {
-    return this->normalX * point[0] + this->normalY * point[1];
+s32 getTerrainLineDot(TerrainLine *this, VECTOR *point) {
+    return this->normalX * point->vx + this->normalY * point->vy;
 }
 
 /* The line equation at point (x, y): its signed distance from the line, scaled by the normal. */
-s32 getTerrainLineDistance(TerrainLine *this, s32 *point) {
-    return this->normalX * point[0] + this->normalY * point[1] + this->offset;
+s32 getTerrainLineDistance(TerrainLine *this, VECTOR *point) {
+    return this->normalX * point->vx + this->normalY * point->vy + this->offset;
 }
 
 /* Whether point (x, y) lies between the line's endpoints (isInTerrainLineSpanXY). */
-s32 isInTerrainLineSpan(TerrainLine *this, s32 *point) {
-    return isInTerrainLineSpanXY(this, point[0], point[1]);
+s32 isInTerrainLineSpan(TerrainLine *this, VECTOR *point) {
+    return isInTerrainLineSpanXY(this, point->vx, point->vy);
 }
 
 /* Whether (x, y) lies between the line's endpoints: inside the circle whose diameter joins them,
@@ -403,8 +448,6 @@ u32 *swapTerrainLines(u32 *a, u32 *b) {
     b[3] = b1;
     return b;
 }
-
-extern Vec3 TERRAIN_UP;
 
 /* Sets the up vector of the terrain (the fight passes (0, -0x1000, 0)) and returns it.
  * The match depends on reading the three words before storing any, as vecCopy does. */

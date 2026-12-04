@@ -25,14 +25,14 @@ of `config/<version>/title.yaml` and `game.yaml`; each file's `.rodata` and
 | File | What it is |
 |---|---|
 | `boot_logo.c` | the boot logo |
-| `title_logo.c` | the title screen |
+| `title_logo.cpp` | the title screen |
 | `main_menu.c` | the main menu |
 | `chara_select.cpp` | the character and stage selection |
 | `memory_card.cpp` | the memory card screens |
-| `guide.c` | the guide: the minigames' explanations |
-| `ranking.c` | the ranking |
+| `guide.cpp` | the guide: the minigames' explanations |
+| `ranking.cpp` | the ranking |
 | `name_entry.cpp` | the name entry, which the ranking and the options open |
-| `credits.c` | the credits |
+| `credits.cpp` | the credits |
 | `title_chara.c` | the character model the character select and the guide show (boundary unproven) |
 | `option.cpp` | the options |
 | `digifont.c` | a font of 24 by 24 glyphs cached in VRAM, unused in the title (boundary unproven) |
@@ -95,6 +95,7 @@ C:
 | `gfx/vram_cache.cpp` | `cacheInit`'s variable-length array |
 | `game/character.cpp`, `gfx/mesh_scene.cpp` | a global `List` each, set up and taken down by g++'s static constructor and destructor |
 | `game/game_state.cpp` | `JoinState`'s flags are `bool` bit fields, which g++ tests one at a time in `joinStateUpdate` |
+| `battle/stages/st01/st01.cpp` | a VECTOR passed by value to an entity's constructor is copied into a temporary after the allocation, as g++'s `new` does |
 
 Their headers declare the classes for C++ only (under `__cplusplus`); a C
 file sees what it uses of them as C.

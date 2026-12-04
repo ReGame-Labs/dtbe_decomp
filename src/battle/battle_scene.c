@@ -62,7 +62,6 @@ extern VECTOR BACK_COLOR;
 extern VtableEntry FIGHT_VTABLE[];
 
 void runFightThread(s32 unused, Fight *fight);
-void func_8006F1C4(Fight *this, s32 angle);
 
 /* Constructs the fight: its thread (runFightThread, 0x2000 of stack), the entity groups, the groups, the look-at
  * and both cameras, the empty shape lists, the transform at 0x25C, the continue screen's lerps, the background and
@@ -589,16 +588,19 @@ void Fight_setBounds(Fight *this, s32 left, s32 right, s32 top, s32 bottom, s32 
     this->unk35C = size >> 1;
 }
 
-#if VERSION_JP
-INCLUDE_ASM("game/nonmatchings/battle_scene", Fight_startRound);
-#else
+/* Fighter_setPosition through an inline. The match depends on it: the inline's parameter is the one pseudo for
+ * &position that the game keeps in s1 across both calls (hypothesis: an inline setter in the original). */
+static inline void placeFighter(Fighter *fighter, Vec3 *position) {
+    Fighter_setPosition(fighter, position);
+}
+
 /* Starts a round: clears the display, adds both sides' fighters to the fighters' group and the entities, puts them
  * at the arena's start positions and runs func_8007F730 on both sides; the camera's eye goes to (0, 0, -0x6400)
  * and its target to 0. Clears the frame count and sets the time left (3000 frames, or 1 with no time limit),
  * clears the bonus mode and bit 0 of unk318 and bit 2 of the flags, freezes the fighters, stops the clock, starts
  * the wipe at 0x20 and resets the camera focus and the pause menu, then clears FIGHT_FLAG_ROUND_OVER and
- * FIGHT_FLAG_SLOW. The match depends on the position passed through a pointer of its own block, the time left set
- * in an if/else and the two flags cleared one by one. (US only: JP's pause menu has no pausePage.) */
+ * FIGHT_FLAG_SLOW. The match depends on the time left set in an if/else and the two flags cleared one by one.
+ * (JP's pause menu has no pausePage.) */
 void Fight_startRound(Fight *this) {
     Fighter *fighter0;
     Fighter *fighter1;
@@ -613,18 +615,14 @@ void Fight_startRound(Fight *this) {
     entityGroupAppend(&this->entities, &fighter0->entity);
     entityGroupAppend(&this->entities, &fighter1->entity);
     start = ARENA_START_POSITIONS[this->arena];
-    {
-        Vec3 *p = &position;
-
-        position.vx = start[0].vx;
-        position.vy = start[0].vy;
-        position.vz = 0;
-        Fighter_setPosition(fighter0, p);
-        position.vx = start[1].vx;
-        position.vy = start[1].vy;
-        position.vz = 0;
-        Fighter_setPosition(fighter1, p);
-    }
+    position.vx = start[0].vx;
+    position.vy = start[0].vy;
+    position.vz = 0;
+    placeFighter(fighter0, &position);
+    position.vx = start[1].vx;
+    position.vy = start[1].vy;
+    position.vz = 0;
+    placeFighter(fighter1, &position);
     func_8007F730(this->sides[0]);
     func_8007F730(this->sides[1]);
     this->eye.vx = 0;
@@ -647,13 +645,14 @@ void Fight_startRound(Fight *this) {
     this->wipe = 0x20;
     this->cameraFocus = 0;
     this->pauseCursor = 0;
+#if !VERSION_JP
     this->pausePage = 0;
+#endif
     this->pauseSide = 0;
     this->pauseButtons = 0;
     this->flags &= ~FIGHT_FLAG_ROUND_OVER;
     this->flags &= ~FIGHT_FLAG_SLOW;
 }
-#endif
 
 /* Creates the computer player of a side without a pad, for its side object; the bonus stages make their own. */
 void *Fight_createController(void *this, s32 side, BattleSide *battleSide) {
@@ -1248,15 +1247,12 @@ static inline s32 countDown(s32 *timer) {
     return done;
 }
 
-#if VERSION_JP
-/* The Japanese version has other code here and stays in asm for now. */
-INCLUDE_ASM("game/nonmatchings/battle_scene", func_80071894);
-#else
 /* A round won by knock-out: slow motion while KO shows (the winner's port can skip it, ending the slow motion);
- * then, until the winner is idle, waits (the slow motion ends after 60 frames), waits 30 more, wipes out, puts the
- * loser back, focuses the camera on the winner, wipes in and plays the winner's music; the winner takes its win
- * pose, the fight waits up to 120 frames for the voice, then shows the win message and waits for it. The match
- * depends on the countdown inline and on a second counter for the voice's wait, set right before its loop. */
+ * then, until the winner is idle, waits (the slow motion ends after 60 frames; the Japanese version stops waiting
+ * there too), waits 30 more, wipes out, puts the loser back, focuses the camera on the winner, wipes in and plays
+ * the winner's music; the winner takes its win pose, the fight waits up to 120 frames for the voice, then shows the
+ * win message and waits for it. The match depends on the countdown inline (USA) and on a second counter for the
+ * voice's wait, set right before its loop. */
 void func_80071894(Fight *this, s32 side) {
     Fighter *winner;
     Vec3 position;
@@ -1274,12 +1270,19 @@ void func_80071894(Fight *this, s32 side) {
     winner = this->sides[side]->current;
     Fighter_getPosition(winner, &position);
     slow = 60;
+#if VERSION_JP
+    while (Fighter_getBodyState(winner)->state != FIGHTER_STATE_IDLE && --slow != 0) {
+        Fight_waitFrames(this, 0);
+    }
+    this->flags &= ~FIGHT_FLAG_SLOW;
+#else
     while (Fighter_getBodyState(winner)->state != FIGHTER_STATE_IDLE) {
         Fight_waitFrames(this, 0);
         if (countDown(&slow)) {
             this->flags &= ~FIGHT_FLAG_SLOW;
         }
     }
+#endif
     Fight_waitFrames(this, 30);
     this->flags &= ~FIGHT_FLAG_SLOW;
     Fight_wipeOut(this);
@@ -1298,7 +1301,6 @@ void func_80071894(Fight *this, s32 side) {
     Fight_waitFrames(this, 5);
     Fight_waitEntity(this, Fight_showWinner(this, side, (this->flags >> 7) & 1 /* FIGHT_FLAG_LAST_ROUND */), -1);
 }
-#endif
 
 /* A round won on time: shows TIME UP, sets the winner's win pose (func_80079268 on the loser) and waits for the
  * message (the winner's port can skip it); unless skipped, shows the win message (Fight_showWinner), waits for it and
@@ -1576,19 +1578,6 @@ void Fight_drawWorld(void *arg) {
 }
 
 INCLUDE_RODATA("game/nonmatchings/battle_scene", VIGNETTE_RING);
-
-/* A POLY_G4 as words, to set each corner's color and position a word at a time. */
-typedef struct PolyG4Words {
-    /* 0x00 */ u_long tag;
-    /* 0x04 */ u32 rgbCode0; /* the first color, then the primitive's code */
-    /* 0x08 */ u32 xy0;      /* y in the high half */
-    /* 0x0C */ u32 rgb1;
-    /* 0x10 */ u32 xy1;
-    /* 0x14 */ u32 rgb2;
-    /* 0x18 */ u32 xy2;
-    /* 0x1C */ u32 rgb3;
-    /* 0x20 */ u32 xy3;
-} PolyG4Words;
 
 /* One spoke of the vignette ring: a screen point on its outer edge and one on its inner edge, as xy words. */
 typedef struct VignetteSpoke {

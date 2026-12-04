@@ -26,6 +26,14 @@
 /* out = MAC0 (rotNclip3). */
 #define gte_getMac0(out) __asm__ volatile("mfc2 %0, $24" : "=r"(out))
 
+/* out = MAC0, with the load-delay nop the game has when the next instruction reads out (pointInTriangle). */
+#define gte_getMac0Wait(out) __asm__ volatile("mfc2 %0, $24; nop" : "=r"(out))
+
+/* NCLIP of the SXY words sxy0, sxy1 and (0, 0), pushed through SXYP: MAC0 = twice the signed area of the
+ * triangle they make (pointInTriangle). */
+#define gte_normalClipOf(sxy0, sxy1) \
+    __asm__ volatile("mtc2 %0, $15; mtc2 %1, $15; mtc2 $0, $15; nop; nop; cop2 0x1400006" : : "r"(sxy0), "r"(sxy1))
+
 /* Loads the rotation and the translation of the MATRIX m, eight words, into
  * the GTE's control registers 0-7, four loads then four ctc2 through $2-$5
  * (setModelMatrixAndLights, setModelMatrix, setGteViewMatrix). No nop: each register is
@@ -38,6 +46,30 @@
     "lw $5, 16(%0); lw $4, 20(%0); lw $3, 24(%0); lw $2, 28(%0);"           \
     "ctc2 $5, $4; ctc2 $4, $5; ctc2 $3, $6; ctc2 $2, $7"                    \
     : : "r"(m) : "$2", "$3", "$4", "$5", "memory")
+
+/* The same as four statements, each half's loads then its moves, the moves with no operands. GCC 2.95's CSE
+ * forgets every value at a volatile asm with no operands or clobbers, so a value read before it is not reused
+ * after it: HolydramonSpecial1Effect_draw loads %hi(PRIM_BUFFER_FREE) again for the final store, which keeps the
+ * first one in a short-lived register. */
+#define gte_loadRotTransSplit(m)                                                                                  \
+    {                                                                                                             \
+        __asm__ volatile("lw $5, 0(%0); lw $4, 4(%0); lw $3, 8(%0); lw $2, 12(%0)" : : "r"(m) : "$2", "$3", "$4", "$5"); \
+        __asm__ volatile("ctc2 $5, $0; ctc2 $4, $1; ctc2 $3, $2; ctc2 $2, $3" : :);                             \
+        __asm__ volatile("lw $5, 16(%0); lw $4, 20(%0); lw $3, 24(%0); lw $2, 28(%0)" : : "r"(m) : "$2", "$3", "$4", "$5"); \
+        __asm__ volatile("ctc2 $5, $4; ctc2 $4, $5; ctc2 $3, $6; ctc2 $2, $7" : :);                             \
+    }
+
+/* The same with only the first half split: its loads, then its moves with no operands (the CSE break), then the
+ * second half's loads and moves as one statement. The base then dies right before the next value is born, and
+ * local-alloc keeps that value out of the base's register (func_8009733C: the color takes $7, not $6). */
+#define gte_loadRotTransSplitFirst(m)                                                                             \
+    {                                                                                                             \
+        __asm__ volatile("lw $5, 0(%0); lw $4, 4(%0); lw $3, 8(%0); lw $2, 12(%0)" : : "r"(m) : "$2", "$3", "$4", "$5"); \
+        __asm__ volatile("ctc2 $5, $0; ctc2 $4, $1; ctc2 $3, $2; ctc2 $2, $3" : :);                             \
+        __asm__ volatile("lw $5, 16(%0); lw $4, 20(%0); lw $3, 24(%0); lw $2, 28(%0);"                          \
+                         "ctc2 $5, $4; ctc2 $4, $5; ctc2 $3, $6; ctc2 $2, $7"                                    \
+                         : : "r"(m) : "$2", "$3", "$4", "$5");                                                  \
+    }
 
 /* The same through $7, $6, $3 and $2, which leaves $a0 and $a1 to a call after it (Trail_draw). */
 #define gte_loadRotTransKeepArgs(m) __asm__ volatile(                       \

@@ -5,19 +5,26 @@
 #include "engine/sound/sound_control.h"
 #include "engine/system/memory.h"
 #include "psyq.h"
+#include "abs.h"
+#include "engine/gfx/camera.h"
+#include "engine/math/matrix.h"
+#include "engine/gfx/prim/build_line_g2.h"
+#include "engine/gfx/prim_buffer.h"
+#include "engine/gfx/sprite.h"
 #include "engine/math/sin_cos.h"
 #include "engine/math/vector.h"
 #include "engine/task/entity.h"
 #include "engine/gfx/scene_graph.h"
+#include "gte.h"
 
 /* Arena 0's stage, "Machine" in STAGE_NAMES (StageMachine_init, virtual table STAGE_MACHINE_VTABLE): a Fight
  * whose scenery animates the map's nodes, its CLUTs and its textures (StageMachine_tickScenery). */
 typedef struct StageMachine {
     /* 0x000 */ Fight base;
-    /* 0xD38 */ s32 unkD38;
+    /* 0xD38 */ s32 scrollState; /* func_800D4BB0: 0 picks a delay, 1 waits it, 2 starts a texture scroll, 3 runs it */
     /* 0xD3C */ s32 frames; /* the scenery's frames (StageMachine_tickScenery) */
-    /* 0xD40 */ s32 unkD40;
-    /* 0xD44 */ s32 unkD44;
+    /* 0xD40 */ s32 scrollWait;  /* the frames waited so far */
+    /* 0xD44 */ s32 scrollDelay; /* 0..2: which of ST00_SCROLL_DELAYS's delays */
     /* 0xD48 */ u8 unkD48[0xD4C - 0xD48];
     /* 0xD4C */ u32 sound; /* a sound's handle, stopped before the next round */
     /* 0xD50 */ MeshSceneLink collisionLink; /* lines of the arena itself, in COLLISION_LINKS (StageMachine_init) */
@@ -25,7 +32,9 @@ typedef struct StageMachine {
     /* 0xD6C */ s32 unkD6C;
     /* 0xD70 */ s32 unkD70;
     /* 0xD74 */ s32 unkD74;
-    /* 0xD78 */ u8 unkD78[0xD90 - 0xD78];
+    /* 0xD78 */ u8 unkD78[0xD88 - 0xD78];
+    /* 0xD88 */ s32 unkD88; /* -0x100: func_800D4DC4 does not keep the fighters off the lower edges */
+    /* 0xD8C */ u8 unkD8C[0xD90 - 0xD8C];
     /* 0xD90 */ RECT clutRects[3]; /* CLUTs at (0xF0, 0x1E0), (0x300, 0xF6) (2 rows) and (0x300, 0xEA) */
     /* 0xDA8 */ RECT clutRect; /* 16 by 1 pixels at (0x300, 0xFE): a CLUT */
     /* The CLUTs of clutRects, read back from VRAM by st00_readCluts and loaded each frame by st00_loadCluts: */
@@ -40,11 +49,11 @@ typedef struct StageMachine {
     /* 0xEC4 */ MeshScene *meshScene; /* the stage's meshes */
     /* 0xEC8 */ u32 angle; /* 0..0xFFF, stepped by st00_turnAngle */
     /* 0xECC */ s32 turnFrames; /* the frames st00_turnAngle has run since func_800D5A68 cleared it */
-    /* 0xED0 */ s32 unkED0;
+    /* 0xED0 */ s32 unkED0; /* a random 0 or 1 for each texture scroll (func_800D4BB0, read by func_800D5E30) */
     /* 0xED4 */ u8 unkED4[0xEF4 - 0xED4];
     /* 0xEF4 */ s16 unkEF4; /* which of CLUT entries 8 and 9 glow (st00_loadPulsingClut) */
     /* 0xEF6 */ u8 unkEF6[0xEF8 - 0xEF6];
-    /* 0xEF8 */ s32 unkEF8;
+    /* 0xEF8 */ s32 unkEF8; /* set once func_800D5A34 counts four; stops the scroll delays */
     /* 0xEFC */ s32 unkEFC;
     /* 0xF00 */ s32 unkF00;
     /* 0xF04 */ s16 unkF04;
@@ -65,7 +74,7 @@ typedef struct StageMachine {
     /* 0x1044 */ s32 unk1044;
     /* 0x1048 */ s16 unk1048;
     /* 0x104A */ u8 unk104A[0x104C - 0x104A];
-    /* 0x104C */ s32 unk104C;
+    /* 0x104C */ s32 scrolling; /* set while func_800D5E30 scrolls the texture, cleared by it at the end */
     /* 0x1050 */ s32 unk1050; /* while set, St00SignalQuads turn red */
     /* 0x1054 */ s32 unk1054;
     /* 0x1058 */ s32 unk1058;
@@ -83,7 +92,7 @@ extern EntityVtable ST00_SLIDING_SPRITES_VTABLE;
 extern EntityVtable ST00_CROSSING_SPRITES_VTABLE;
 extern EntityVtable ST00_COLOR_QUAD_VTABLE;
 extern EntityVtable ST00_SIGNAL_QUADS_VTABLE;
-extern EntityVtable D_800D39C4;
+extern EntityVtable ST00_LANDING_BURST_VTABLE;
 extern EntityVtable ST00_GLOW_QUAD_VTABLE;
 extern EntityVtable D_800D3A14;
 extern EntityVtable ST00_BACKDROP_GRID_VTABLE;
@@ -100,6 +109,9 @@ typedef struct St00LineEnds {
 
 extern St00LineEnds ST00_TERRAIN_LINE_ENDS[6];
 extern TerrainLine ST00_TERRAIN_LINES[6];
+
+INCLUDE_RODATA("st00/nonmatchings/st00", D_800D3824);
+INCLUDE_RODATA("st00/nonmatchings/st00", ST00_TERRAIN_LINE_ENDS);
 
 /* Constructs the stage: Fight, with virtual table STAGE_MACHINE_VTABLE, its group, and its six collision lines,
  * built from ST00_TERRAIN_LINE_ENDS and linked into COLLISION_LINKS. */
@@ -142,11 +154,11 @@ extern u8 ST00_ITEM_SPAWN_POINTS[];
 void st00_resetRound(StageMachine *this) {
     s32 i;
 
-    this->unkD38 = 0;
+    this->scrollState = 0;
     this->frames = 0;
-    this->unkD40 = 0;
-    this->unkD44 = 0;
-    this->unk104C = 0;
+    this->scrollWait = 0;
+    this->scrollDelay = 0;
+    this->scrolling = 0;
     this->unkEF8 = 0;
     this->unk1050 = 0;
     this->unkD68 = 0;
@@ -301,9 +313,146 @@ void st00_createGroupDrawer(StageMachine *this) {
     }
 }
 
-INCLUDE_ASM("st00/nonmatchings/st00", func_800D4BB0);
+void func_800D4DC4(StageMachine *this);
+void func_800D5154(StageMachine *this);
+void func_800D55B4(StageMachine *this);
+void func_800D5A68(StageMachine *this);
+void func_800D5E30(StageMachine *this);
+void func_800D6534(StageMachine *this);
+void func_800D6D74(StageMachine *this);
+void func_800D76FC(StageMachine *this);
+s32 func_800D5A34(StageMachine *this);
 
-INCLUDE_ASM("st00/nonmatchings/st00", func_800D4DC4);
+/* x's magnitude, x evaluated twice: the match depends on it (the game draws a second random number for the
+ * result, and tests the negative case first). */
+#define ST00_ABS(x) ((x) < 0 ? -(x) : (x))
+
+/* Stores a random 0, 1 or 2 in *roll (the fight's random numbers). The match depends on the pointer parameter: the
+ * game keeps roll's address in a saved register across the calls. */
+static inline void st00_rollThree(Fight *fight, s32 *roll) {
+    *roll = ST00_ABS((s32)(Fight_random(fight) & 0xFF) % 3);
+}
+
+/* The frames the scenery waits before each of the three texture scrolls (scrollDelay picks one). */
+extern s32 ST00_SCROLL_DELAYS[3];
+
+/* The scenery's animations, one frame: waits a random one of ST00_SCROLL_DELAYS, then runs the texture scroll
+ * (func_800D5E30) until it clears scrolling; then the node animations, the pushes and the CLUTs. */
+void func_800D4BB0(StageMachine *this) {
+    switch (this->scrollState) {
+    case 0:
+        this->scrollState = 1;
+        st00_rollThree(&this->base, &this->scrollDelay);
+        this->scrollWait = 0;
+        break;
+    case 1:
+        if (this->unkEF8 != 0) {
+            break;
+        }
+        if (++this->scrollWait < ST00_SCROLL_DELAYS[this->scrollDelay]) {
+            break;
+        }
+        this->scrollState = 2;
+        /* fallthrough */
+    case 2:
+        this->unkED0 = Fight_random(&this->base) & 1;
+        this->scrolling = 1;
+        this->scrollState++;
+        /* fallthrough */
+    case 3:
+        func_800D5E30(this);
+        if (this->scrolling != 0) {
+            break;
+        }
+        this->scrollState++;
+        /* fallthrough */
+    default:
+        this->scrollState = 0;
+        break;
+    }
+    func_800D55B4(this);
+    func_800D5A68(this);
+    func_800D6D74(this);
+    func_800D76FC(this);
+    func_800D6534(this);
+    func_800D4DC4(this);
+    if (func_800D5A34(this) >= 4 && this->unkEF8 == 0) {
+        this->unkEF8 = 1;
+    }
+    st00_loadCluts(this);
+    func_800D5154(this);
+    st00_loadPulsingClut(this);
+}
+
+/* value brought within low..high */
+static inline s32 st00_clampBetween(s32 value, s32 low, s32 high) {
+    value = value < high ? value : high;
+    return value < low ? low : value;
+}
+
+/* Whether the fighter's character can evolve (FIGHTER_PARAM_EVOLVED clear), as Fighter_canEvolve. The match depends
+ * on the negated test (xori). */
+static inline s32 st00_canEvolve(Fighter *fighter) {
+    return !(FIGHTER_PARAMS[Fighter_getCharacter(fighter)].flags & FIGHTER_PARAM_EVOLVED);
+}
+
+/* Keeps both fighters inside the arena, by the character's height: no lower than -0xC00 (stopping it), x within
+ * 0xB8C below -0xA00, raised to -0xA00 beyond 0xA8C between -0xA00 and -0x980, x within 0xA80 less its height
+ * above that, and for the characters that cannot evolve, x within 0xA80 less its height anywhere. */
+void func_800D4DC4(StageMachine *this) {
+    s32 side;
+
+    for (side = 0; side < 2; side++) {
+        s32 size = FIGHTER_PARAMS[Fighter_getCharacter(Fight_getFighter(&this->base, side))].height * 2;
+        /* The match depends on height taken back from size (sra), not read from the params. */
+        s32 height = size >> 1;
+        Vec3 position;
+
+        Fighter_getPosition(Fight_getFighter(&this->base, side), &position);
+        if (position.vy - size < -0xC00) {
+            Fighter *fighter;
+
+            position.vy = size - 0xC00;
+            fighter = Fight_getFighter(&this->base, side);
+            fighter->velocity.vx = 0;
+            fighter->velocity.vy = 0;
+            fighter->velocity.vz = 0;
+            fighter->velocityPad = 0;
+        }
+        if (position.vy <= -0xA00) {
+            if (abs(position.vx) >= 0xB8C) {
+                position.vx = position.vx > 0 ? 0xB8C : -0xB8C;
+            }
+        }
+        if (position.vy > -0xA00 && position.vy < -0x980) {
+            if (abs(position.vx) >= 0xA8C) {
+                position.vy = -0xA00;
+            }
+        }
+        if (this->unkD88 != -0x100 && abs(position.vx) >= 0xA80 - height && position.vy > -0xA00) {
+            if (position.vx > 0) {
+                position.vx = 0xA80 - height;
+            } else {
+                position.vx = height - 0xA80;
+            }
+        }
+        /* The match depends on the operands' order: the game tests x again after the block above. */
+        if (0xA80 - height <= abs(position.vx) && position.vy > -0x800) {
+            if (position.vx > 0) {
+                position.vx = 0xA80 - height;
+            } else {
+                position.vx = height - 0xA80;
+            }
+        }
+        Fighter_setPosition(Fight_getFighter(&this->base, side), &position);
+        if (!st00_canEvolve(Fight_getFighter(&this->base, side))) {
+            if (position.vx < height - 0xA80 || 0xA80 - height < position.vx) {
+                position.vx = st00_clampBetween(position.vx, height - 0xA80, 0xA80 - height);
+            }
+            Fighter_setPosition(Fight_getFighter(&this->base, side), &position);
+        }
+    }
+}
 
 INCLUDE_ASM("st00/nonmatchings/st00", func_800D508C);
 
@@ -341,6 +490,8 @@ s32 func_800D5A34(StageMachine *this) {
 INCLUDE_ASM("st00/nonmatchings/st00", func_800D5A68);
 
 INCLUDE_ASM("st00/nonmatchings/st00", func_800D5E30);
+
+INCLUDE_RODATA("st00/nonmatchings/st00", D_800D38E4);
 
 INCLUDE_ASM("st00/nonmatchings/st00", func_800D6534);
 
@@ -453,7 +604,72 @@ void St00BackdropGrid_destroy(Entity *this, s32 flags) {
 void St00BackdropGrid_tick(void) {
 }
 
-INCLUDE_ASM("st00/nonmatchings/st00", St00BackdropGrid_draw);
+/* Adds a shape's POLY_FT4 to the camera's ordering table. */
+static inline void st00_drawShape(PolyFT4Shape *shape, Camera *camera) {
+    PRIM_BUFFER_FREE = buildPolyFT4(shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift);
+}
+
+/* St00BackdropGrid's draw: the front grid's 4 by 2 quads, then the back grid's 7 by 5, in the grid's color, each a
+ * 64 by 32 cell of an 8-bit picture: u 0 or 0x40 by the column's parity, v by the row (the front grid's from 0x60);
+ * the front grid in texture page x 512 with the CLUT at (0, 0x1E1), the back grid in the page of its column pair
+ * from x 0x240 with the CLUT at (0, 0x1E0). The match depends on the shape drawn through st00_drawShape (its pointer
+ * parameter keeps &shape in one register for both loops) and on v computed in the inner loop (loop.c hoists it after
+ * the column's start). */
+void St00BackdropGrid_draw(St00BackdropGrid *this, Camera *camera) {
+    PolyFT4Shape shape;
+    s32 row;
+    s32 column;
+    u16 v;
+    u8 u;
+
+    gte_loadRotTrans(SCRATCH_VIEW_MATRIX);
+    for (row = 0; row < 4; row++) {
+        for (column = 0; column < 2; column++) {
+            u = (column & 1) << 6;
+            v = row << 5;
+            shape.flags = 0;
+            shape.corners[0] = (SVECTOR *)&this->front[row][column];
+            shape.corners[1] = (SVECTOR *)&this->front[row][column + 1];
+            shape.corners[2] = (SVECTOR *)&this->front[row + 1][column];
+            shape.corners[3] = (SVECTOR *)&this->front[row + 1][column + 1];
+            shape.color = this->color;
+            UV_BYTES(shape.uv0)[0] = u;
+            UV_BYTES(shape.uv0)[1] = v + 0x60;
+            UV_BYTES(shape.uv1)[0] = u + 0x3F;
+            UV_BYTES(shape.uv1)[1] = v + 0x60;
+            UV_BYTES(shape.uv2)[0] = u;
+            UV_BYTES(shape.uv2)[1] = v + 0x7F;
+            UV_BYTES(shape.uv3)[0] = u + 0x3F;
+            UV_BYTES(shape.uv3)[1] = v + 0x7F;
+            shape.tpage = getTPage(1, 0, 0x200, 0);
+            shape.clut = getClut(0, 0x1E1);
+            st00_drawShape(&shape, camera);
+        }
+    }
+    for (row = 0; row < 7; row++) {
+        for (column = 0; column < 5; column++) {
+            u = (column & 1) << 6;
+            v = row << 5;
+            shape.flags = 0;
+            shape.corners[0] = (SVECTOR *)&this->back[row][column];
+            shape.corners[1] = (SVECTOR *)&this->back[row][column + 1];
+            shape.corners[2] = (SVECTOR *)&this->back[row + 1][column];
+            shape.corners[3] = (SVECTOR *)&this->back[row + 1][column + 1];
+            shape.color = this->color;
+            UV_BYTES(shape.uv0)[0] = u;
+            UV_BYTES(shape.uv0)[1] = v;
+            UV_BYTES(shape.uv1)[0] = u + 0x3F;
+            UV_BYTES(shape.uv1)[1] = v;
+            UV_BYTES(shape.uv2)[0] = u;
+            UV_BYTES(shape.uv2)[1] = v + 0x1F;
+            UV_BYTES(shape.uv3)[0] = u + 0x3F;
+            UV_BYTES(shape.uv3)[1] = v + 0x1F;
+            shape.tpage = getTPage(1, 0, 0x240 + (column >> 1) * 0x40, 0);
+            shape.clut = getClut(0, 0x1E0);
+            st00_drawShape(&shape, camera);
+        }
+    }
+}
 
 /* A row of four textured quads (5 by 2 vertices, 0x600 to each side at depth -0x300) whose colour pulses red with
  * the sine of phase (func_800D7F88). */
@@ -562,20 +778,78 @@ void St00GlowQuad_tick(St00GlowQuad *this) {
 
 INCLUDE_ASM("st00/nonmatchings/st00", St00GlowQuad_draw);
 
-INCLUDE_ASM("st00/nonmatchings/st00", func_800D8470);
+/* What a falling object leaves where it lands hard (func_800D70E4 makes it): four quads around points near the
+ * landing spot, which grow until they vanish. */
+typedef struct St00LandingBurst {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ u16 frame;  /* 0 to 2 at random: the picture and its CLUT (St00LandingBurst_draw) */
+    /* 0x1A */ s16 spread; /* the last center's random x offset, -0x100..0xFE */
+    /* 0x1C */ s16 size;   /* 0x40 at construction, eases to 0xF9 (St00LandingBurst_tick) */
+    /* 0x1E */ u16 frames;
+    /* 0x20 */ u32 color;  /* 0x808080 */
+    /* 0x24 */ GridVertex centers[4];
+    /* 0x44 */ GridVertex corners[4][4]; /* each quad's, around its center */
+} St00LandingBurst; /* size 0xC4 */
 
-/* The destructor of the entity class of vtable D_800D39C4, which func_800D8470 installs. */
-void func_800D85F4(Entity *this, s32 flags) {
-    this->vtable = &D_800D39C4;
+/* Constructs a landing burst at position: a random picture, and four centers 0x100 below it, up to 0x100 to either
+ * side in x and up to 0xFF nearer in z, each with a quad of size 0x40 (half of it above the center).
+ * The match depends on the word-aligned GridVertex: with SVECTOR's halfword alignment gcc folds each array's offset
+ * into the loop's pointers, where the game keeps it in the stores. */
+St00LandingBurst *St00LandingBurst_init(St00LandingBurst *this, Fight *owner, VECTOR position) {
+    s32 i;
+
+    entityInit(&this->entity, 0);
+    this->entity.vtable = &ST00_LANDING_BURST_VTABLE;
+    this->frames = 0;
+    this->size = 0x40;
+    this->frame = (s32)(Fight_random(owner) & 0xFF) % 3;
+    for (i = 0; i < 4; i++) {
+        this->spread = ((Fight_random(owner) & 0xFF) - 0x80) * 2;
+        this->centers[i].vx = position.vx + this->spread;
+        this->centers[i].vy = position.vy + 0x100;
+        this->centers[i].vz = position.vz - (Fight_random(owner) & 0xFF);
+        this->corners[i][0].vx = this->corners[i][2].vx = this->centers[i].vx - this->size;
+        this->corners[i][1].vx = this->corners[i][3].vx = this->centers[i].vx + this->size;
+        this->corners[i][0].vy = this->corners[i][1].vy = this->centers[i].vy - (this->size >> 1) - 0x100;
+        this->corners[i][2].vy = this->corners[i][3].vy = this->centers[i].vy;
+        this->corners[i][0].vz = this->corners[i][1].vz = this->corners[i][2].vz = this->corners[i][3].vz
+            = this->centers[i].vz;
+    }
+    this->color = 0x808080;
+    return this;
+}
+
+/* St00LandingBurst's destructor. */
+void St00LandingBurst_destroy(Entity *this, s32 flags) {
+    this->vtable = &ST00_LANDING_BURST_VTABLE;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-INCLUDE_ASM("st00/nonmatchings/st00", func_800D8648);
+/* The landing burst's tick: the quads grow (size eases toward 0xF9, twice as wide as high) until size passes 0xC8,
+ * when the burst deletes itself. */
+void St00LandingBurst_tick(St00LandingBurst *this) {
+    s32 i;
 
-INCLUDE_ASM("st00/nonmatchings/st00", func_800D875C);
+    this->size += (0xF9 - this->size) >> 3;
+    for (i = 0; i < 4; i++) {
+        this->corners[i][0].vx = this->corners[i][2].vx = this->centers[i].vx - (this->size << 1);
+        this->corners[i][1].vx = this->corners[i][3].vx = this->centers[i].vx + (this->size << 1);
+        this->corners[i][0].vy = this->corners[i][1].vy = this->centers[i].vy - (this->size >> 1) - 0x100;
+        this->corners[i][2].vy = this->corners[i][3].vy = this->centers[i].vy;
+        this->corners[i][0].vz = this->corners[i][1].vz = this->corners[i][2].vz = this->corners[i][3].vz
+            = this->centers[i].vz;
+    }
+    if (this->size > 0xC8) {
+        entityDelete(&this->entity);
+    } else {
+        this->frames++;
+    }
+}
+
+INCLUDE_ASM("st00/nonmatchings/st00", St00LandingBurst_draw);
 
 /* Two quads side by side at z -0x400 (StageMachine_startRound makes it), teal while the stage's 0x1050 is clear
  * and red while it is set. */
@@ -809,12 +1083,76 @@ void St00CrossingSprites_moveSprite(St00CrossingSprites *this, s32 index) {
     }
 }
 
-INCLUDE_ASM("st00/nonmatchings/st00", St00CrossingSprites_draw);
+/* Sets the translation t of a matrix to v, reading all three words before writing any. */
+static inline void st00_setTranslation(long *t, VECTOR *v) {
+    s32 x = v->vx;
+    s32 y = v->vy;
+    s32 z = v->vz;
+
+    t[0] = x;
+    t[1] = y;
+    t[2] = z;
+}
+
+/* St00CrossingSprites's draw: unless the continue prompt is shown, each sprite under way that is outside the arena
+ * (x beyond 0x540 or z beyond 0x3C8 either side) as the flat square at its position, with the 16 by 16 picture at
+ * (0, 0x70) of the texture page at x 0x340 and the CLUT at (0x300, 0xE0), semi-transparent: red for sides 0 and 1,
+ * blue and turned a quarter for sides 2 and 3. The match depends on the camera cast from arg inside the drawing block
+ * (cast at the top, or taken as a Camera * parameter, it gets a saved register) and on the color kept in a local and
+ * stored after the if/else. */
+void St00CrossingSprites_draw(St00CrossingSprites *this, s32 arg) {
+    MatrixWords m;
+    PolyFT4Shape shape;
+    u32 color;
+    s32 i;
+
+    if (((StageMachine *)this->owner)->continueShown == 0) {
+        UV_BYTES(shape.uv0)[0] = 0;
+        UV_BYTES(shape.uv0)[1] = 0x70;
+        UV_BYTES(shape.uv1)[0] = 0xF;
+        UV_BYTES(shape.uv1)[1] = 0x70;
+        UV_BYTES(shape.uv2)[0] = 0;
+        UV_BYTES(shape.uv2)[1] = 0x7F;
+        UV_BYTES(shape.uv3)[0] = 0xF;
+        UV_BYTES(shape.uv3)[1] = 0x7F;
+        shape.flags = SPRITE_SEMI_TRANS | 1;
+        shape.tpage = getTPage(0, 1, 0x340, 0);
+        shape.clut = getClut(0x300, 0xE0);
+        for (i = 0; i < this->count; i++) {
+            if (abs(this->positions[i].vx) >= 0x540 || abs(this->positions[i].vz) >= 0x3C8) {
+                Camera *camera = (Camera *)arg;
+
+                m.words[0] = ONE;
+                m.words[1] = 0;
+                m.words[2] = ONE;
+                m.words[3] = 0;
+                m.words[4] = ONE;
+                st00_setTranslation(m.m.t, &this->positions[i]);
+                setModelMatrix(&m.m);
+                if ((this->sides[i] >> 1) == 0) {
+                    shape.corners[0] = &this->corners[0];
+                    shape.corners[1] = &this->corners[1];
+                    shape.corners[2] = &this->corners[2];
+                    shape.corners[3] = &this->corners[3];
+                    color = 0x804040;
+                } else {
+                    shape.corners[0] = &this->corners[1];
+                    shape.corners[1] = &this->corners[3];
+                    shape.corners[2] = &this->corners[0];
+                    shape.corners[3] = &this->corners[2];
+                    color = 0x404080;
+                }
+                shape.color = color;
+                PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift);
+            }
+        }
+    }
+}
 
 /* Up to 16 sprites that slide out from x = 0x880 (even) or -0x880 (odd), brightest at x = +-0xA80. */
 typedef struct St00SlidingSprites {
     /* 0x00 */ Entity entity;
-    /* 0x18 */ s32 unk18; /* St00SlidingSprites_init's second argument */
+    /* 0x18 */ Fight *owner;
     /* 0x1C */ u16 frame;
     /* 0x1E */ u16 count; /* sprites moving: 2 more every 16 frames, up to 16 */
     /* 0x20 */ u16 speed[16];
@@ -829,13 +1167,13 @@ static inline s32 isEven(s32 i) {
     return (i & 1) == 0;
 }
 
-/* Constructs the St00SlidingSprites: even ones at x 0x880, odd ones at -0x880, all at y -0x900, still. */
-St00SlidingSprites *St00SlidingSprites_init(St00SlidingSprites *this, s32 arg) {
+/* Constructs the St00SlidingSprites of owner: even ones at x 0x880, odd ones at -0x880, all at y -0x900, still. */
+St00SlidingSprites *St00SlidingSprites_init(St00SlidingSprites *this, Fight *owner) {
     s32 i;
 
     entityInit(&this->entity, 0);
     this->entity.vtable = &ST00_SLIDING_SPRITES_VTABLE;
-    this->unk18 = arg;
+    this->owner = owner;
     for (i = 0; i < 16; i++) {
         /* The match depends on a whole setVector in each arm (the stores before the join). */
         if (isEven(i)) {
@@ -906,7 +1244,69 @@ void St00SlidingSprites_tick(St00SlidingSprites *this, s32 arg) {
     this->frame++;
 }
 
-INCLUDE_ASM("st00/nonmatchings/st00", St00SlidingSprites_draw);
+/* The two squares (across y and z, 0x100 wide) a sliding sprite's four sides join: at x -0x20 and at x 0x20. */
+extern SVECTOR D_800DA27C[2][4];
+
+/* A sliding sprite's color from its brightness: green and blue at it, red at half of it. */
+static inline u32 st00_slidingSpriteColor(u8 *brightness, s32 i) {
+    return (brightness[i] >> 1) | (brightness[i] << 8) | (brightness[i] << 16);
+}
+
+/* St00SlidingSprites's draw: unless the continue prompt is shown or the stage's unk105C is set, each moving
+ * sprite as a box of four sides between two squares (D_800DA27C) at its position, in its color, with the 16 by 16
+ * picture at (0x40, 0x20) of the texture page at x 0x200 and the CLUT at (0x200, 0xFB), semi-transparent. The match
+ * depends on the color read through st00_slidingSpriteColor (the array and the index: the game adds them after
+ * taking the array's address), on the two squares as one table (the second one's address folds into the first's) and
+ * on the primitive cursor kept in prim and written back once. */
+void St00SlidingSprites_draw(St00SlidingSprites *this, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    StageMachine *stage = (StageMachine *)this->owner;
+    MatrixWords m;
+    PolyFT4Shape shape;
+    u_long *ot;
+    s32 zShift;
+    void *prim;
+    s32 i;
+    s32 side;
+
+    if (stage->continueShown == 0 && stage->unk105C == 0) {
+        prim = PRIM_BUFFER_FREE;
+        UV_BYTES(shape.uv0)[0] = 0x40;
+        UV_BYTES(shape.uv0)[1] = 0x2F;
+        UV_BYTES(shape.uv1)[0] = 0x40;
+        UV_BYTES(shape.uv1)[1] = 0x20;
+        UV_BYTES(shape.uv2)[0] = 0x4F;
+        UV_BYTES(shape.uv2)[1] = 0x2F;
+        UV_BYTES(shape.uv3)[0] = 0x4F;
+        UV_BYTES(shape.uv3)[1] = 0x20;
+        shape.tpage = getTPage(0, 1, 0x200, 0);
+        shape.clut = getClut(0x200, 0xFB);
+        shape.flags = SPRITE_SEMI_TRANS | 1;
+        ot = camera->ot.slots;
+        zShift = camera->zShift;
+        for (i = 0; i < this->count; i++) {
+            shape.color = st00_slidingSpriteColor(this->brightness, i);
+            m.words[0] = ONE;
+            m.words[1] = 0;
+            m.words[2] = ONE;
+            m.words[3] = 0;
+            m.words[4] = ONE;
+            m.m.t[0] = 0;
+            m.m.t[1] = 0;
+            m.m.t[2] = 0;
+            st00_setTranslation(m.m.t, &this->position[i]);
+            setModelMatrix(&m.m);
+            for (side = 0; side < 4; side++) {
+                shape.corners[0] = &D_800DA27C[0][side];
+                shape.corners[1] = &D_800DA27C[0][(side + 1) & 3];
+                shape.corners[2] = &D_800DA27C[1][side];
+                shape.corners[3] = &D_800DA27C[1][(side + 1) & 3];
+                prim = buildPolyFT4(&shape, prim, ot, zShift);
+            }
+        }
+        PRIM_BUFFER_FREE = prim;
+    }
+}
 
 /* Constructs a StageHit with damage and the knockback (0x40, 0, 0). */
 StageHit *StageHit_init(StageHit *this, s32 damage) {
@@ -1131,3 +1531,18 @@ void StageHit_setKnockback(StageHit *this, Vec3 *knockback) {
 void StageHit_setDamage(StageHit *this, s32 damage) {
     this->damage = damage;
 }
+
+/* the virtual tables and the data after them, in the object's order */
+INCLUDE_RODATA("st00/nonmatchings/st00", ST00_SLIDING_SPRITES_VTABLE);
+INCLUDE_RODATA("st00/nonmatchings/st00", ST00_CROSSING_SPRITES_VTABLE);
+INCLUDE_RODATA("st00/nonmatchings/st00", ST00_COLOR_QUAD_VTABLE);
+INCLUDE_RODATA("st00/nonmatchings/st00", ST00_SIGNAL_QUADS_VTABLE);
+INCLUDE_RODATA("st00/nonmatchings/st00", ST00_LANDING_BURST_VTABLE);
+INCLUDE_RODATA("st00/nonmatchings/st00", ST00_GLOW_QUAD_VTABLE);
+INCLUDE_RODATA("st00/nonmatchings/st00", D_800D3A14);
+INCLUDE_RODATA("st00/nonmatchings/st00", ST00_BACKDROP_GRID_VTABLE);
+INCLUDE_RODATA("st00/nonmatchings/st00", D_800D3A64);
+INCLUDE_RODATA("st00/nonmatchings/st00", D_800D3A8C);
+INCLUDE_RODATA("st00/nonmatchings/st00", ST00_GROUP_DRAWER_VTABLE);
+INCLUDE_RODATA("st00/nonmatchings/st00", STAGE_HIT_VTABLE);
+INCLUDE_RODATA("st00/nonmatchings/st00", STAGE_MACHINE_VTABLE);

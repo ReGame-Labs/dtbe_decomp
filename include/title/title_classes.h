@@ -83,7 +83,7 @@ void TitleChara_setTransform(TitleChara *chara, Vec3 *position, Vec3 *rotation);
     (object)->vtable->invalidate.func((u8 *)(object) + (object)->vtable->invalidate.delta)
 
 /* The name entry's object (constructor NameEntry_init, destructor NameEntry_destroy): a member of the
- * ranking's object (at 0x38, RankingTask_destroy destroys it) and of an options item (at 0xC). A grid of
+ * ranking's object (at 0x38, ~RankingTask destroys it) and of an options item (at 0xC). A grid of
  * characters scrolls in a window; the name is a string of two-byte characters. */
 typedef struct NameEntry {
     /* 0x00 */ s32 active;    /* updated and drawn only while set (NameEntry_open sets it) */
@@ -208,8 +208,8 @@ void ZasciiPrinter_drawChar(ZasciiPrinter *printer, s32 x, s32 y, u32 code);
 
 #ifndef __cplusplus
 /* Tasks whose update keeps its argument and calls their own per-frame method, tick (at 0x20 of the virtual
- * table): BOOT_LOGO_TASK_VTABLE, TITLE_LOGO_TASK_VTABLE, _vt.19CharacterSelectTask,
- * GUIDE_LOGO_TASK_VTABLE, RANKING_TASK_VTABLE and CREDITS_TASK_VTABLE here, and BOOT_LOGO_SPRITES in game.bin
+ * table): BOOT_LOGO_TASK_VTABLE, _vt.13TitleLogoTask, _vt.19CharacterSelectTask,
+ * _vt.13GuideLogoTask, _vt.11RankingTask and _vt.11CreditsTask here, and BOOT_LOGO_SPRITES in game.bin
  * (Unk8006ECEC there). The same update in every one of them is probably an inline virtual of a shared header,
  * written out once per source file. */
 typedef struct TickTaskVtable {
