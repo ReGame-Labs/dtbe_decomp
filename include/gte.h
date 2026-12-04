@@ -278,4 +278,68 @@
  * out is first read. PsyQ's gte_ReadGeomScreen stores H to memory instead. */
 #define gte_getGeomScreen(out) __asm__ volatile("cfc2 %0, $26; nop" : "=r"(out))
 
+/* Loads the rotation and the translation of the MATRIX m into the GTE's
+ * control registers 0-7, four words at a time through the fixed $8-$11
+ * (matrixTransformVec(s), matrixTranslate). */
+#define gte_loadRotTransFixed(m) __asm__ volatile(                           \
+    "lw $8, 0(%0)\n\tlw $9, 4(%0)\n\tlw $10, 8(%0)\n\tlw $11, 12(%0)\n\t"    \
+    "ctc2 $8, $0\n\tctc2 $9, $1\n\tctc2 $10, $2\n\tctc2 $11, $3\n\t"         \
+    "lw $8, 16(%0)\n\tlw $9, 20(%0)\n\tlw $10, 24(%0)\n\tlw $11, 28(%0)\n\t" \
+    "ctc2 $8, $4\n\tctc2 $9, $5\n\tctc2 $10, $6\n\tctc2 $11, $7"             \
+    : : "r"(m) : "$8", "$9", "$10", "$11")
+
+/* Loads the rotation of the MATRIX m into the GTE's control registers 0-4,
+ * five loads then five moves through the fixed $8-$12 (matrixRotateVec(s)). */
+#define gte_loadRotFixed(m) __asm__ volatile(                                \
+    "lw $8, 0(%0)\n\tlw $9, 4(%0)\n\tlw $10, 8(%0)\n\tlw $11, 12(%0)\n\t"    \
+    "lw $12, 16(%0)\n\t"                                                     \
+    "ctc2 $8, $0\n\tctc2 $9, $1\n\tctc2 $10, $2\n\tctc2 $11, $3\n\t"         \
+    "ctc2 $12, $4"                                                           \
+    : : "r"(m) : "$8", "$9", "$10", "$11", "$12")
+
+/* out = R in + TR for the VECTOR in, whose 32-bit elements don't fit
+ * IR1-IR3: each is split into its bits 15 and up and its low 15 bits, the
+ * high parts go through MVMVA sf 0 (rotation, IR, no translation) and the
+ * low ones through MVMVA sf 1 with the translation (cmd), and
+ * out = (high << 3) + low, as PsyQ's ApplyMatrixLV does without its sign
+ * handling. Fixed
+ * $8-$13 (matrixTransformVec(s), matrixRotateVec(s)). The two nops before
+ * each MVMVA let the mtc2s reach the GTE. */
+#define gte_applyLongVecOp(cmd, in, out) __asm__ volatile(                   \
+    "lw $8, 0(%0)\n\tlw $9, 4(%0)\n\tlw $10, 8(%0)\n\t"                      \
+    "sra $11, $8, 15\n\tsra $12, $9, 15\n\tsra $13, $10, 15\n\t"             \
+    "mtc2 $11, $9\n\tmtc2 $12, $10\n\tmtc2 $13, $11\n\t"                     \
+    "nop\n\tnop\n\tcop2 0x41E012\n\t"                                        \
+    "andi $8, $8, 0x7FFF\n\tandi $9, $9, 0x7FFF\n\tandi $10, $10, 0x7FFF\n\t" \
+    "mfc2 $11, $25\n\tmfc2 $12, $26\n\tmfc2 $13, $27\n\t"                    \
+    "mtc2 $8, $9\n\tmtc2 $9, $10\n\tmtc2 $10, $11\n\t"                       \
+    "nop\n\tnop\n\tcop2 " cmd "\n\t"                                         \
+    "sll $11, $11, 3\n\tsll $12, $12, 3\n\tsll $13, $13, 3\n\t"              \
+    "mfc2 $8, $25\n\tmfc2 $9, $26\n\tmfc2 $10, $27\n\t"                      \
+    "addu $8, $8, $11\n\taddu $9, $9, $12\n\taddu $10, $10, $13\n\t"         \
+    "sw $8, 0(%1)\n\tsw $9, 4(%1)\n\tsw $10, 8(%1)"                          \
+    : : "r"(in), "r"(out) : "$8", "$9", "$10", "$11", "$12", "$13", "memory")
+
+/* With the translation (MVMVA sf 1, rotation, IR, translation) and without
+ * it (the same, no translation). */
+#define gte_transformLongVec(in, out) gte_applyLongVecOp("0x498012", in, out)
+#define gte_rotateLongVec(in, out) gte_applyLongVecOp("0x49E012", in, out)
+
+/* The same for the 32-bit x, y and z already in registers, split in place,
+ * the result stored to the three words t (matrixTranslate). */
+#define gte_transformLongXYZ(x, y, z, t) __asm__ volatile(                   \
+    "sra $11, %0, 15\n\tsra $12, %1, 15\n\tsra $13, %2, 15\n\t"              \
+    "mtc2 $11, $9\n\tmtc2 $12, $10\n\tmtc2 $13, $11\n\t"                     \
+    "nop\n\tnop\n\tcop2 0x41E012\n\t"                                        \
+    "andi %0, %0, 0x7FFF\n\tandi %1, %1, 0x7FFF\n\tandi %2, %2, 0x7FFF\n\t"  \
+    "mfc2 $11, $25\n\tmfc2 $12, $26\n\tmfc2 $13, $27\n\t"                    \
+    "mtc2 %0, $9\n\tmtc2 %1, $10\n\tmtc2 %2, $11\n\t"                        \
+    "nop\n\tnop\n\tcop2 0x498012\n\t"                                        \
+    "sll $11, $11, 3\n\tsll $12, $12, 3\n\tsll $13, $13, 3\n\t"              \
+    "mfc2 %0, $25\n\tmfc2 %1, $26\n\tmfc2 %2, $27\n\t"                       \
+    "addu %0, %0, $11\n\taddu %1, %1, $12\n\taddu %2, %2, $13\n\t"           \
+    "sw %0, %3\n\tsw %1, %4\n\tsw %2, %5"                                    \
+    : "+r"(x), "+r"(y), "+r"(z), "=m"((t)[0]), "=m"((t)[1]), "=m"((t)[2])    \
+    : : "$11", "$12", "$13")
+
 #endif /* GTE_H */

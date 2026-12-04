@@ -40,7 +40,8 @@ INCLUDE_RODATA("main/nonmatchings/system/main", BUILD_NAME);
 
 /* The game's entry point: starts the system, loads the font and the system
  * TIMs, then runs the frames in a thread (runFramesThread). It passes $fp to
- * SetConf, which needs inline asm. */
+ * SetConf with `or a2, zero, fp`, inline asm: GCC copies with `move` (addu),
+ * and __builtin_frame_address(0) would also save $fp, which main never does. */
 INCLUDE_ASM("main/nonmatchings/system/main", main);
 
 /* The function of main's thread: every frame, makes the sequencer again if

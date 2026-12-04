@@ -14,15 +14,16 @@ INCLUDE_ASM("main/nonmatchings/gfx/prim/build_line_f3", buildLineF3);
 INCLUDE_ASM("main/nonmatchings/gfx/prim/build_line_f3", buildPolyG4);
 
 /* Projects a shape's three vertices and adds its POLY_FT3 to the ordering
- * table. Compiled C (GCC frame and registers), the same in cc1 and cc1plus: a
- * C draft over GTE macros has 5 instructions left. The original loads the
- * length 7 first in its block and into a1; sched1 leaves it there only when
- * its pseudo is set more than once (birthing_insn_p), and a `code` variable
- * reused for the code byte does that but moves the code byte's arms to a1 too.
- * Its first uv word is also loaded before `move a0`, which needs that word's
- * pseudo set twice with one set leaving no instruction. No plausible source
- * gives either: most likely the game's GCC variant (see TODO.md, Block moves)
- * counts these sets differently. */
+ * table. Compiled C (GCC frame and registers), the same in cc1 and cc1plus.
+ * A C draft over GTE macros with typed parameters (no packet copy) and
+ * `color |= code << 24` (the game ORs into the register it loaded) has two
+ * differences left. The length 7 is loaded first in its block and into a1:
+ * skipping sched1's birth boost of that one insn gives the game's block, so
+ * its pseudo was set more than once, and no meaningful source sets a constant
+ * twice. The first uv word is loaded before `move a0`: sched2 regroups the
+ * three loads ahead of the argument moves whatever sched1 does, so the game
+ * had a scheduling-region boundary between that load and the call's
+ * arguments, which is not a set count either (see BLOCKED.md). */
 INCLUDE_ASM("main/nonmatchings/gfx/prim/build_line_f3", buildPolyFT3);
 
 /* Projects a shape's three vertices and adds its POLY_G3, and a DR_TPAGE when

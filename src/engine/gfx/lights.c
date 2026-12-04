@@ -132,8 +132,8 @@ void lightsSetGteColors(Lights *this) {
     gte_loadLightColors(&this->color.m);
 }
 
-/* Sets the GTE's light matrix to light times rotation. Written by hand: no
- * frame, no instruction a compiler chose (gte_mulMatrix's fixed registers and
- * column packing, ending in ctc2s to the light matrix instead of sws), an
- * unfilled jr $ra delay slot. */
+/* Sets the GTE's light matrix to light times rotation. Written by hand: the
+ * whole body is one fixed-register sequence (gte_mulMatrix's column packing,
+ * ending in ctc2s to the light matrix instead of sws), with nothing a
+ * compiler chose around it. */
 INCLUDE_ASM("main/nonmatchings/gfx/lights", setGteLightMatrix);

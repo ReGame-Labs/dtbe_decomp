@@ -12,7 +12,8 @@
 #define THREAD_INDEX(id) ((id) & 0xFFFF)
 
 /* Builds the thread. It stays in asm: when given no gp, it gives the thread
- * its own $gp (or $s1, $zero, $gp), which C can't read without inline asm. */
+ * its own $gp with `or s1, zero, gp`, inline asm (GCC copies with `move`,
+ * addu; only main and this function have the or form). */
 INCLUDE_ASM("main/nonmatchings/system/thread", threadInit);
 
 /* Destroys the thread and frees its stack. */
