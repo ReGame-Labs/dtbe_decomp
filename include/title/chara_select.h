@@ -68,15 +68,19 @@ public:
     /* 0x0B0 */ s32 arenaY; /* the arena pick's y, 0x72 to 0x100 */
     /* 0x0B4 */ int pictureHalfHeight; /* of the arena's picture, 0 to 0x20 (a plain int: see
                                          * CharacterSelectTask_drawArena) */
-    /* 0x0B8 */ s32 unkB8;
+    /* 0x0B8 */ s32 arenaSlideFrames; /* counted up while the arena pick slides in, back down once confirmed:
+                                       * the pick closes at 0 */
     /* 0x0BC */ s32 arenaFrame; /* counted every frame of the pick and the confirmation */
     /* 0x0C0 */ CharacterSelectSide sides[FIGHTER_COUNT];
     /* 0x130 */ u32 selectFlags; /* what is being picked: SELECT_* */
     /* 0x134 */ u32 voices[FIGHTER_COUNT]; /* by side: the tamer's voice line (loadTamerVoice) */
-    /* 0x13C */ s32 unk13C;
+    /* 0x13C */ u32 tamerVoiceSound; /* the handle of the tamers' line playing (CharacterSelectTask_draw waits
+                                      * on isSoundPlaying) */
     /* 0x140 */ s32 voiceHasReply[FIGHTER_COUNT]; /* by side: the voice line is the first of a two-line exchange
                                                     * (the draw plays the next line after it) */
-    /* 0x148 */ u8 unk148[0x154 - 0x148];
+    /* 0x148 */ s32 tamerVoiceWait; /* frames before the tamers' next line: 60 when their pictures show */
+    /* 0x14C */ s32 tamerVoiceStep; /* of the tamers' lines (a switch of 5 steps in CharacterSelectTask_draw) */
+    /* 0x150 */ s32 slideSoundPlayed; /* sound 0x5D played once the tamers' pictures slid in */
     /* 0x154 */ u32 sound; /* the handle of the line the host says */
     /* 0x158 */ s32 voiceStep; /* of the host's lines (CharacterSelectTask_tickHostVoice) */
     /* 0x15C */ s32 voiceWait; /* frames left before the next line */
@@ -86,7 +90,8 @@ public:
     /* 0x178 */ s32 zoomFrames;
     /* 0x17C */ s32 blackLevel; /* the level of the black over the screen */
     /* 0x180 */ s32 zoomBrightness; /* the picture's brightness above 0x80 */
-    /* 0x184 */ u8 unk184[0x18C - 0x184];
+    /* 0x184 */ s32 tamerFlash[FIGHTER_COUNT]; /* by side: 0x7F when its tamer's line starts, down by 4 a
+                                                * frame: brightens its picture above 0x80 */
     /* 0x18C */ Vec3 position; /* of the model (TitleChara_setTransform) */
     /* 0x198 */ u8 unk198[4];
     /* 0x19C */ Vec3 rotation; /* of the model: angles about x, y, z */

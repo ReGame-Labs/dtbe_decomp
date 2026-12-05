@@ -97,7 +97,7 @@ void Gabumon_throw(Fighter *this, s32 frame) {
 /* Special move 1: voice and face 1 at frame 0; at frame 14 the shot sound, face 0 and the projectile. */
 void Gabumon_special1(Fighter *this, s32 frame) {
     Fighter_special1(this, frame);
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     switch (frame) {
     case 0:
         Fighter_playVoice(this, 0x85);
@@ -115,7 +115,7 @@ void Gabumon_special1(Fighter *this, s32 frame) {
  * and all of a fall. */
 void Gabumon_airSpecial1(Fighter *this, s32 frame) {
     Fighter_airSpecial1(this, frame);
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     switch (frame) {
     case 0:
         Fighter_playVoice(this, 0x85);
@@ -269,7 +269,7 @@ void GabumonSpecial1Projectile_draw(Projectile *this, Camera *camera) {
     u = (this->age << 4) & 0x60;
     UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = u;
     UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = u + 0x1F;
-    vramY = this->unkBC;
+    vramY = this->vramY;
     shape.clut = ((vramY + 0x7F) << 6) | 0x1C;
     prod2 = dir * radius;
     shape.tpage = (((vramY & 0x100) >> 4) | 7) | ((vramY & 0x200) << 2);

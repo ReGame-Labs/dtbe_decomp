@@ -12,44 +12,45 @@
 #include "engine/math/sin_cos.h"
 #include "gte.h"
 
-struct Unk800971E0 *func_800971E0(struct Unk800971E0 *this, Fighter *fighter, s32 arg2, Fight *fight);
+struct Unk800971E0 *func_800971E0(struct Unk800971E0 *this, Fighter *fighter, s32 duration, Fight *fight);
 struct BeelzebumonSpecial2Hitbox *BeelzebumonSpecial2Hitbox_init(struct BeelzebumonSpecial2Hitbox *this,
                                                                  Fighter *fighter, Fight *fight, s32 facing);
 struct BeelzebumonSpecial1Projectile *BeelzebumonSpecial1Projectile_init(struct BeelzebumonSpecial1Projectile *this,
                                                                          Fighter *owner, Fight *fight, VECTOR *pos,
                                                                          VECTOR *vel);
-struct Unk80096F6C *func_80096F6C(struct Unk80096F6C *this, Fighter *fighter);
-Unk80097FA0 *func_80097FA0(Unk80097FA0 *this, Fighter *fighter, Fight *fight);
-void func_800986C0(Unk80097FA0 *this);
+struct BeelzebumonSpecial1Flash *BeelzebumonSpecial1Flash_init(struct BeelzebumonSpecial1Flash *this, Fighter *fighter);
+BeelzebumonSpecial3Hitbox *BeelzebumonSpecial3Hitbox_init(BeelzebumonSpecial3Hitbox *this, Fighter *fighter,
+                                                          Fight *fight);
+void func_800986C0(BeelzebumonSpecial3Hitbox *this);
 struct Unk80098720 *func_80098720(struct Unk80098720 *this, Fighter *fighter, Vec3 *position);
-struct Unk80098A78 *func_80098A78(struct Unk80098A78 *this, Fighter *fighter, Fight *fight, Vec3 *position,
-                                 VECTOR *velocity);
-extern VECTOR D_80069964;
+struct BeelzebumonSpecial3Blast *BeelzebumonSpecial3Blast_init(struct BeelzebumonSpecial3Blast *this, Fighter *fighter,
+                                                               Fight *fight, Vec3 *position, VECTOR *velocity);
+extern VECTOR BEELZEBUMON_SPECIAL1_PROJECTILE_OFFSET;
 extern EntityVtable BEELZEBUMON_SPECIAL3_EFFECT_VTABLE;
 extern EntityVtable D_80069A04;
-extern EntityVtable D_80069A2C;
+extern EntityVtable BEELZEBUMON_SPECIAL3_BLAST_VTABLE;
 extern EntityVtable D_80069A54;
-extern EntityVtable D_80069A7C;
+extern EntityVtable BEELZEBUMON_SPECIAL3_HITBOX_VTABLE;
 extern EntityVtable BEELZEBUMON_SPECIAL2_HITBOX_VTABLE;
 extern EntityVtable D_80069AF4;
-extern EntityVtable D_80069B6C;
+extern EntityVtable BEELZEBUMON_SPECIAL1_HIT_FLASH_VTABLE;
 extern EntityVtable BEELZEBUMON_THROW_EFFECT_VTABLE;
 extern EntityVtable BEELZEBUMON_VTABLE;
 
 /* Beelzebumon's class (CHARACTER_BEELZEBUMON). */
 typedef struct Beelzebumon {
     /* 0x000 */ Fighter base;
-    /* 0x4A4 */ s32 unk4A4;
-    /* 0x4A8 */ s32 unk4A8;
-    /* 0x4AC */ s32 unk4AC; /* Beelzebumon_endMove sets it */
-    /* 0x4B0 */ s32 unk4B0; /* airborne frames before special 3 ends early */
+    /* 0x4A4 */ s32 throwCooldown;
+    /* 0x4A8 */ s32 throwTurned;
+    /* 0x4AC */ s32 moveEnded; /* Beelzebumon_endMove sets it */
+    /* 0x4B0 */ s32 airborneFrames; /* airborne frames before special 3 ends early */
 } Beelzebumon;
 
 /* Builds Beelzebumon: a Fighter with its own vtable. */
 Beelzebumon *Beelzebumon_init(Beelzebumon *this) {
     Fighter_init(&this->base);
     this->base.entity.vtable = &BEELZEBUMON_VTABLE;
-    this->unk4A4 = 0;
+    this->throwCooldown = 0;
     return this;
 }
 
@@ -62,28 +63,29 @@ void Beelzebumon_destroy(Entity *this, s32 flags) {
     }
 }
 
-/* Fighter's input step, then unk4A4 counts down; while it runs and the clip is attack 1 or 2 it is set back to 35. */
+/* Fighter's input step, then the throw cooldown counts down; while it runs and the clip is attack 1 or 2 it is set
+ * back to 35. */
 void Beelzebumon_handleInput(Beelzebumon *this, void *input) {
     s32 clip;
 
     Fighter_handleInput(this, input);
-    if (this->unk4A4 != 0) {
-        this->unk4A4--;
-        if (this->unk4A4 != 0) {
-            clip = func_80079E2C(&this->base);
+    if (this->throwCooldown != 0) {
+        this->throwCooldown--;
+        if (this->throwCooldown != 0) {
+            clip = Fighter_getClip(&this->base);
             /* The match depends on the two tests being nested ifs: && folds them into one range test. */
             if (clip < FIGHTER_CLIP_ATTACK3) {
                 if (clip >= FIGHTER_CLIP_ATTACK1) {
-                    this->unk4A4 = 35;
+                    this->throwCooldown = 35;
                 }
             }
         }
     }
 }
 
-/* Ends a move: sets unk4AC. */
+/* Ends a move: sets moveEnded. */
 void Beelzebumon_endMove(Beelzebumon *this) {
-    this->unk4AC = 1;
+    this->moveEnded = 1;
 }
 
 /* Up attack: Fighter's, and at frame 4 a push forward by the attack's lungeX (Fighter_getParams) times the mass. */
@@ -100,19 +102,19 @@ static inline s32 mul16(s32 a, s32 b) {
     return ((s64)a * b) >> 16;
 }
 
-void func_80079AE4(Fighter *this);
-void Beelzebumon_spawnThrowEffect(Fighter *this, s32 arg);
+void Fighter_lockSteering(Fighter *this);
+void Beelzebumon_spawnThrowEffect(Fighter *this, s32 angle);
 
-/* Throw: Fighter's; until frame 2 stops if unk4A4 is set; frame 0 holds the opponent (40), gives vertical lift
- * and horizontal push; later frames add gravity and brake horizontal velocity; until frame 15 spawns the throw
- * effect every tick; frame 20 sets unk4A4 to 30. */
+/* Throw: Fighter's; until frame 2 stops while the throw cooldown runs; frame 0 holds the opponent (40), gives vertical
+ * lift and horizontal push; later frames add gravity and brake horizontal velocity; until frame 15 spawns the throw
+ * effect every tick; frame 20 sets the cooldown to 30. */
 void Beelzebumon_throw(Beelzebumon *this, s32 frame) {
     Fighter *opponent;
     s32 facing;
 
-    func_80079AE4(&this->base);
+    Fighter_lockSteering(&this->base);
     Fighter_throw(&this->base, frame);
-    if (frame < 2 && this->unk4A4 != 0) {
+    if (frame < 2 && this->throwCooldown != 0) {
         Fighter_stopActionClip(&this->base);
         return;
     }
@@ -122,7 +124,7 @@ void Beelzebumon_throw(Beelzebumon *this, s32 frame) {
         this->base.invulnerableFrames = 15;
         Fighter_takeHit(opponent, 0x8C0000, (Vec3 *)&ZERO_VECTOR, 0);
         Fighter_hold(opponent, 40);
-        this->unk4A8 = 0;
+        this->throwTurned = 0;
         if (Fighter_getParams(opponent)->height < 0x80) {
             this->base.force.vx += mul16(this->base.mass, 0x2AA8) * facing;
         } else {
@@ -133,8 +135,8 @@ void Beelzebumon_throw(Beelzebumon *this, s32 frame) {
         this->base.force.vy += 0x1000;
         this->base.force.vx = ((s64)this->base.velocity.vx * -0x266) >> 12;
     }
-    if (this->unk4A8 == 0 && this->base.velocity.vy >= 0) {
-        this->unk4A8 = 1;
+    if (this->throwTurned == 0 && this->base.velocity.vy >= 0) {
+        this->throwTurned = 1;
         if (facing > 0) {
             Fighter_faceLeft(&this->base, 0);
         } else {
@@ -145,15 +147,15 @@ void Beelzebumon_throw(Beelzebumon *this, s32 frame) {
         Beelzebumon_spawnThrowEffect(&this->base, frame << 10);
     }
     if (frame == 20) {
-        this->unk4A4 = 30;
+        this->throwCooldown = 30;
     }
 }
 
 struct BeelzebumonThrowEffect *BeelzebumonThrowEffect_init(struct BeelzebumonThrowEffect *this, Fighter *fighter,
-                                                           Vec3 *position, s32 facing, s32 arg4);
+                                                           Vec3 *position, s32 facing, s32 angle);
 
-/* Spawns the throw's effect 0x133 above the fighter, with its facing and arg. */
-void Beelzebumon_spawnThrowEffect(Fighter *this, s32 arg) {
+/* Spawns the throw's effect 0x133 above the fighter, with its facing and angle. */
+void Beelzebumon_spawnThrowEffect(Fighter *this, s32 angle) {
     Vec3 position;
     Entity *child;
 
@@ -161,19 +163,19 @@ void Beelzebumon_spawnThrowEffect(Fighter *this, s32 arg) {
     position.vy -= 0x133;
     child = allocEntityMemory(0x40);
     if (child != NULL) {
-        BeelzebumonThrowEffect_init(entityOperatorNewAt(0x40, child), this, &position, Fighter_getFacing(this), arg);
+        BeelzebumonThrowEffect_init(entityOperatorNewAt(0x40, child), this, &position, Fighter_getFacing(this), angle);
     }
     Fighter_addEntity(this, child);
 }
 
-void func_800955D4(Fighter *this, s32 arg);
+void func_800955D4(Fighter *this, s32 duration);
 void Beelzebumon_spawnSpecial1Projectile(Fighter *this);
-void func_80095714(Fighter *this);
-void func_800957C0(Fighter *this);
+void Beelzebumon_spawnSpecial1Particles(Fighter *this);
+void Beelzebumon_spawnSpecial1Flash(Fighter *this);
 
-/* Special move 1: Fighter's; the voice at frame 0, func_800955D4(16) at frame 4, func_80095714 at frame 7, the
- * projectile and func_800957C0 at frame 12, a recoil back at frame 13 when there is floor behind; from frame 14 the
- * horizontal velocity is braked by a quarter, with dust until frame 16. */
+/* Special move 1: Fighter's; the voice at frame 0, func_800955D4(16) at frame 4, Beelzebumon_spawnSpecial1Particles at
+ * frame 7, the projectile and Beelzebumon_spawnSpecial1Flash at frame 12, a recoil back at frame 13 when there is floor
+ * behind; from frame 14 the horizontal velocity is braked by a quarter, with dust until frame 16. */
 void Beelzebumon_special1(Fighter *this, s32 frame) {
     Fighter_special1(this, frame);
     if (frame == 0) {
@@ -183,11 +185,11 @@ void Beelzebumon_special1(Fighter *this, s32 frame) {
         func_800955D4(this, 16);
     }
     if (frame == 7) {
-        func_80095714(this);
+        Beelzebumon_spawnSpecial1Particles(this);
     }
     if (frame == 12) {
         Beelzebumon_spawnSpecial1Projectile(this);
-        func_800957C0(this);
+        Beelzebumon_spawnSpecial1Flash(this);
     }
     if (frame == 13 && Fighter_hasFloorAhead(this, -0x100) == 1) {
         s32 push = ((s64)this->mass * 0x238C) >> 16;
@@ -202,9 +204,10 @@ void Beelzebumon_special1(Fighter *this, s32 frame) {
     }
 }
 
-/* Special move 1 in the air: Fighter's; the voice at frame 0, func_800955D4(16) at frame 5, func_80095714 at frame 9,
- * the projectile and func_800957C0 at frame 14; until then the horizontal velocity loses a sixteenth a frame and a
- * fall is braked; a recoil back at frame 15, then the horizontal velocity is braked by a fifth. */
+/* Special move 1 in the air: Fighter's; the voice at frame 0, func_800955D4(16) at frame 5,
+ * Beelzebumon_spawnSpecial1Particles at frame 9, the projectile and Beelzebumon_spawnSpecial1Flash at frame 14; until
+ * then the horizontal velocity loses a sixteenth a frame and a fall is braked; a recoil back at frame 15, then the
+ * horizontal velocity is braked by a fifth. */
 void Beelzebumon_airSpecial1(Fighter *this, s32 frame) {
     Fighter_airSpecial1(this, frame);
     if (frame == 0) {
@@ -214,11 +217,11 @@ void Beelzebumon_airSpecial1(Fighter *this, s32 frame) {
         func_800955D4(this, 16);
     }
     if (frame == 9) {
-        func_80095714(this);
+        Beelzebumon_spawnSpecial1Particles(this);
     }
     if (frame == 14) {
         Beelzebumon_spawnSpecial1Projectile(this);
-        func_800957C0(this);
+        Beelzebumon_spawnSpecial1Flash(this);
     }
     if (frame < 15) {
         this->force.vx -= this->velocity.vx >> 4;
@@ -236,29 +239,29 @@ void Beelzebumon_airSpecial1(Fighter *this, s32 frame) {
     }
 }
 
-/* Creates func_800971E0's entity (0x30 bytes) for the character with arg, and hands it to
+/* Creates func_800971E0's entity (0x30 bytes) for the character with duration, and hands it to
  * Fighter_addEntity. */
-void func_800955D4(Fighter *this, s32 arg) {
+void func_800955D4(Fighter *this, s32 duration) {
     Fight *fight = Fighter_getScene(this);
     Entity *child = allocEntityMemory(0x30);
 
     if (child != NULL) {
-        func_800971E0(entityOperatorNewAt(0x30, child), this, arg, fight);
+        func_800971E0(entityOperatorNewAt(0x30, child), this, duration, fight);
     }
     Fighter_addEntity(this, child);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", D_80069964);
+INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_SPECIAL1_PROJECTILE_OFFSET);
 
-/* Fires the special move 1's projectile from the fighter's point 6 moved by D_80069964, 192 a frame forward, with its
- * sound. */
+/* Fires the special move 1's projectile from the fighter's point 6 moved by BEELZEBUMON_SPECIAL1_PROJECTILE_OFFSET, 192
+ * a frame forward, with its sound. */
 void Beelzebumon_spawnSpecial1Projectile(Fighter *this) {
     VECTOR pos;
     VECTOR vel;
     Fight *fight;
     Entity *child;
 
-    Fighter_getNodePosition(this, &pos, 6, &D_80069964);
+    Fighter_getNodePosition(this, &pos, 6, &BEELZEBUMON_SPECIAL1_PROJECTILE_OFFSET);
     vel.vx = Fighter_getFacing(this) * 192;
     vel.vy = 0;
     vel.vz = 0;
@@ -271,37 +274,38 @@ void Beelzebumon_spawnSpecial1Projectile(Fighter *this) {
     Fighter_playSound(this, 0xAE);
 }
 
-extern VECTOR D_80069974;
-Entity *func_80096CFC(void *this, Fighter *fighter, VECTOR *pos, s32 angle);
+extern VECTOR BEELZEBUMON_SPECIAL1_PARTICLE_OFFSET;
+Entity *BeelzebumonSpecial1Particle_init(void *this, Fighter *fighter, VECTOR *pos, s32 angle);
 
-INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", D_80069974);
+INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_SPECIAL1_PARTICLE_OFFSET);
 
-/* Spawns six entities of func_80096CFC (0x58 bytes) at the owner's point 6 moved by D_80069974, with angles
- * (4096ths: func_80096CFC masks it with 0xFFF) 0x100 apart from 0x100, or from 0xA00 when the character faces left. */
-void func_80095714(Fighter *this) {
+/* Spawns six special move 1 particles (0x58 bytes) at the owner's point 6 moved by
+ * BEELZEBUMON_SPECIAL1_PARTICLE_OFFSET, with angles (4096ths: the particle masks it with 0xFFF) 0x100 apart from 0x100,
+ * or from 0xA00 when the character faces left. */
+void Beelzebumon_spawnSpecial1Particles(Fighter *this) {
     VECTOR pos;
     Entity *child;
     s32 angle;
     s32 i;
 
-    Fighter_getNodePosition(this, &pos, 6, &D_80069974);
+    Fighter_getNodePosition(this, &pos, 6, &BEELZEBUMON_SPECIAL1_PARTICLE_OFFSET);
     angle = Fighter_getFacing(this) > 0 ? 0x100 : 0xA00;
     for (i = 5; i >= 0; i--) {
         child = allocEntityMemory(0x58);
         if (child != NULL) {
-            func_80096CFC(entityOperatorNewAt(0x58, child), this, &pos, angle);
+            BeelzebumonSpecial1Particle_init(entityOperatorNewAt(0x58, child), this, &pos, angle);
         }
         Fighter_addEntity(this, child);
         angle += 0x100;
     }
 }
 
-/* Creates an entity of func_80096F6C's class (0x5C bytes) with g++'s new, and hands it to Fighter_addEntity. */
-void func_800957C0(Fighter *this) {
+/* Creates the special move 1's flash (0x5C bytes) with g++'s new, and hands it to Fighter_addEntity. */
+void Beelzebumon_spawnSpecial1Flash(Fighter *this) {
     Entity *child = allocEntityMemory(0x5C);
 
     if (child != NULL) {
-        func_80096F6C(entityOperatorNewAt(0x5C, child), this);
+        BeelzebumonSpecial1Flash_init(entityOperatorNewAt(0x5C, child), this);
     }
     Fighter_addEntity(this, child);
 }
@@ -380,21 +384,21 @@ void Beelzebumon_spawnSpecial2Particle(Fighter *this) {
 }
 
 void Beelzebumon_spawnSpecial3Effect(Fighter *this);
-void func_80095E8C(Fighter *this);
-void func_80095C44(Fighter *this);
+void Beelzebumon_keepOpponentInRange(Fighter *this);
+void Beelzebumon_spawnSpecial3Hitbox(Fighter *this);
 void func_800955D4(Fighter *this, s32 arg1);
-void func_80095CB4(Fighter *this);
+void Beelzebumon_spawnSpecial3Blast(Fighter *this);
 
 /* Special move 3: Fighter's, consumes 0x10000 gauge and plays voice 0xB5 at frame 0, spawns 3 effects and calls
- * func_80095E8C while frame < 40, spawns func_80095C44 at frame 10 and func_800955D4(16) at frame 40, cancels if
- * airborne for 4 frames before frame 44, spawns func_80095CB4 at frame 44, recoils at frame 47, and brakes with
- * dust from frame 48. */
+ * Beelzebumon_keepOpponentInRange while frame < 40, spawns Beelzebumon_spawnSpecial3Hitbox at frame 10 and
+ * func_800955D4(16) at frame 40, cancels if airborne for 4 frames before frame 44, spawns
+ * Beelzebumon_spawnSpecial3Blast at frame 44, recoils at frame 47, and brakes with dust from frame 48. */
 void Beelzebumon_special3(Beelzebumon *this, s32 frame) {
     Fighter_special3(&this->base, frame);
     if (frame == 0) {
         this->base.invulnerableFrames = 10;
-        this->unk4AC = 0;
-        this->unk4B0 = 0;
+        this->moveEnded = 0;
+        this->airborneFrames = 0;
         Fighter_addGauge(&this->base, -0x10000);
         Fighter_playVoice(&this->base, 0xB5);
     }
@@ -402,28 +406,28 @@ void Beelzebumon_special3(Beelzebumon *this, s32 frame) {
         Beelzebumon_spawnSpecial3Effect(&this->base);
         Beelzebumon_spawnSpecial3Effect(&this->base);
         Beelzebumon_spawnSpecial3Effect(&this->base);
-        func_80095E8C(&this->base);
+        Beelzebumon_keepOpponentInRange(&this->base);
     }
     if (frame == 10) {
-        func_80095C44(&this->base);
+        Beelzebumon_spawnSpecial3Hitbox(&this->base);
     }
     if (frame == 0x28) {
         func_800955D4(&this->base, 0x10);
     }
     if (frame < 0x2C) {
         if (Fighter_isOnGround(&this->base)) {
-            this->unk4B0 = 0;
+            this->airborneFrames = 0;
         } else {
-            this->unk4B0++;
+            this->airborneFrames++;
         }
-        if (this->unk4B0 >= 4) {
-            this->unk4AC = 1;
+        if (this->airborneFrames >= 4) {
+            this->moveEnded = 1;
             Fighter_stopActionClip(&this->base);
             return;
         }
     }
     if (frame == 0x2C) {
-        func_80095CB4(&this->base);
+        Beelzebumon_spawnSpecial3Blast(&this->base);
     }
     if (frame == 0x2F) {
         s32 x = ((s64)this->base.mass * 0xB1BC) >> 16;
@@ -438,23 +442,23 @@ void Beelzebumon_special3(Beelzebumon *this, s32 frame) {
     }
 }
 
-/* Creates an entity of func_80097FA0's class (0xB4 bytes) with g++'s new, for this one and its
+/* Creates the special move 3's hitbox (0xB4 bytes) with g++'s new, for this one and its
  * Fighter_getScene object, and hands it to Fighter_addEntity. */
-void func_80095C44(Fighter *this) {
-    Fight *unk228 = Fighter_getScene(this);
+void Beelzebumon_spawnSpecial3Hitbox(Fighter *this) {
+    Fight *fight = Fighter_getScene(this);
     Entity *child = allocEntityMemory(0xB4);
 
     if (child != NULL) {
-        func_80097FA0(entityOperatorNewAt(0xB4, child), this, unk228);
+        BeelzebumonSpecial3Hitbox_init(entityOperatorNewAt(0xB4, child), this, fight);
     }
     Fighter_addEntity(this, child);
 }
 
-/* Spawns the entity of func_80098A78 384 ahead of and 0x140 above the character, with velocity (192
+/* Spawns the special move 3's blast 384 ahead of and 0x140 above the character, with velocity (192
  * forward, 0, 0), then plays sound 0xB0. */
-void func_80095CB4(Fighter *this) {
+void Beelzebumon_spawnSpecial3Blast(Fighter *this) {
     s32 facing = Fighter_getFacing(this);
-    Fight *unk228;
+    Fight *fight;
     Vec3 position;
     VECTOR velocity;
     Entity *child;
@@ -465,17 +469,17 @@ void func_80095CB4(Fighter *this) {
     velocity.vz = 0;
     position.vx += facing * 384;
     position.vy -= 0x140;
-    unk228 = Fighter_getScene(this);
+    fight = Fighter_getScene(this);
     child = allocEntityMemory(0xC8);
     if (child != NULL) {
-        func_80098A78(entityOperatorNewAt(0xC8, child), this, unk228, &position, &velocity);
+        BeelzebumonSpecial3Blast_init(entityOperatorNewAt(0xC8, child), this, fight, &position, &velocity);
     }
     Fighter_addEntity(this, child);
     Fighter_playSound(this, 0xB0);
 }
 
 struct BeelzebumonSpecial3Effect *BeelzebumonSpecial3Effect_init(struct BeelzebumonSpecial3Effect *this,
-                                                                 Fighter *fighter, Fight *unk1C, Vec3 *position,
+                                                                 Fighter *fighter, Fight *fight, Vec3 *position,
                                                                  Vec3 *velocity);
 
 /* Spawns a special move 3 effect 0x800 to 0x9FF ahead of the character's top and up to 0x400 above or below it,
@@ -489,7 +493,7 @@ void Beelzebumon_spawnSpecial3Effect(Fighter *this) {
     Entity *child;
 
     /* The match depends on one offset variable for both random draws */
-    func_8007A650(this, &position);
+    Fighter_getTopPosition(this, &position);
     offset = (mersenneTwisterGenerate(&fight->random) & 0x1FF) + 0x800;
     position.vx += offset * facing;
     offset = (mersenneTwisterGenerate(&fight->random) & 0x7FF) - 0x400;
@@ -504,10 +508,10 @@ void Beelzebumon_spawnSpecial3Effect(Fighter *this) {
     Fighter_addEntity(this, child);
 }
 
-/* Pushes the character func_80079E50 finds (AXIS_Z, 0x640000, 0x238) along x by 0x1000 (0x400 when its
- * func_80079E2C is not 0): toward this one when it is 0x221..0x9FF ahead, away from it when 1..0x1E0 ahead,
+/* Pushes the character Fighter_findOpponentInCone finds (AXIS_Z, 0x640000, 0x238) along x by 0x1000 (0x400 when its
+ * Fighter_getClip is not 0): toward this one when it is 0x221..0x9FF ahead, away from it when 1..0x1E0 ahead,
  * both within 0x57F up or down. */
-void func_80095E8C(Fighter *this) {
+void Beelzebumon_keepOpponentInRange(Fighter *this) {
     Fighter *target;
     Vec3 position;
     Vec3 targetPosition;
@@ -515,14 +519,14 @@ void func_80095E8C(Fighter *this) {
     s32 ahead;
     s32 push;
 
-    target = func_80079E50(this, &AXIS_Z, 0x640000, 0x238);
+    target = Fighter_findOpponentInCone(this, &AXIS_Z, 0x640000, 0x238);
     if (target != NULL) {
         Fighter_getPosition(this, &position);
         Fighter_getPosition(target, &targetPosition);
         dx = targetPosition.vx - position.vx;
         dy = targetPosition.vy - position.vy;
         ahead = dx * Fighter_getFacing(this);
-        if (func_80079E2C(target) == 0) {
+        if (Fighter_getClip(target) == 0) {
             push = 0x1000;
         } else {
             push = 0x400;
@@ -552,15 +556,15 @@ typedef struct BeelzebumonThrowEffect {
     /* 0x1C */ Vec3 position;
     /* 0x28 */ s32 unk28;
     /* 0x2C */ s32 facing; /* Fighter_getFacing of the character */
-    /* 0x30 */ s32 unk30;
-    /* 0x34 */ s32 unk34; /* 60, less 15 at each tick */
+    /* 0x30 */ s32 angle;
+    /* 0x34 */ s32 shade; /* 60, less 15 at each tick */
     /* 0x38 */ s32 ticks;  /* ticks so far */
     /* 0x3C */ s16 vramY;  /* Fighter_getVramY of the character */
 } BeelzebumonThrowEffect;
 
-/* Builds the throw's effect for fighter at position, with its facing and arg4. */
+/* Builds the throw's effect for fighter at position, with its facing and angle. */
 BeelzebumonThrowEffect *BeelzebumonThrowEffect_init(BeelzebumonThrowEffect *this, Fighter *fighter, Vec3 *position,
-                                                    s32 facing, s32 arg4) {
+                                                    s32 facing, s32 angle) {
     s32 vx, vy, vz;
 
     entityInit(&this->entity, 0);
@@ -570,12 +574,12 @@ BeelzebumonThrowEffect *BeelzebumonThrowEffect_init(BeelzebumonThrowEffect *this
     vy = position->vy;
     vz = position->vz;
     this->facing = facing;
-    this->unk34 = 60;
+    this->shade = 60;
     this->ticks = 0;
     this->position.vx = vx;
     this->position.vy = vy;
     this->position.vz = vz;
-    this->unk30 = arg4;
+    this->angle = angle;
     this->vramY = Fighter_getVramY(fighter);
     return this;
 }
@@ -595,7 +599,7 @@ void BeelzebumonThrowEffect_tick(BeelzebumonThrowEffect *this, s32 arg) {
     if (this->ticks >= 3) {
         entityDelete(&this->entity);
     } else {
-        this->unk34 -= 15;
+        this->shade -= 15;
         this->ticks++;
     }
 }
@@ -618,7 +622,7 @@ void BeelzebumonThrowEffect_draw(BeelzebumonThrowEffect *this, Camera *camera) {
 
     mat = D_800108B4;
     matrixTranslate(&mat, this->position.vx, this->position.vy, this->position.vz);
-    matrixRotateZ(&mat, this->unk30);
+    matrixRotateZ(&mat, this->angle);
     setModelMatrix(&mat);
 
     neg = -0x199;
@@ -645,7 +649,7 @@ void BeelzebumonThrowEffect_draw(BeelzebumonThrowEffect *this, Camera *camera) {
 
     shape.flags = 0xB;
 
-    color = this->unk34;
+    color = this->shade;
     shape.color = color | (color << 8) | (color << 16);
 
     vramY = this->vramY;
@@ -751,10 +755,10 @@ void BeelzebumonSpecial1Projectile_tick(BeelzebumonSpecial1Projectile *this, s32
     }
     Projectile_tick(&this->base, arg);
 }
-void func_80096984(BeelzebumonSpecial1Projectile *this);
+void BeelzebumonSpecial1Projectile_spawnHitFlash(BeelzebumonSpecial1Projectile *this);
 
-/* On a hit: Hit_apply; when it struck a fighter, func_80096984's flash unless the fighter guards, and the projectile's
- * hit spark; else its burst (4); then deletes itself. */
+/* On a hit: Hit_apply; when it struck a fighter, BeelzebumonSpecial1Projectile_spawnHitFlash's flash unless the fighter
+ * guards, and the projectile's hit spark; else its burst (4); then deletes itself. */
 void BeelzebumonSpecial1Projectile_hit(BeelzebumonSpecial1Projectile *this, CollisionSphere *sum) {
     Entity *target;
 
@@ -762,7 +766,7 @@ void BeelzebumonSpecial1Projectile_hit(BeelzebumonSpecial1Projectile *this, Coll
     target = getHitFighter(sum);
     if (target != NULL) {
         if (Fighter_isGuarding((Fighter *)target) == 0) {
-            func_80096984(this);
+            BeelzebumonSpecial1Projectile_spawnHitFlash(this);
         }
         Projectile_spawnHitSpark(&this->base, target);
     } else {
@@ -807,7 +811,7 @@ void BeelzebumonSpecial1Projectile_draw(BeelzebumonSpecial1Projectile *this, s32
     corners[1].vx = corners[3].vx = position.vx + size;
     corners[0].vy = corners[1].vy = position.vy - size;
     corners[2].vy = corners[3].vy = position.vy + size;
-    vramY = this->base.unkBC;
+    vramY = this->base.vramY;
     UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = u;
     UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = u + 0x1F;
     UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0xE0;
@@ -862,65 +866,66 @@ void BeelzebumonSpecial1Projectile_draw(BeelzebumonSpecial1Projectile *this, s32
     PRIM_BUFFER_FREE = packet;
 }
 
-struct Unk800969E0 *func_800969E0(struct Unk800969E0 *this, Fighter *fighter);
+struct BeelzebumonSpecial1HitFlash *BeelzebumonSpecial1HitFlash_init(struct BeelzebumonSpecial1HitFlash *this,
+                                                                     Fighter *fighter);
 
-/* Spawns the flash of vtable D_80069B6C for the owner, as a sibling. */
-void func_80096984(BeelzebumonSpecial1Projectile *this) {
+/* Spawns the hit flash for the owner, as a sibling. */
+void BeelzebumonSpecial1Projectile_spawnHitFlash(BeelzebumonSpecial1Projectile *this) {
     Entity *child = allocEntityMemory(0x40);
 
     if (child != NULL) {
-        func_800969E0(entityOperatorNewAt(0x40, child), this->owner);
+        BeelzebumonSpecial1HitFlash_init(entityOperatorNewAt(0x40, child), this->owner);
     }
     entityAddSibling(&this->base.parts.entity, child);
 }
 
-/* The entity class of vtable D_80069B6C (0x40 bytes, func_80096984 spawns it): it follows the position
- * func_8007A650 gives for the partner of a character for 11 frames, cycling unk38 through 0..2. */
-typedef struct Unk800969E0 {
+/* The special move 1's hit flash (0x40 bytes, BeelzebumonSpecial1Projectile_spawnHitFlash spawns it): it follows the
+ * opponent's top (Fighter_getTopPosition of Fighter_getOpponent) for 11 frames, cycling its cell through 0..2. */
+typedef struct BeelzebumonSpecial1HitFlash {
     /* 0x00 */ Entity entity;
     /* 0x18 */ Fighter *fighter;
-    /* 0x1C */ Vec3 position; /* func_8007A650 of Fighter_getOpponent's character */
+    /* 0x1C */ Vec3 position; /* the opponent's top (Fighter_getTopPosition of Fighter_getOpponent) */
     /* 0x28 */ s32 unk28;
     /* 0x2C */ u32 color;     /* 0xC0C0C0 */
-    /* 0x30 */ s32 unk30;     /* 0xB3 */
-    /* 0x34 */ s32 unk34;
-    /* 0x38 */ u16 unk38;     /* cycles 0, 1, 2 */
+    /* 0x30 */ s32 size;     /* 0xB3 */
+    /* 0x34 */ s32 angle;
+    /* 0x38 */ u16 cell;     /* cycles 0, 1, 2 */
     /* 0x3A */ s16 vramY;     /* Fighter_getVramY of the character */
     /* 0x3C */ s32 frames;
-} Unk800969E0;
+} BeelzebumonSpecial1HitFlash;
 
-/* Constructs the entity of vtable D_80069B6C for a character. */
-Unk800969E0 *func_800969E0(Unk800969E0 *this, Fighter *fighter) {
+/* Constructs the special move 1's hit flash for a character. */
+BeelzebumonSpecial1HitFlash *BeelzebumonSpecial1HitFlash_init(BeelzebumonSpecial1HitFlash *this, Fighter *fighter) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_80069B6C;
+    this->entity.vtable = &BEELZEBUMON_SPECIAL1_HIT_FLASH_VTABLE;
     this->fighter = fighter;
     this->color = 0xC0C0C0;
-    this->unk30 = 0xB3;
-    this->unk34 = 0;
-    this->unk38 = 0;
+    this->size = 0xB3;
+    this->angle = 0;
+    this->cell = 0;
     this->vramY = Fighter_getVramY(fighter);
     this->frames = 0;
     return this;
 }
 
-/* The destructor of the entity class of vtable D_80069B6C, which func_800969E0 installs. */
-void func_80096A54(Entity *this, s32 flags) {
-    this->vtable = &D_80069B6C;
+/* The special move 1's hit flash's destructor. */
+void BeelzebumonSpecial1HitFlash_destroy(Entity *this, s32 flags) {
+    this->vtable = &BEELZEBUMON_SPECIAL1_HIT_FLASH_VTABLE;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* Unk800969E0's tick: follows the partner's position (func_8007A650 of Fighter_getOpponent's character); after
- * 11 frames it deletes itself, before that unk38 cycles 0..2. */
-void func_80096AA8(Unk800969E0 *this) {
-    func_8007A650(Fighter_getOpponent(this->fighter), &this->position);
+/* The special move 1's hit flash's tick: follows the opponent's top (Fighter_getTopPosition of Fighter_getOpponent);
+ * after 11 frames it deletes itself, before that the cell cycles 0..2. */
+void BeelzebumonSpecial1HitFlash_tick(BeelzebumonSpecial1HitFlash *this) {
+    Fighter_getTopPosition(Fighter_getOpponent(this->fighter), &this->position);
     if (this->frames > 10) {
         entityDelete(&this->entity);
     } else {
-        if (++this->unk38 >= 3) {
-            this->unk38 = 0;
+        if (++this->cell >= 3) {
+            this->cell = 0;
         }
         this->frames++;
     }
@@ -928,7 +933,7 @@ void func_80096AA8(Unk800969E0 *this) {
 
 extern const MATRIX D_800108B4;
 
-void func_80096B54(Unk800969E0 *this, Camera *camera) {
+void BeelzebumonSpecial1HitFlash_draw(BeelzebumonSpecial1HitFlash *this, Camera *camera) {
     SVECTOR corners[4];
     PolyFT4Shape shape;
     MATRIX m;
@@ -948,8 +953,8 @@ void func_80096B54(Unk800969E0 *this, Camera *camera) {
     UV_BYTES(shape.uv3)[1] = 0xFF;
     UV_BYTES(shape.uv2)[1] = 0xFF;
     shape.flags = 9;
-    size = this->unk30;
-    u = (((u8)this->unk38 << 5) + 0x40) & 0xFF;
+    size = this->size;
+    u = (((u8)this->cell << 5) + 0x40) & 0xFF;
     corners[0].vx = corners[2].vx = -size;
     corners[1].vx = corners[3].vx = size;
     corners[0].vy = corners[1].vy = -size;
@@ -964,12 +969,12 @@ void func_80096B54(Unk800969E0 *this, Camera *camera) {
     shape.tpage = getTPage(0, 1, 0x1C0, vramY);
     m = D_800108B4;
     matrixTranslate(&m, this->position.vx, this->position.vy, this->position.vz);
-    matrixRotateZ(&m, this->unk34);
+    matrixRotateZ(&m, this->angle);
     setModelMatrix(&m);
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, ot, camera->zShift + 1);
 }
 
-extern EntityVtable D_80069B44;
+extern EntityVtable BEELZEBUMON_SPECIAL1_PARTICLE_VTABLE;
 
 static inline s16 getCosInline(s32 angle) {
     return COS_SIN_TABLE[angle & 0xFFF].cos;
@@ -979,15 +984,15 @@ static inline s16 getSinInline(s32 angle) {
     return COS_SIN_TABLE[angle & 0xFFF].sin;
 }
 
-/* Constructs the sprite entity of vtable D_80069B44 (0x58 bytes): a Particle with frame 9, size 25,
+/* Constructs the special move 1's particle (0x58 bytes): a Particle with frame 9, size 25,
  * moving according to the given angle at speed 0x280. */
-Entity *func_80096CFC(void *this, Fighter *fighter, VECTOR *pos, s32 angle) {
+Entity *BeelzebumonSpecial1Particle_init(void *this, Fighter *fighter, VECTOR *pos, s32 angle) {
     Particle *p = (Particle *)this;
     s32 speed = 0x280;
     s16 sin, cos;
 
     Particle_initById(p, 9, pos, &ZERO_VECTOR, 25, 0, 0);
-    p->entity.vtable = &D_80069B44;
+    p->entity.vtable = &BEELZEBUMON_SPECIAL1_PARTICLE_VTABLE;
 
     angle &= 0xFFF;
     sin = getSinInline(angle);
@@ -1002,11 +1007,11 @@ Entity *func_80096CFC(void *this, Fighter *fighter, VECTOR *pos, s32 angle) {
     return &p->entity;
 }
 
-/* The tick of func_80096CFC's sprite entity: moves by the vector at 0x44 in color 0xA02828 for 5 frames,
+/* The special move 1's particle's tick: moves by the vector at 0x44 in color 0xA02828 for 5 frames,
  * then deletes itself (Particle).
  * The match depends on the unit's -fno-cse-follow-jumps (Makefile): the else block reloads 0x54,
  * and on the position read before any of it is stored. */
-void func_80096DC4(Particle *this) {
+void BeelzebumonSpecial1Particle_tick(Particle *this) {
     if (this->age > 4) {
         entityDelete(&this->entity);
     } else {
@@ -1025,10 +1030,10 @@ void func_80096DC4(Particle *this) {
     }
 }
 
-/* The draw of func_80096CFC's sprite entity: the sprite in the camera as a square of side 2 * size around its
- * position, with buildPolyFT4.
- * The match depends on taking the camera as the s32 the vtable passes and casting it in a local (func_800970A8). */
-void func_80096E64(Particle *this, s32 arg) {
+/* The special move 1's particle's draw: the sprite in the camera as a square of side 2 * size around its position, with
+ * buildPolyFT4. The match depends on taking the camera as the s32 the vtable passes and casting it in a local
+ * (BeelzebumonSpecial1Flash_draw). */
+void BeelzebumonSpecial1Particle_draw(Particle *this, s32 arg) {
     Camera *camera = (Camera *)arg;
     SVECTOR corners[4];
     PolyFT4Shape shape;
@@ -1048,35 +1053,35 @@ void func_80096E64(Particle *this, s32 arg) {
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, ot, camera->zShift);
 }
 
-/* The sprite entity of virtual table D_80069B1C (0x5C bytes, func_800957C0 spawns it): an Particle at the
- * character's point 6 moved by D_80069998, with the character's facing. */
-typedef struct Unk80096F6C {
+/* The special move 1's muzzle flash (0x5C bytes, Beelzebumon_spawnSpecial1Flash spawns it): a Particle at the
+ * character's point 6 moved by BEELZEBUMON_SPECIAL1_FLASH_OFFSET, with the character's facing. */
+typedef struct BeelzebumonSpecial1Flash {
     /* 0x00 */ Particle base;
     /* 0x58 */ s32 facing; /* Fighter_getFacing of the character */
-} Unk80096F6C;
+} BeelzebumonSpecial1Flash;
 
-extern SpriteAnimRow D_80069984;
-extern EntityVtable D_80069B1C;
-extern VECTOR D_80069998;
+extern SpriteAnimRow BEELZEBUMON_SPECIAL1_FLASH_ANIM;
+extern EntityVtable BEELZEBUMON_SPECIAL1_FLASH_VTABLE;
+extern VECTOR BEELZEBUMON_SPECIAL1_FLASH_OFFSET;
 
-INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", D_80069984);
-INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", D_80069998);
+INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_SPECIAL1_FLASH_ANIM);
+INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_SPECIAL1_FLASH_OFFSET);
 
-/* Constructs the sprite of D_80069B1C for a character: Particle_init with frame D_80069984, no motion, size
+/* Constructs the flash for a character: Particle_init with frame BEELZEBUMON_SPECIAL1_FLASH_ANIM, no motion, size
  * 0x33, color 0x646464 and the character's 0x440 (Fighter_getVramY) as flags. */
-Unk80096F6C *func_80096F6C(Unk80096F6C *this, Fighter *fighter) {
-    Particle_init(&this->base, &D_80069984, &ZERO_VECTOR, &ZERO_VECTOR, 0x33, 0x646464,
+BeelzebumonSpecial1Flash *BeelzebumonSpecial1Flash_init(BeelzebumonSpecial1Flash *this, Fighter *fighter) {
+    Particle_init(&this->base, &BEELZEBUMON_SPECIAL1_FLASH_ANIM, &ZERO_VECTOR, &ZERO_VECTOR, 0x33, 0x646464,
                   Fighter_getVramY(fighter));
-    this->base.entity.vtable = &D_80069B1C;
-    Fighter_getNodePosition(fighter, &this->base.sprite.position, 6, &D_80069998);
+    this->base.entity.vtable = &BEELZEBUMON_SPECIAL1_FLASH_VTABLE;
+    Fighter_getNodePosition(fighter, &this->base.sprite.position, 6, &BEELZEBUMON_SPECIAL1_FLASH_OFFSET);
     this->facing = Fighter_getFacing(fighter);
     return this;
 }
 
-/* Unk80096F6C's tick (over Particle_tick): after 5 steps it deletes itself, before that its color darkens
- * with unk54 and the sprite grows by 0x33, then the base tick.
- * The match depends on the unit's -fno-cse-follow-jumps (Makefile): the else block reloads 0x54. */
-void func_80097008(Unk80096F6C *this, s32 arg) {
+/* The special move 1's flash's tick (over Particle_tick): after 5 steps it deletes itself, before that its color
+ * darkens with unk54 and the sprite grows by 0x33, then the base tick. The match depends on the unit's
+ * -fno-cse-follow-jumps (Makefile): the else block reloads 0x54. */
+void BeelzebumonSpecial1Flash_tick(BeelzebumonSpecial1Flash *this, s32 arg) {
     s32 level;
     s32 low;
 
@@ -1091,11 +1096,11 @@ void func_80097008(Unk80096F6C *this, s32 arg) {
     }
 }
 
-/* Unk80096F6C's draw: the sprite in the camera as a rectangle of half width size / 2 and half height size around
- * its position, mirrored by the character's facing, with buildPolyFT4.
- * The match depends on taking the camera as the s32 the vtable passes and casting it in a local: with a Camera *
- * param, the ot load sinks to the call and the camera and ot registers swap. */
-void func_800970A8(Unk80096F6C *this, s32 arg) {
+/* The special move 1's flash's draw: the sprite in the camera as a rectangle of half width size / 2 and half height
+ * size around its position, mirrored by the character's facing, with buildPolyFT4. The match depends on taking the
+ * camera as the s32 the vtable passes and casting it in a local: with a Camera * param, the ot load sinks to the call
+ * and the camera and ot registers swap. */
+void BeelzebumonSpecial1Flash_draw(BeelzebumonSpecial1Flash *this, s32 arg) {
     Camera *camera = (Camera *)arg;
     VECTOR pos;
     SVECTOR corners[4];
@@ -1125,22 +1130,22 @@ typedef struct Unk800971E0 {
     /* 0x18 */ Fighter *fighter;
     /* 0x1C */ s32 cell;  /* the strip cell drawn, 0..2 */
     /* 0x20 */ s32 angle; /* where the quads start between the node points, 0x1000 = the whole way */
-    /* 0x24 */ s32 unk24;
-    /* 0x28 */ s32 unk28;
+    /* 0x24 */ s32 duration;
+    /* 0x28 */ s32 frames;
     /* 0x2C */ s16 vramY; /* Fighter_getVramY of the character */
 } Unk800971E0;
 
-/* Constructs the entity of virtual table D_80069AF4 for fighter with arg2 (fight, which its spawner passes, is
+/* Constructs the entity of virtual table D_80069AF4 for fighter with duration (fight, which its spawner passes, is
  * not read). */
-Unk800971E0 *func_800971E0(Unk800971E0 *this, Fighter *fighter, s32 arg2, Fight *fight) {
+Unk800971E0 *func_800971E0(Unk800971E0 *this, Fighter *fighter, s32 duration, Fight *fight) {
     entityInit(&this->entity, 0);
     this->entity.vtable = &D_80069AF4;
     this->fighter = fighter;
     this->cell = 0;
     this->angle = 0;
-    /* The match depends on storing arg2 after 0x28 (it fills the call's delay slot). */
-    this->unk28 = 0;
-    this->unk24 = arg2;
+    /* The match depends on storing duration after frames (it fills the call's delay slot). */
+    this->frames = 0;
+    this->duration = duration;
     this->vramY = Fighter_getVramY(fighter);
     return this;
 }
@@ -1154,17 +1159,17 @@ void func_80097250(Entity *this, s32 flags) {
     }
 }
 
-/* Unk800971E0's tick: once unk28 counts past unk24 it deletes itself; before that the cell cycles 0..2, the
- * angle falls by 0x180 and unk28 counts up. */
+/* Unk800971E0's tick: once frames counts past duration it deletes itself; before that the cell cycles 0..2, the
+ * angle falls by 0x180 and frames counts up. */
 void func_800972A4(Unk800971E0 *this) {
-    if (this->unk28 > this->unk24) {
+    if (this->frames > this->duration) {
         entityDelete(&this->entity);
     } else {
         if (++this->cell >= 3) {
             this->cell = 0;
         }
         this->angle -= 0x180;
-        this->unk28++;
+        this->frames++;
     }
 }
 
@@ -1257,7 +1262,7 @@ typedef struct BeelzebumonSpecial2Hitbox {
     /* 0x90 */ s32 unk90;
     /* 0x94 */ s32 unk94;
     /* 0x98 */ s32 unk98;
-    /* 0x9C */ s32 unk9C;
+    /* 0x9C */ s32 ticks;
     /* 0xA0 */ s16 vramY;  /* Fighter_getVramY of the fighter */
 } BeelzebumonSpecial2Hitbox; /* size 0xA4 */
 
@@ -1284,7 +1289,7 @@ BeelzebumonSpecial2Hitbox *BeelzebumonSpecial2Hitbox_init(BeelzebumonSpecial2Hit
     this->unk90 = 0xFA;
     this->unk94 = 0x533;
     this->unk98 = 0x100;
-    this->unk9C = 0;
+    this->ticks = 0;
     this->vramY = Fighter_getVramY(fighter);
     if (Fighter_getSide(this->fighter) == 0) {
         Fight_addSide0Shape(fight, &this->parts.part.link);
@@ -1321,18 +1326,18 @@ void BeelzebumonSpecial2Hitbox_tick(BeelzebumonSpecial2Hitbox *this, void *arg) 
     s32 step;
     s32 angle;
 
-    if (this->unk9C >= 0xD) {
+    if (this->ticks >= 0xD) {
         entityDelete(&this->parts.entity);
         return;
     }
-    if (this->unk9C == 2) {
+    if (this->ticks == 2) {
         this->parts.part.flags.bits.disabled = 0;
     }
-    if (this->unk9C == 7) {
+    if (this->ticks == 7) {
         this->parts.part.flags.bits.disabled = 1;
     }
     Fighter_getPosition(this->fighter, &position);
-    step = this->unk9C;
+    step = this->ticks;
     if (step >= 7) {
         step = 6;
     }
@@ -1374,7 +1379,7 @@ void BeelzebumonSpecial2Hitbox_tick(BeelzebumonSpecial2Hitbox *this, void *arg) 
     this->unk90 -= 0x12;
     this->unk94 += 0x14;
     this->unk98 += 8;
-    this->unk9C++;
+    this->ticks++;
 }
 
 INCLUDE_ASM("game/nonmatchings/fighters/beelzebumon", BeelzebumonSpecial2Hitbox_draw);
@@ -1453,12 +1458,13 @@ void BeelzebumonSpecial2Particle_draw(BeelzebumonSpecial2Particle *this, Camera 
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, ot, camera->zShift);
 }
 
-/* Constructs func_80097FA0's class for fighter: a 0x180 sphere (0x8008A0, knocking back 0x1000 the fighter's way,
+/* Constructs the special move 3's hitbox for fighter: a 0x180 sphere (0x8008A0, knocking back 0x1000 the fighter's way,
  * starting disabled) in its side's list of fight, at 0x200 in front of the fighter and 0x140 up. The match depends
  * on the knockback as an initialized local in its own block: gcc fills a zeroed temporary and copies it whole. */
-Unk80097FA0 *func_80097FA0(Unk80097FA0 *this, Fighter *fighter, Fight *fight) {
+BeelzebumonSpecial3Hitbox *BeelzebumonSpecial3Hitbox_init(BeelzebumonSpecial3Hitbox *this, Fighter *fighter,
+                                                          Fight *fight) {
     entityInit(&this->parts.entity, ENTITY_KIND_FIGHTER_OBJECT);
-    this->parts.entity.vtable = &D_80069A7C;
+    this->parts.entity.vtable = &BEELZEBUMON_SPECIAL3_HITBOX_VTABLE;
     /* ZERO_VECTOR is a VECTOR; only its first three words are read here */
     TrackedHit_init(&this->parts.unk18, fighter, 0x8008A0, (Vec3 *)&ZERO_VECTOR, 0);
     CollisionSphere_init(&this->parts.part, (Vec3 *)&ZERO_VECTOR, 0x180, &this->parts.unk18);
@@ -1488,11 +1494,11 @@ Unk80097FA0 *func_80097FA0(Unk80097FA0 *this, Fighter *fighter, Fight *fight) {
     return this;
 }
 
-/* The destructor of the UnkPartsEntity3C class of vtable D_80069A7C, which func_80097FA0 installs. */
-void func_80098128(UnkPartsEntity3C *this, s32 flags) {
+/* The special move 3's hitbox's destructor. */
+void BeelzebumonSpecial3Hitbox_destroy(UnkPartsEntity3C *this, s32 flags) {
     ListNode *node;
 
-    this->entity.vtable = &D_80069A7C;
+    this->entity.vtable = &BEELZEBUMON_SPECIAL3_HITBOX_VTABLE;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -1507,13 +1513,13 @@ void func_80098128(UnkPartsEntity3C *this, s32 flags) {
     }
 }
 
-/* Updates the Unk80097FA0 entity: deletes itself once the fighter ends the move or after 50 ticks, updates
+/* The special move 3's hitbox's tick: deletes itself once the fighter ends the move or after 50 ticks, updates
  * unkA4, spawns a child effect every 2 ticks for the first 18 ticks, sweeps its hitbox in front of the fighter,
- * and on contact pulls/pushes an unguarded opponent toward/away from its x position. */
-void func_800981BC(Unk80097FA0 *this, void *arg) {
+ * and on contact pushes an unguarded opponent away from its x (force 0x1554). */
+void BeelzebumonSpecial3Hitbox_tick(BeelzebumonSpecial3Hitbox *this, void *arg) {
     VECTOR position;
 
-    if (((Beelzebumon *)this->fighter)->unk4AC != 0 || this->unkAC >= 0x32) {
+    if (((Beelzebumon *)this->fighter)->moveEnded != 0 || this->unkAC >= 0x32) {
         entityDelete(&this->parts.entity);
         return;
     }
@@ -1546,7 +1552,7 @@ void func_800981BC(Unk80097FA0 *this, void *arg) {
                 Vec3 pos;
                 s32 dir;
 
-                func_8007A650(opponent, &pos);
+                Fighter_getTopPosition(opponent, &pos);
                 dir = (this->position.vx < pos.vx) ? 1 : -1;
                 pos.vx = dir * 0x1554;
                 pos.vy = 0;
@@ -1561,7 +1567,7 @@ void func_800981BC(Unk80097FA0 *this, void *arg) {
     this->unkAC++;
 }
 
-void func_800983FC(Unk80097FA0 *this, Camera *camera) {
+void BeelzebumonSpecial3Hitbox_draw(BeelzebumonSpecial3Hitbox *this, Camera *camera) {
     SVECTOR corners[4];
     MATRIX m0;
     MATRIX m1;
@@ -1620,7 +1626,7 @@ void func_800983FC(Unk80097FA0 *this, Camera *camera) {
 }
 
 /* Creates an entity of func_80098720's class (0x44 bytes) with g++'s new, and hands it to entityAddSibling. */
-void func_800986C0(Unk80097FA0 *this) {
+void func_800986C0(BeelzebumonSpecial3Hitbox *this) {
     Entity *child = allocEntityMemory(0x44);
 
     if (child != NULL) {
@@ -1636,10 +1642,10 @@ typedef struct Unk80098720 {
     /* 0x18 */ Fighter *fighter;
     /* 0x1C */ Vec3 position;
     /* 0x28 */ s32 unk28;
-    /* 0x2C */ s32 unk2C; /* 0x320 */
-    /* 0x30 */ s32 unk30;
+    /* 0x2C */ s32 size; /* 0x320 */
+    /* 0x30 */ s32 angle;
     /* 0x34 */ s32 unk34; /* 0x5A00 */
-    /* 0x38 */ s32 unk38; /* 20 */
+    /* 0x38 */ s32 shade; /* 20 */
     /* 0x3C */ s32 frames;
     /* 0x40 */ s16 vramY; /* Fighter_getVramY of the character */
 } Unk80098720;
@@ -1654,10 +1660,10 @@ Unk80098720 *func_80098720(Unk80098720 *this, Fighter *fighter, Vec3 *position) 
     x = position->vx;
     y = position->vy;
     z = position->vz;
-    this->unk2C = 0x320;
-    this->unk30 = 0;
+    this->size = 0x320;
+    this->angle = 0;
     this->unk34 = 0x5A00;
-    this->unk38 = 20;
+    this->shade = 20;
     this->frames = 0;
     this->position.vx = x;
     this->position.vy = y;
@@ -1675,16 +1681,16 @@ void func_800987B8(Entity *this, s32 flags) {
     }
 }
 
-/* The tick of the entity of vtable D_80069A54: for 11 frames unk2C falls by 45, unk30 grows by 48, unk34 falls by
- * 1500 and unk38 grows by 5; then it deletes itself. */
+/* The tick of the entity of vtable D_80069A54: for 11 frames size falls by 45, angle grows by 48, unk34 falls by
+ * 1500 and shade grows by 5; then it deletes itself. */
 void func_8009880C(Unk80098720 *this) {
     if (this->frames > 10) {
         entityDelete(&this->entity);
     } else {
-        this->unk2C -= 45;
-        this->unk38 += 5;
+        this->size -= 45;
+        this->shade += 5;
         this->unk34 -= 1500;
-        this->unk30 += 48;
+        this->angle += 48;
         this->frames++;
     }
 }
@@ -1706,11 +1712,11 @@ void func_800988A4(Unk80098720 *this, Camera *camera) {
     packet = PRIM_BUFFER_FREE;
     ot = camera->ot.slots;
     zShift = camera->zShift;
-    pos = this->unk2C;
+    pos = this->size;
 
     matrixTranslate(&m, this->position.vx, this->position.vy, this->position.vz);
     matrixRotateY(&m, 0x71);
-    matrixRotateX(&m, this->unk30);
+    matrixRotateX(&m, this->angle);
 
     neg = -pos;
     c = corners;
@@ -1733,7 +1739,7 @@ void func_800988A4(Unk80098720 *this, Camera *camera) {
     UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0xE0;
     UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0xFF;
 
-    color = this->unk38;
+    color = this->shade;
     shape.flags = 8;
     vramY = this->vramY;
 
@@ -1745,8 +1751,8 @@ void func_800988A4(Unk80098720 *this, Camera *camera) {
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
 }
 
-/* The UnkPartsEntity3C class func_80098A78 constructs (0xC8 bytes, virtual table D_80069A2C). */
-typedef struct Unk80098A78 {
+/* The special move 3's blast (0xC8 bytes, an UnkPartsEntity3C). */
+typedef struct BeelzebumonSpecial3Blast {
     /* 0x00 */ UnkPartsEntity3C parts;
     /* 0x84 */ Fighter *fighter;
     /* 0x88 */ Fight *fight;
@@ -1754,28 +1760,29 @@ typedef struct Unk80098A78 {
     /* 0x98 */ s32 unk98;
     /* 0x9C */ Vec3 velocity;
     /* 0xA8 */ s32 unkA8;
-    /* 0xAC */ s32 unkAC;
+    /* 0xAC */ s32 distance;
     /* 0xB0 */ s32 direction; /* 1, or -1 when velocity.vx is negative */
     /* 0xB4 */ s16 vramY;     /* Fighter_getVramY of the character */
     /* 0xB6 */ s16 unkB6;
     /* 0xB8 */ s32 unkB8;
-    /* 0xBC */ s32 unkBC;
-    /* 0xC0 */ s32 unkC0;
-    /* 0xC4 */ s32 unkC4;
-} Unk80098A78;
+    /* 0xBC */ s32 size;
+    /* 0xC0 */ s32 shade;
+    /* 0xC4 */ s32 ticks;
+} BeelzebumonSpecial3Blast;
 
-/* Builds func_80095CB4's entity for fighter at position, moving by velocity: a 0x180 sphere in its side's list of
+/* Builds the blast for fighter at position, moving by velocity: a 0x180 sphere in its side's list of
  * fight, hitting 0x84B09C00 with a knockback of 32 times velocity's x and as much up; direction is velocity's
  * side. The match depends on direction set to 1 and flipped by an if with no else: CSE then carries &parts.part
  * across the calls in a saved register, as the game does (a ternary breaks the block). */
-Unk80098A78 *func_80098A78(Unk80098A78 *this, Fighter *fighter, Fight *fight, Vec3 *position, VECTOR *velocity) {
+BeelzebumonSpecial3Blast *BeelzebumonSpecial3Blast_init(BeelzebumonSpecial3Blast *this, Fighter *fighter,
+                                                        Fight *fight, Vec3 *position, VECTOR *velocity) {
     VECTOR knockback;
     s32 x, y, z;
     s32 vx, vy, vz;
     s32 direction;
 
     entityInit(&this->parts.entity, ENTITY_KIND_FIGHTER_OBJECT);
-    this->parts.entity.vtable = &D_80069A2C;
+    this->parts.entity.vtable = &BEELZEBUMON_SPECIAL3_BLAST_VTABLE;
     TrackedHit_init(&this->parts.unk18, fighter, 0x84B09C00, (Vec3 *)velocity, 3);
     CollisionSphere_init(&this->parts.part, position, 0x180, &this->parts.unk18);
     knockback = *velocity;
@@ -1795,7 +1802,7 @@ Unk80098A78 *func_80098A78(Unk80098A78 *this, Fighter *fighter, Fight *fight, Ve
     vx = velocity->vx;
     vy = velocity->vy;
     vz = velocity->vz;
-    this->unkAC = 0;
+    this->distance = 0;
     this->velocity.vx = vx;
     this->velocity.vy = vy;
     this->velocity.vz = vz;
@@ -1807,9 +1814,9 @@ Unk80098A78 *func_80098A78(Unk80098A78 *this, Fighter *fighter, Fight *fight, Ve
     this->vramY = Fighter_getVramY(fighter);
     this->unkB6 = 0;
     this->unkB8 = 0;
-    this->unkBC = 0x40;
-    this->unkC0 = 0x20;
-    this->unkC4 = 0;
+    this->size = 0x40;
+    this->shade = 0x20;
+    this->ticks = 0;
     if (Fighter_getSide(this->fighter) == 0) {
         Fight_addSide0Shape(fight, &this->parts.part.link);
     } else {
@@ -1818,11 +1825,11 @@ Unk80098A78 *func_80098A78(Unk80098A78 *this, Fighter *fighter, Fight *fight, Ve
     return this;
 }
 
-/* The destructor of the UnkPartsEntity3C class of vtable D_80069A2C, which func_80098A78 installs. */
-void func_80098C04(UnkPartsEntity3C *this, s32 flags) {
+/* The special move 3's blast's destructor. */
+void BeelzebumonSpecial3Blast_destroy(UnkPartsEntity3C *this, s32 flags) {
     ListNode *node;
 
-    this->entity.vtable = &D_80069A2C;
+    this->entity.vtable = &BEELZEBUMON_SPECIAL3_BLAST_VTABLE;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -1837,12 +1844,12 @@ void func_80098C04(UnkPartsEntity3C *this, s32 flags) {
     }
 }
 
-void func_8009918C(Unk80098A78 *this);
+void func_8009918C(BeelzebumonSpecial3Blast *this);
 
-/* Advances the Unk80098A78 projectile: moves by velocity, grows radius by 0x18 (doubled), spawns an effect every
+/* The blast's tick: moves by velocity, grows radius by 0x18 (doubled), spawns an effect every
  * 10 ticks while total x distance < 0x1000, fades out once past 0x1000, and on hit disables itself and spawns a
  * grey spin particle at 1/16 velocity. */
-void func_80098C98(Unk80098A78 *this, void *arg) {
+void BeelzebumonSpecial3Blast_tick(BeelzebumonSpecial3Blast *this, void *arg) {
     s32 x = this->position.vx;
     s32 y = this->position.vy;
     s32 z = this->position.vz;
@@ -1854,8 +1861,8 @@ void func_80098C98(Unk80098A78 *this, void *arg) {
     x += vx;
     y += vy;
     z += vz;
-    this->unkBC += 0x18;
-    r = this->unkBC << 1;
+    this->size += 0x18;
+    r = this->size << 1;
     this->position.vx = x;
     this->position.vy = y;
     this->position.vz = z;
@@ -1863,18 +1870,18 @@ void func_80098C98(Unk80098A78 *this, void *arg) {
     this->parts.part.position.vy = y;
     this->parts.part.position.vz = z;
     this->parts.part.radius = r;
-    this->unkAC += abs(vx);
-    if (this->unkAC < 0x1000) {
-        if (this->unkC0 < 0x80) {
-            this->unkC0 += 0x20;
+    this->distance += abs(vx);
+    if (this->distance < 0x1000) {
+        if (this->shade < 0x80) {
+            this->shade += 0x20;
         }
-        if ((this->unkC4 + 6) % 10 == 0) {
+        if ((this->ticks + 6) % 10 == 0) {
             func_8009918C(this);
         }
     } else {
-        this->unkC0 -= 0x14;
+        this->shade -= 0x14;
     }
-    if (this->unkC0 <= 0) {
+    if (this->shade <= 0) {
         entityDelete(&this->parts.entity);
         return;
     }
@@ -1901,58 +1908,58 @@ void func_80098C98(Unk80098A78 *this, void *arg) {
         }
     }
     this->unkB6 ^= 1;
-    this->unkC4++;
+    this->ticks++;
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/beelzebumon", func_80098ECC);
+INCLUDE_ASM("game/nonmatchings/fighters/beelzebumon", BeelzebumonSpecial3Blast_draw);
 
 /* The entity class of vtable D_80069A04 (0x54 bytes, func_8009918C spawns it, constructor func_8009921C). */
 typedef struct Unk8009921C {
     /* 0x00 */ Entity entity;
     /* 0x18 */ Fighter *fighter;
-    /* 0x1C */ Fight *unk228;
+    /* 0x1C */ Fight *fight;
     /* 0x20 */ Vec3 position;
     /* 0x2C */ s32 unk2C;
     /* 0x30 */ s32 direction;
     /* 0x34 */ Vec3 velocity; /* vx: 12 along direction */
     /* 0x40 */ s32 unk40;
     /* 0x44 */ s16 vramY; /* Fighter_getVramY of the character */
-    /* 0x46 */ u16 unk46; /* toggled every tick */
-    /* 0x48 */ s32 unk48;
-    /* 0x4C */ s32 unk4C; /* 0x20 */
+    /* 0x46 */ u16 cell; /* toggled every tick */
+    /* 0x48 */ s32 size;
+    /* 0x4C */ s32 brightness; /* 0x20 */
     /* 0x50 */ s32 ticks; /* ticks so far */
 } Unk8009921C;
 
-Unk8009921C *func_8009921C(Unk8009921C *this, Fighter *fighter, Fight *unk228, Vec3 *position,
-                           s32 direction, s32 unk48);
+Unk8009921C *func_8009921C(Unk8009921C *this, Fighter *fighter, Fight *fight, Vec3 *position,
+                           s32 direction, s32 size);
 
-/* Spawns func_8009921C's entity (0x54 bytes) at position as a sibling, with the direction and unkBC (at least
- * 300). */
-void func_8009918C(Unk80098A78 *this) {
-    s32 unk48 = this->unkBC;
+/* Spawns func_8009921C's entity (0x54 bytes) at position as a sibling, with the direction and the blast's size (at
+ * least 300). */
+void func_8009918C(BeelzebumonSpecial3Blast *this) {
+    s32 size = this->size;
     Entity *child;
 
-    if (unk48 < 300) {
-        unk48 = 300;
+    if (size < 300) {
+        size = 300;
     }
     child = allocEntityMemory(0x54);
     if (child != NULL) {
         func_8009921C(entityOperatorNewAt(0x54, child), this->fighter, this->fight, &this->position, this->direction,
-                      unk48);
+                      size);
     }
     entityAddSibling(&this->parts.entity, child);
 }
 
 /* Constructs the entity of vtable D_80069A04 for a character at a position, its step 12 along direction. */
-Unk8009921C *func_8009921C(Unk8009921C *this, Fighter *fighter, Fight *unk228, Vec3 *position,
-                           s32 direction, s32 unk48) {
+Unk8009921C *func_8009921C(Unk8009921C *this, Fighter *fighter, Fight *fight, Vec3 *position,
+                           s32 direction, s32 size) {
     s32 x, y, z;
     s32 step;
 
     entityInit(&this->entity, 0);
     this->entity.vtable = &D_80069A04;
     this->fighter = fighter;
-    this->unk228 = unk228;
+    this->fight = fight;
     x = position->vx;
     y = position->vy;
     z = position->vz;
@@ -1966,14 +1973,14 @@ Unk8009921C *func_8009921C(Unk8009921C *this, Fighter *fighter, Fight *unk228, V
     this->position.vy = y;
     this->position.vz = z;
     this->direction = direction;
-    this->unk48 = unk48;
+    this->size = size;
     if (direction > 0) {
         step = 12;
     }
     this->velocity.vx = step;
     this->vramY = Fighter_getVramY(fighter);
-    this->unk46 = 0;
-    this->unk4C = 0x20;
+    this->cell = 0;
+    this->brightness = 0x20;
     this->ticks = 0;
     return this;
 }
@@ -2005,20 +2012,20 @@ void func_80099348(Unk8009921C *this) {
     this->position.vy = y;
     this->position.vz = z;
     if (this->ticks < 5) {
-        this->unk4C += 16;
+        this->brightness += 16;
     } else {
-        this->unk4C -= 6;
+        this->brightness -= 6;
     }
-    if (this->unk4C <= 0) {
+    if (this->brightness <= 0) {
         entityDelete(&this->entity);
     } else {
-        this->unk46 ^= 1;
+        this->cell ^= 1;
         this->ticks++;
     }
 }
 
-/* Draws func_8009921C's entity: a square sprite (half size unk48, mirrored by direction) at the position, gray of
- * brightness unk4C, with frame unk46 of the character's effect texture (u 0xE0-0xFF, v 0xC0 + 32 * unk46).
+/* Draws func_8009921C's entity: a square sprite (half side size, mirrored by direction) at the position, gray of
+ * brightness, with frame cell of the character's effect texture (u 0xE0-0xFF, v 0xC0 + 32 * cell).
  * The match depends on taking the camera as the s32 the vtable passes, on writing each uv byte on its own (uv2
  * before uv0, uv3 before uv1), and on a do { } while (0) opened before the last uv bytes with the clut stored in it:
  * the loop note keeps the clut store in the call's delay slot and the &shape argument before the last uv bytes. */
@@ -2048,18 +2055,18 @@ void func_80099410(Unk8009921C *this, s32 arg) {
     shape.corners[3] = &corners[3];
     shape.flags = 8;
     p = *(VECTOR *)&this->position;
-    c = this->unk4C;
+    c = this->brightness;
     shape.color = c | (c << 8) | (c << 16);
     vramY = this->vramY;
-    h = this->direction * this->unk48;
-    w = this->unk48;
+    h = this->direction * this->size;
+    w = this->size;
     corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = p.vz;
     packet = PRIM_BUFFER_FREE;
     y = (s16)vramY + 0xF0;
     shape.tpage = ((vramY & 0x100) >> 4) | 0x27 | ((vramY & 0x200) << 2);
     corners[0].vx = corners[2].vx = p.vx - h;
     corners[1].vx = corners[3].vx = p.vx + h;
-    v = (s16)this->unk46;
+    v = (s16)this->cell;
     v0 = (v << 5) + 0xC0;
     v1 = (v << 5) + 0xDF;
     corners[0].vy = corners[1].vy = p.vy - w;
@@ -2079,16 +2086,15 @@ void func_80099410(Unk8009921C *this, s32 arg) {
     } while (0);
 }
 
-/* The entity class of virtual table BEELZEBUMON_SPECIAL3_EFFECT_VTABLE (constructor BeelzebumonSpecial3Effect_init,
- * size 0x58): a line (buildLineG2) whose two ends start at one position and move by the velocity and by half of it.
- */
+/* The special move 3's effect (size 0x58): a line (buildLineG2) whose two ends start at one position and move by the
+ * velocity and by half of it. */
 typedef struct BeelzebumonSpecial3Effect {
     /* 0x00 */ Entity entity;
     /* 0x18 */ Fighter *fighter;
-    /* 0x1C */ Fight *unk1C;
+    /* 0x1C */ Fight *fight;
     /* 0x20 */ Vec3 position;
     /* 0x2C */ s32 unk2C;
-    /* 0x30 */ Vec3 unk30; /* the other end, moving at half the velocity */
+    /* 0x30 */ Vec3 tail; /* the other end, moving at half the velocity */
     /* 0x3C */ s32 unk3C;
     /* 0x40 */ Vec3 velocity;
     /* 0x4C */ s32 unk4C;
@@ -2096,14 +2102,14 @@ typedef struct BeelzebumonSpecial3Effect {
     /* 0x54 */ s32 ticks; /* ticks so far */
 } BeelzebumonSpecial3Effect;
 
-/* Constructs the line entity of virtual table BEELZEBUMON_SPECIAL3_EFFECT_VTABLE for fighter, with both ends at
+/* Constructs the special move 3's effect for fighter, with both ends at
  * position. */
 BeelzebumonSpecial3Effect *BeelzebumonSpecial3Effect_init(BeelzebumonSpecial3Effect *this, Fighter *fighter,
-                                                          Fight *unk1C, Vec3 *position, Vec3 *velocity) {
+                                                          Fight *fight, Vec3 *position, Vec3 *velocity) {
     entityInit(&this->entity, 0);
     this->entity.vtable = &BEELZEBUMON_SPECIAL3_EFFECT_VTABLE;
     this->fighter = fighter;
-    this->unk1C = unk1C;
+    this->fight = fight;
     /* The match depends on each copy having locals of its own (three words read before any is stored) */
     {
         s32 x = position->vx;
@@ -2119,9 +2125,9 @@ BeelzebumonSpecial3Effect *BeelzebumonSpecial3Effect_init(BeelzebumonSpecial3Eff
         s32 y = position->vy;
         s32 z = position->vz;
 
-        this->unk30.vx = x;
-        this->unk30.vy = y;
-        this->unk30.vz = z;
+        this->tail.vx = x;
+        this->tail.vy = y;
+        this->tail.vz = z;
     }
     {
         s32 x = velocity->vx;
@@ -2173,13 +2179,13 @@ void BeelzebumonSpecial3Effect_tick(BeelzebumonSpecial3Effect *this) {
     this->position.vx = x;
     this->position.vy = y;
     this->position.vz = z;
-    this->unk30.vx += this->velocity.vx >> 1;
-    this->unk30.vy += this->velocity.vy >> 1;
-    this->unk30.vz += this->velocity.vz >> 1;
+    this->tail.vx += this->velocity.vx >> 1;
+    this->tail.vy += this->velocity.vy >> 1;
+    this->tail.vz += this->velocity.vz >> 1;
     this->ticks++;
 }
 
-/* Draws the special move 3 effect: a semi-transparent line from the position (gray of brightness) to unk30
+/* Draws the special move 3 effect: a semi-transparent line from the position (gray of brightness) to tail
  * (black), in the view matrix.
  * The match depends on copying each end through a whole Vec3 local (stored to the stack, read back with lhu). */
 void BeelzebumonSpecial3Effect_draw(BeelzebumonSpecial3Effect *this, Camera *camera) {
@@ -2196,7 +2202,7 @@ void BeelzebumonSpecial3Effect_draw(BeelzebumonSpecial3Effect *this, Camera *cam
     ends[0].vz = v.vz;
     shape.ends[1] = &ends[1];
     shape.flags = 9;
-    v = this->unk30;
+    v = this->tail;
     ends[1].vx = v.vx;
     ends[1].vy = v.vy;
     ends[1].vz = v.vz;
@@ -2228,7 +2234,7 @@ void BeelzebumonSpecial1Projectile_destroy(UnkPartsEntity38 *this, s32 flags) {
 
 /* A copy of the destructor of the entity class of vtable PARTICLE_VTABLE, which Particle_init,
  * Particle_initById and Particle_initStill install: game has 15 identical ones. */
-void func_80099980(Entity *this, s32 flags) {
+void BeelzebumonSpecial1Particle_destroy(Entity *this, s32 flags) {
     this->vtable = &PARTICLE_VTABLE;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
@@ -2238,7 +2244,7 @@ void func_80099980(Entity *this, s32 flags) {
 
 /* A copy of the destructor of the entity class of vtable PARTICLE_VTABLE, which Particle_init,
  * Particle_initById and Particle_initStill install: game has 15 identical ones. */
-void func_800999D4(Entity *this, s32 flags) {
+void BeelzebumonSpecial1Flash_destroy(Entity *this, s32 flags) {
     this->vtable = &PARTICLE_VTABLE;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
@@ -2257,15 +2263,15 @@ void BeelzebumonSpecial2Particle_destroy(Entity *this, s32 flags) {
 
 INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_SPECIAL3_EFFECT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", D_80069A04);
-INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", D_80069A2C);
+INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_SPECIAL3_BLAST_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", D_80069A54);
-INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", D_80069A7C);
+INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_SPECIAL3_HITBOX_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_SPECIAL2_PARTICLE_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_SPECIAL2_HITBOX_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", D_80069AF4);
-INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", D_80069B1C);
-INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", D_80069B44);
-INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", D_80069B6C);
+INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_SPECIAL1_FLASH_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_SPECIAL1_PARTICLE_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_SPECIAL1_HIT_FLASH_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_SPECIAL1_PROJECTILE_HIT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_SPECIAL1_PROJECTILE_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_THROW_EFFECT_VTABLE);

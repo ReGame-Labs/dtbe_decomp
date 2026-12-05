@@ -15,12 +15,13 @@
 
 void MetalGarurumon_spawnAirAttackTrails(Fighter *this);
 
-/* the parts of the draw that func_8009AF7C calls in a row */
-void func_8009AFC4(Entity *this, s32 arg);
-void func_8009B370(Entity *this, s32 arg);
-void func_8009B664(Entity *this, s32 arg);
-struct Unk8009AB40 *func_8009AB40(struct Unk8009AB40 *this, Fighter *fighter, s32 vramY);
-extern EntityVtable D_8006A15C;
+/* the parts of the draw that MetalGarurumonSpecial1Effect_draw calls in a row */
+void MetalGarurumonSpecial1Effect_drawLayer1(Entity *this, s32 arg);
+void MetalGarurumonSpecial1Effect_drawLayer2(Entity *this, s32 arg);
+void MetalGarurumonSpecial1Effect_drawLayer3(Entity *this, s32 arg);
+struct MetalGarurumonSpecial1Effect *MetalGarurumonSpecial1Effect_init(struct MetalGarurumonSpecial1Effect *this,
+                                                                       Fighter *fighter, s32 vramY);
+extern EntityVtable METALGARURUMON_SPECIAL3_EFFECT_VTABLE;
 extern VtableEntry METALGARURUMON_SPECIAL3_HITBOX_HIT_VTABLE[];
 extern EntityVtable METALGARURUMON_SPECIAL3_HITBOX_VTABLE;
 extern EntityVtable METALGARURUMON_VTABLE;
@@ -28,28 +29,29 @@ extern EntityVtable METALGARURUMON_VTABLE;
 /* MetalGarurumon's class (CHARACTER_METALGARURUMON). */
 typedef struct MetalGarurumon {
     /* 0x000 */ Fighter base;
-    /* 0x4A4 */ s32 unk4A4;
-    /* 0x4A8 */ Fighter *unk4A8;
-    /* 0x4AC */ MatrixWords unk4AC; /* MetalGarurumon_throw sets it to the identity */
+    /* 0x4A4 */ s32 detached;
+    /* 0x4A8 */ Fighter *heldOpponent;
+    /* 0x4AC */ MatrixWords heldMatrix; /* the opponent's attach matrix (attachOpponent saves it here); the throw
+                                         * sets the identity */
     /* 0x4CC */ u32 soundHandle; /* the special move 1's sound (stopSound) */
 } MetalGarurumon;
 
-/* constructs the entity of virtual table D_8006A25C for a character */
-Entity *func_8009B834(void *this, Fighter *fighter, s32 arg2, s32 arg3);
+/* constructs the special move 1's start effect for a character */
+Entity *MetalGarurumonSpecial1StartEffect_init(void *this, Fighter *fighter, s32 arg2, s32 arg3);
 
-/* The entity class of virtual table D_8006A15C, which MetalGarurumon_special3 makes for its object. */
-typedef struct Unk8009D20C {
+/* The special move 3's effect, which MetalGarurumon_special3 makes for the fighter at frame 0. */
+typedef struct MetalGarurumonSpecial3Effect {
     /* 0x00 */ Entity entity;
-    /* 0x18 */ void *unk18;
-    /* 0x1C */ s32 unk1C;
-    /* 0x20 */ s32 unk20;
-} Unk8009D20C;
+    /* 0x18 */ Fighter *fighter;
+    /* 0x1C */ s32 brightness; /* rises with ticks, falls by 16 at the end */
+    /* 0x20 */ s32 ticks;
+} MetalGarurumonSpecial3Effect;
 
 /* Builds MetalGarurumon: a Fighter with its own vtable. */
 MetalGarurumon *MetalGarurumon_init(MetalGarurumon *this) {
     Fighter_init(&this->base);
     this->base.entity.vtable = &METALGARURUMON_VTABLE;
-    this->unk4A8 = 0;
+    this->heldOpponent = 0;
     this->soundHandle = 0;
     return this;
 }
@@ -60,12 +62,12 @@ void MetalGarurumon_endMove(MetalGarurumon *this) {
     this->soundHandle = 0;
 }
 
-/* Attack 2: func_80079AE4; the clip at frame 0, then the attack (Fighter_getParams's entry 1) from frame 5 on
+/* Attack 2: locks the steering; the clip at frame 0, then the attack (Fighter_getParams's entry 1) from frame 5 on
  * (Fighter_runAttack). */
 void MetalGarurumon_attack2(Fighter *this, s32 frame) {
     Attack *record;
 
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     record = &Fighter_getParams(this)->attacks[1];
     switch (frame) {
     case 0:
@@ -80,12 +82,12 @@ void MetalGarurumon_attack2(Fighter *this, s32 frame) {
     }
 }
 
-/* Dash attack: func_80079AE4; the clip at frame 0, then the attack (Fighter_getParams's entry 3) from frame 6 on
+/* Dash attack: locks the steering; the clip at frame 0, then the attack (Fighter_getParams's entry 3) from frame 6 on
  * (Fighter_runAttack). */
 void MetalGarurumon_dashAttack(Fighter *this, s32 frame) {
     Attack *record;
 
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     record = &Fighter_getParams(this)->attacks[3];
     switch (frame) {
     case 0:
@@ -147,14 +149,15 @@ INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", D_80069D2C);
 INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", D_80069D3C);
 
 void MetalGarurumon_carryOpponent(Fighter *this);
-void func_8009A0EC(MetalGarurumon *this);
-void func_80099FBC(MetalGarurumon *this, MATRIX *matrix);
-void func_8009A128(MetalGarurumon *this);
-void MetalGarurumon_throwHit(Fighter *this, u32 unk, Vec3 *velocity);
+void MetalGarurumon_detachOpponent(MetalGarurumon *this);
+void MetalGarurumon_attachOpponent(MetalGarurumon *this, MATRIX *matrix);
+void MetalGarurumon_reattachOpponent(MetalGarurumon *this);
+void MetalGarurumon_throwHit(Fighter *this, u32 hit, Vec3 *velocity);
 
-/* Throw: Fighter_throw and Fighter_accelerateTo(0), then by frame: 0 clears 0x4A4 and 0x4A8, sets the matrix at 0x4AC
+/* Throw: Fighter_throw and Fighter_accelerateTo(0), then by frame: 0 clears detached and heldOpponent, sets heldMatrix
  * to the identity and holds the opponent (Fighter_hold(2)), then, like 1, carries it at node 5; 2, 15 and 30 hit it (30
- * with a velocity in the way it faces, after dropping the fighter at 0x4A8); frames 3 to 29 end with func_8009A128. */
+ * with a velocity in the way it faces, after dropping heldOpponent); frames 3 to 29 end with
+ * MetalGarurumon_reattachOpponent. */
 void MetalGarurumon_throw(MetalGarurumon *this, s32 frame) {
     Fighter *opponent;
     Vec3 velocity;
@@ -164,16 +167,16 @@ void MetalGarurumon_throw(MetalGarurumon *this, s32 frame) {
     Fighter_accelerateTo(&this->base, 0);
     switch (frame) {
     case 0:
-        this->unk4A4 = 0;
-        this->unk4A8 = NULL;
-        this->unk4AC.words[0] = 0x1000;
-        this->unk4AC.words[1] = 0;
-        this->unk4AC.words[2] = 0x1000;
-        this->unk4AC.words[3] = 0;
-        this->unk4AC.words[4] = 0x1000;
-        this->unk4AC.m.t[0] = 0;
-        this->unk4AC.m.t[1] = 0;
-        this->unk4AC.m.t[2] = 0;
+        this->detached = 0;
+        this->heldOpponent = NULL;
+        this->heldMatrix.words[0] = 0x1000;
+        this->heldMatrix.words[1] = 0;
+        this->heldMatrix.words[2] = 0x1000;
+        this->heldMatrix.words[3] = 0;
+        this->heldMatrix.words[4] = 0x1000;
+        this->heldMatrix.m.t[0] = 0;
+        this->heldMatrix.m.t[1] = 0;
+        this->heldMatrix.m.t[2] = 0;
         Fighter_hold(opponent, 2);
         /* fallthrough */
     case 1:
@@ -181,13 +184,13 @@ void MetalGarurumon_throw(MetalGarurumon *this, s32 frame) {
         break;
     case 2:
         MetalGarurumon_throwHit(&this->base, 0x8C0C00, (Vec3 *)&ZERO_VECTOR);
-        func_80099FBC(this, 0);
+        MetalGarurumon_attachOpponent(this, 0);
         break;
     case 15:
         MetalGarurumon_throwHit(&this->base, 0x8C1400, (Vec3 *)&ZERO_VECTOR);
         break;
     case 30:
-        func_8009A0EC(this);
+        MetalGarurumon_detachOpponent(this);
         velocity.vx = Fighter_getFacing(&this->base) * 0x38E0;
         velocity.vy = -0x38E0;
         velocity.vz = 0;
@@ -195,7 +198,7 @@ void MetalGarurumon_throw(MetalGarurumon *this, s32 frame) {
         break;
     }
     if ((u32)(frame - 3) < 27) {
-        func_8009A128(this);
+        MetalGarurumon_reattachOpponent(this);
     }
 }
 
@@ -223,28 +226,27 @@ void MetalGarurumon_carryOpponent(Fighter *this) {
     opponent->targetRotation.vz = 0;
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/metalgarurumon", func_80099FBC);
+INCLUDE_ASM("game/nonmatchings/fighters/metalgarurumon", MetalGarurumon_attachOpponent);
 
-/* Calls Fighter_detach on the character at 0x4A8, if there is one, and clears it. */
-void func_8009A0EC(MetalGarurumon *this) {
-    if (this->unk4A8 != NULL) {
-        Fighter_detach(this->unk4A8);
+/* Calls Fighter_detach on heldOpponent, if there is one, and clears it. */
+void MetalGarurumon_detachOpponent(MetalGarurumon *this) {
+    if (this->heldOpponent != NULL) {
+        Fighter_detach(this->heldOpponent);
     }
-    this->unk4A8 = NULL;
+    this->heldOpponent = NULL;
 }
 
-/* While 0x4A4 is 0, waits for the character at 0x4A8 to be out of every list, then drops it
- * (func_8009A0EC) and counts 0x4A4 up; otherwise calls func_80099FBC with the matrix at 0x4AC and clears
- * 0x4A4. */
-void func_8009A128(MetalGarurumon *this) {
-    if (this->unk4A4 == 0) {
-        if (listIsAlone(&this->unk4A8->entity.link)) {
-            func_8009A0EC(this);
-            this->unk4A4++;
+/* While not detached, waits for heldOpponent to be out of every list, then drops it (MetalGarurumon_detachOpponent)
+ * and counts detached up; otherwise calls MetalGarurumon_attachOpponent with heldMatrix and clears detached. */
+void MetalGarurumon_reattachOpponent(MetalGarurumon *this) {
+    if (this->detached == 0) {
+        if (listIsAlone(&this->heldOpponent->entity.link)) {
+            MetalGarurumon_detachOpponent(this);
+            this->detached++;
         }
     } else {
-        func_80099FBC(this, &this->unk4AC.m);
-        this->unk4A4 = 0;
+        MetalGarurumon_attachOpponent(this, &this->heldMatrix.m);
+        this->detached = 0;
     }
 }
 
@@ -267,40 +269,41 @@ void MetalGarurumon_throwHit(Fighter *this, u32 hit, Vec3 *velocity) {
     Fighter_addEntity(this, child);
 }
 
-void func_8009A4D8(Fighter *this);
-void func_8009A44C(MetalGarurumon *this);
+void MetalGarurumon_spawnSpecial1StartEffect(Fighter *this);
+void MetalGarurumon_spawnSpecial1Effect(MetalGarurumon *this);
 
-/* Special move 1: Fighter's and func_80079AE4; at frame 0 the voice and the effect of func_8009A4D8, at frame 13
- * func_8009A44C and a push back by 0x2AA8 times the mass (16.16). Always sets 0x4A0. */
+/* Special move 1: Fighter_special1 and a locked steering; at frame 0 the voice and the effect of
+ * MetalGarurumon_spawnSpecial1StartEffect, at frame 13 MetalGarurumon_spawnSpecial1Effect and a push back by 0x2AA8
+ * times the mass (16.16). Always sets 0x4A0. */
 void MetalGarurumon_special1(MetalGarurumon *this, s32 frame) {
     Fighter_special1(&this->base, frame);
-    func_80079AE4(&this->base);
+    Fighter_lockSteering(&this->base);
     switch (frame) {
     case 0:
         Fighter_playVoice(&this->base, 0xBB);
-        func_8009A4D8(&this->base);
+        MetalGarurumon_spawnSpecial1StartEffect(&this->base);
         break;
     case 13:
-        func_8009A44C(this);
+        MetalGarurumon_spawnSpecial1Effect(this);
         this->base.force.vx -= ((s64)(Fighter_getFacing(&this->base) * 0x2AA8) * this->base.mass) >> 16;
         break;
     }
     this->base.unk4A0 = 1;
 }
 
-/* Special move 1 in the air: Fighter's and func_80079AE4; at frame 0 the voice and the effect of func_8009A4D8, at
- * frame 13 func_8009A44C and a push back by 0x1C70 times the mass (16.16); before frame 20 the force brakes half a
- * fall. Always sets 0x4A0. */
+/* Special move 1 in the air: Fighter_airSpecial1 and a locked steering; at frame 0 the voice and the effect of
+ * MetalGarurumon_spawnSpecial1StartEffect, at frame 13 MetalGarurumon_spawnSpecial1Effect and a push back by 0x1C70
+ * times the mass (16.16); before frame 20 the force brakes half a fall. Always sets 0x4A0. */
 void MetalGarurumon_airSpecial1(MetalGarurumon *this, s32 frame) {
     Fighter_airSpecial1(&this->base, frame);
-    func_80079AE4(&this->base);
+    Fighter_lockSteering(&this->base);
     switch (frame) {
     case 0:
         Fighter_playVoice(&this->base, 0xBB);
-        func_8009A4D8(&this->base);
+        MetalGarurumon_spawnSpecial1StartEffect(&this->base);
         break;
     case 13:
-        func_8009A44C(this);
+        MetalGarurumon_spawnSpecial1Effect(this);
         this->base.force.vx -= ((s64)(Fighter_getFacing(&this->base) * 0x1C70) * this->base.mass) >> 16;
         break;
     }
@@ -310,37 +313,37 @@ void MetalGarurumon_airSpecial1(MetalGarurumon *this, s32 frame) {
     this->base.unk4A0 = 1;
 }
 
-/* Plays the special move 1's sound (its handle kept), spawns func_8009AB40's effect with the fighter's vramY and calls
- * func_80079B0C(50). */
-void func_8009A44C(MetalGarurumon *this) {
+/* Plays the special move 1's sound (its handle kept), spawns the special move 1's effect with the fighter's vramY and
+ * calls Fighter_setSpecial1Cooldown(50). */
+void MetalGarurumon_spawnSpecial1Effect(MetalGarurumon *this) {
     Entity *child;
 
     this->soundHandle = Fighter_playSound(&this->base, 0xB6);
     child = allocEntityMemory(0x4C);
     if (child != NULL) {
-        func_8009AB40(entityOperatorNewAt(0x4C, child), &this->base, Fighter_getVramY(&this->base));
+        MetalGarurumonSpecial1Effect_init(entityOperatorNewAt(0x4C, child), &this->base, Fighter_getVramY(&this->base));
     }
     Fighter_addEntity(&this->base, child);
-    func_80079B0C(&this->base, 50);
+    Fighter_setSpecial1Cooldown(&this->base, 50);
 }
 
-/* Spawns the entity of func_8009B834 for the character (Fighter_addEntity). */
-void func_8009A4D8(Fighter *this) {
+/* Spawns the special move 1's start effect for the character (Fighter_addEntity). */
+void MetalGarurumon_spawnSpecial1StartEffect(Fighter *this) {
     Entity *child = allocEntityMemory(0x50);
 
     if (child != NULL) {
-        func_8009B834(entityOperatorNewAt(0x50, child), this, 0x200, 0xFF8080);
+        MetalGarurumonSpecial1StartEffect_init(entityOperatorNewAt(0x50, child), this, 0x200, 0xFF8080);
     }
     Fighter_addEntity(this, child);
 }
 
 void MetalGarurumon_spawnSpecial2Projectile(Fighter *this);
 
-/* Special move 2: Fighter's and func_80079AE4; the voice at frame 0, the projectile and a push back by 0x4718 times the
- * mass (16.16) at frame 19, and at frame 40, on the ground, a stop and a push back by 0x2AA8. */
+/* Special move 2: Fighter_special2 and a locked steering; the voice at frame 0, the projectile and a push back by
+ * 0x4718 times the mass (16.16) at frame 19, and at frame 40, on the ground, a stop and a push back by 0x2AA8. */
 void MetalGarurumon_special2(Fighter *this, s32 frame) {
     Fighter_special2(this, frame);
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     switch (frame) {
     case 0:
         Fighter_playVoice(this, 0xBC);
@@ -358,13 +361,14 @@ void MetalGarurumon_special2(Fighter *this, s32 frame) {
     }
 }
 
-/* Special move 2 in the air: Fighter's and func_80079AE4; the voice at frame 0; at frame 19 the projectile, a push back
- * and up by 0x2AA8 times the mass (16.16) plus the vertical velocity; before frame 19 the force brakes half a fall. */
+/* Special move 2 in the air: Fighter_airSpecial2 and a locked steering; the voice at frame 0; at frame 19 the
+ * projectile, a push back and up by 0x2AA8 times the mass (16.16) plus the vertical velocity; before frame 19 the force
+ * brakes half a fall. */
 void MetalGarurumon_airSpecial2(Fighter *this, s32 frame) {
     s32 lift;
 
     Fighter_airSpecial2(this, frame);
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     switch (frame) {
     case 0:
         Fighter_playVoice(this, 0xBC);
@@ -383,22 +387,22 @@ void MetalGarurumon_airSpecial2(Fighter *this, s32 frame) {
 }
 
 /* the offset from node 0 where MetalGarurumon_spawnSpecial2Projectile fires the projectile */
-extern VECTOR D_80069EE0;
+extern VECTOR METALGARURUMON_SPECIAL2_PROJECTILE_OFFSET;
 
 MetalGarurumonSpecial2Projectile *MetalGarurumonSpecial2Projectile_init(MetalGarurumonSpecial2Projectile *this,
                                                                         Fighter *fighter, Vec3 *position,
                                                                         Vec3 *velocity);
 
-INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", D_80069EE0);
+INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", METALGARURUMON_SPECIAL2_PROJECTILE_OFFSET);
 
-/* Fires the special move 2's projectile from node 0 (offset D_80069EE0), 24 a frame forward, then calls
- * func_80079B14(60) and plays its sound. */
+/* Fires the special move 2's projectile from node 0 (offset METALGARURUMON_SPECIAL2_PROJECTILE_OFFSET), 24 a frame
+ * forward, then calls Fighter_setSpecial2Cooldown(60) and plays its sound. */
 void MetalGarurumon_spawnSpecial2Projectile(Fighter *this) {
     VECTOR position;
     Vec3 velocity;
     Entity *child;
 
-    Fighter_getNodePosition(this, &position, 0, &D_80069EE0);
+    Fighter_getNodePosition(this, &position, 0, &METALGARURUMON_SPECIAL2_PROJECTILE_OFFSET);
     velocity.vx = Fighter_getFacing(this) * 24;
     velocity.vy = 0;
     velocity.vz = 0;
@@ -407,17 +411,18 @@ void MetalGarurumon_spawnSpecial2Projectile(Fighter *this) {
         MetalGarurumonSpecial2Projectile_init(entityOperatorNewAt(0xC8, child), this, (Vec3 *)&position, &velocity);
     }
     Fighter_addEntity(this, child);
-    func_80079B14(this, 60);
+    Fighter_setSpecial2Cooldown(this, 60);
     Fighter_playSound(this, 0xB7);
 }
 
-Unk8009D20C *func_8009D20C(Unk8009D20C *this, void *arg);
-struct Unk8009D4EC;
-Entity *func_8009D4EC(struct Unk8009D4EC *this, Fighter *fighter);
-void func_8009A920(Fighter *this);
+MetalGarurumonSpecial3Effect *MetalGarurumonSpecial3Effect_init(MetalGarurumonSpecial3Effect *this, Fighter *fighter);
+struct MetalGarurumonSpecial3Ring;
+Entity *MetalGarurumonSpecial3Ring_init(struct MetalGarurumonSpecial3Ring *this, Fighter *fighter);
+void MetalGarurumon_spawnSpecial3Hitboxes(Fighter *this);
 
-/* Special move 3: Fighter's; at frame 0 func_8009D20C's effect, 12 invulnerable frames and Fighter_addGauge(-0x8000);
- * on the ground every 4th frame below 45 func_8009D4EC's effect; the voice at frame 20 and func_8009A920 at 45. */
+/* Special move 3: Fighter's; at frame 0 the special move 3's effect, 12 invulnerable frames and
+ * Fighter_addGauge(-0x8000); on the ground every 4th frame below 45 the special move 3's ring; the voice at frame 20
+ * and MetalGarurumon_spawnSpecial3Hitboxes at 45. */
 void MetalGarurumon_special3(Fighter *this, s32 frame) {
     Entity *child;
 
@@ -425,7 +430,7 @@ void MetalGarurumon_special3(Fighter *this, s32 frame) {
     if (frame == 0) {
         child = allocEntityMemory(0x24);
         if (child != NULL) {
-            func_8009D20C(entityOperatorNewAt(0x24, child), this);
+            MetalGarurumonSpecial3Effect_init(entityOperatorNewAt(0x24, child), this);
         }
         Fighter_addEntity(this, child);
         this->invulnerableFrames = 12;
@@ -434,7 +439,7 @@ void MetalGarurumon_special3(Fighter *this, s32 frame) {
     if (Fighter_isOnGround(this) && frame < 45 && (frame & 3) == 0) {
         child = allocEntityMemory(0x14C);
         if (child != NULL) {
-            func_8009D4EC(entityOperatorNewAt(0x14C, child), this);
+            MetalGarurumonSpecial3Ring_init(entityOperatorNewAt(0x14C, child), this);
         }
         Fighter_addEntity(this, child);
     }
@@ -442,36 +447,37 @@ void MetalGarurumon_special3(Fighter *this, s32 frame) {
         Fighter_playVoice(this, 0xBD);
     }
     if (frame == 45) {
-        func_8009A920(this);
+        MetalGarurumon_spawnSpecial3Hitboxes(this);
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", D_80069EF0);
+INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", METALGARURUMON_SPECIAL3_LAUNCHES);
 
-typedef struct Unk80069EF0 {
+typedef struct MetalGarurumonSpecial3Launch {
     /* 0x00 */ VECTOR offset;
     /* 0x10 */ s32 dir;
     /* 0x14 */ s32 rotY;
     /* 0x18 */ s32 rotZ;
     /* 0x1C */ s32 node;
-} Unk80069EF0;
+} MetalGarurumonSpecial3Launch;
 
-extern Unk80069EF0 D_80069EF0[15];
+extern MetalGarurumonSpecial3Launch METALGARURUMON_SPECIAL3_LAUNCHES[15];
 struct MetalGarurumonSpecial3Hitbox *MetalGarurumonSpecial3Hitbox_init(struct MetalGarurumonSpecial3Hitbox *this,
                                                                        Fighter *fighter, Vec3 *position, Vec3 *velocity,
                                                                        s32 arg4);
-MetalGarurumonSpecial2Projectile *func_8009CE8C(MetalGarurumonSpecial2Projectile *this, Fighter *fighter,
-                                                Vec3 *position, Vec3 *velocity);
+MetalGarurumonSpecial2Projectile *MetalGarurumonSpecial3Projectile_init(MetalGarurumonSpecial2Projectile *this,
+                                                                        Fighter *fighter, Vec3 *position,
+                                                                        Vec3 *velocity);
 
-/* Spawns the 14 homing missiles (MetalGarurumonSpecial3Hitbox) and 1 final projectile (func_8009CE8C) for special 3. */
-void func_8009A920(Fighter *this) {
-    VECTOR pos;
-    VECTOR vel;
-    Unk80069EF0 entry;
+/* Spawns the special move 3's 14 homing missiles (hitboxes) and its final projectile. */
+void MetalGarurumon_spawnSpecial3Hitboxes(Fighter *this) {
+    VECTOR position;
+    VECTOR velocity;
+    MetalGarurumonSpecial3Launch entry;
     MatrixWords m;
     s32 facing;
     s32 i;
-    Unk80069EF0 *p;
+    MetalGarurumonSpecial3Launch *launches;
     Entity *child;
     s32 rotY;
     VECTOR *vp;
@@ -479,14 +485,14 @@ void func_8009A920(Fighter *this) {
 
     facing = Fighter_getFacing(this);
     for (i = 0; i < 15; i++) {
-        p = D_80069EF0;
-        vp = &vel;
+        launches = METALGARURUMON_SPECIAL3_LAUNCHES;
+        vp = &velocity;
         mp = &m.m;
-        entry = p[i];
-        Fighter_getNodePosition(this, &pos, entry.node, &entry.offset);
-        vel.vx = 0x60;
-        vel.vy = 0;
-        vel.vz = 0;
+        entry = launches[i];
+        Fighter_getNodePosition(this, &position, entry.node, &entry.offset);
+        velocity.vx = 0x60;
+        velocity.vy = 0;
+        velocity.vz = 0;
         m.words[0] = 0x1000;
         m.words[1] = 0;
         m.words[2] = 0x1000;
@@ -498,15 +504,15 @@ void func_8009A920(Fighter *this) {
         rotY = entry.rotY;
         matrixRotateZ(mp, entry.rotZ);
         matrixRotateY(mp, rotY);
-        matrixTransformVec(mp, &vel, &vel);
-        vel.vx *= entry.dir * facing;
+        matrixTransformVec(mp, &velocity, &velocity);
+        velocity.vx *= entry.dir * facing;
         if (i < 14) {
-            child = NEW_ENTITY(0x1D4, MetalGarurumonSpecial3Hitbox_init, this, (Vec3 *)&pos, (Vec3 *)vp, i < 8);
+            child = NEW_ENTITY(0x1D4, MetalGarurumonSpecial3Hitbox_init, this, (Vec3 *)&position, (Vec3 *)vp, i < 8);
         } else {
-            vel.vx = facing << 5;
-            vel.vy = 0;
-            vel.vz = 0;
-            child = NEW_ENTITY(0xC8, func_8009CE8C, this, (Vec3 *)&pos, (Vec3 *)vp);
+            velocity.vx = facing << 5;
+            velocity.vy = 0;
+            velocity.vz = 0;
+            child = NEW_ENTITY(0xC8, MetalGarurumonSpecial3Projectile_init, this, (Vec3 *)&position, (Vec3 *)vp);
         }
         Fighter_addEntity(this, child);
     }
@@ -514,57 +520,59 @@ void func_8009A920(Fighter *this) {
     Fighter_playSound(this, 0xB7);
 }
 
-extern EntityVtable D_8006A284;
+extern EntityVtable METALGARURUMON_SPECIAL1_EFFECT_VTABLE;
 
-/* The entity class of virtual table D_8006A284 (constructor func_8009AB40, size 0x4C). */
-typedef struct Unk8009AB40 {
+/* The special move 1's effect (constructor MetalGarurumonSpecial1Effect_init, size 0x4C). */
+typedef struct MetalGarurumonSpecial1Effect {
     /* 0x00 */ Entity entity;
     /* 0x18 */ Fighter *fighter;
     /* 0x1C */ VECTOR position; /* node 5 of the character, offset D_80069D2C */
     /* 0x2C */ s32 unk2C;
     /* 0x30 */ s32 facing; /* Fighter_getFacing: 1 or -1 */
-    /* 0x34 */ s32 unk34;
+    /* 0x34 */ s32 length;
     /* 0x38 */ s32 unk38;
-    /* 0x3C */ s32 unk3C;
+    /* 0x3C */ s32 size;
     /* 0x40 */ s32 unk40;
-    /* 0x44 */ s32 unk44;
+    /* 0x44 */ s32 cell;
     /* 0x48 */ s32 vramY; /* Fighter_getVramY of the character */
-} Unk8009AB40;
+} MetalGarurumonSpecial1Effect;
 
-/* Constructs the entity of virtual table D_8006A284 for fighter, at its node 5 and facing its way. */
-Unk8009AB40 *func_8009AB40(Unk8009AB40 *this, Fighter *fighter, s32 vramY) {
+/* Constructs the special move 1's effect for fighter, at its node 5 and facing its way. */
+MetalGarurumonSpecial1Effect *MetalGarurumonSpecial1Effect_init(MetalGarurumonSpecial1Effect *this, Fighter *fighter,
+                                                                s32 vramY) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_8006A284;
+    this->entity.vtable = &METALGARURUMON_SPECIAL1_EFFECT_VTABLE;
     this->fighter = fighter;
     Fighter_getNodePosition(fighter, &this->position, 5, &D_80069D2C);
     this->unk2C = 4;
     this->facing = Fighter_getFacing(fighter);
     this->vramY = vramY;
     this->unk38 = 0;
-    this->unk34 = 0x2000;
-    this->unk3C = 0x40;
+    this->length = 0x2000;
+    this->size = 0x40;
     this->unk40 = 0;
-    this->unk44 = 0;
+    this->cell = 0;
     return this;
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/metalgarurumon", func_8009ABE0);
+INCLUDE_ASM("game/nonmatchings/fighters/metalgarurumon", MetalGarurumonSpecial1Effect_tick);
 
-/* The draw of the entities of D_8006A284: func_8009AFC4, func_8009B370, then func_8009B664. */
-void func_8009AF7C(Entity *this, s32 arg) {
-    func_8009AFC4(this, arg);
-    func_8009B370(this, arg);
-    func_8009B664(this, arg);
+/* The special move 1's effect's draw: MetalGarurumonSpecial1Effect_drawLayer1, MetalGarurumonSpecial1Effect_drawLayer2,
+ * then MetalGarurumonSpecial1Effect_drawLayer3. */
+void MetalGarurumonSpecial1Effect_draw(Entity *this, s32 arg) {
+    MetalGarurumonSpecial1Effect_drawLayer1(this, arg);
+    MetalGarurumonSpecial1Effect_drawLayer2(this, arg);
+    MetalGarurumonSpecial1Effect_drawLayer3(this, arg);
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/metalgarurumon", func_8009AFC4);
+INCLUDE_ASM("game/nonmatchings/fighters/metalgarurumon", MetalGarurumonSpecial1Effect_drawLayer1);
 
-INCLUDE_ASM("game/nonmatchings/fighters/metalgarurumon", func_8009B370);
+INCLUDE_ASM("game/nonmatchings/fighters/metalgarurumon", MetalGarurumonSpecial1Effect_drawLayer2);
 
-/* Draws the third layer of an Unk8009AB40: an identity-rotated PolyFT4 at position + (facing * unk34, 0, 0)
- * scaled asymmetrically by facing * unk3C. */
-void func_8009B664(Entity *base, s32 arg) {
-    Unk8009AB40 *this = (Unk8009AB40 *)base;
+/* Draws the third layer of the special move 1's effect: an identity-rotated PolyFT4 at position + (facing * length, 0,
+ * 0) scaled asymmetrically by facing * size. */
+void MetalGarurumonSpecial1Effect_drawLayer3(Entity *base, s32 arg) {
+    MetalGarurumonSpecial1Effect *this = (MetalGarurumonSpecial1Effect *)base;
     Camera *camera = (Camera *)arg;
     VECTOR pos;
     MatrixWords m;
@@ -580,7 +588,7 @@ void func_8009B664(Entity *base, s32 arg) {
 
     facing = this->facing;
     {
-        s32 dx = facing * this->unk34;
+        s32 dx = facing * this->length;
         pos = this->position;
         pos.vx += dx;
     }
@@ -613,14 +621,14 @@ void func_8009B664(Entity *base, s32 arg) {
     UV_BYTES(shape.uv0)[1] = 0;
     UV_BYTES(shape.uv3)[1] = 0x1F;
     UV_BYTES(shape.uv2)[1] = 0x1F;
-    u = (((u8)this->unk44 & 3) << 5) | 0x80;
+    u = (((u8)this->cell & 3) << 5) | 0x80;
     shape.flags = 9;
     UV_BYTES(shape.uv2)[0] = u;
     UV_BYTES(shape.uv0)[0] = u;
     UV_BYTES(shape.uv3)[0] = u + 0x1F;
     UV_BYTES(shape.uv1)[0] = u + 0x1F;
     vramY = this->vramY;
-    w = facing * this->unk3C;
+    w = facing * this->size;
     shape.clut = getClut(0x1C0, vramY + 0x7C);
     shape.tpage = getTPage(0, 1, 0x1C0, vramY);
     corners[0].vx = corners[2].vx = (-w) << 2;
@@ -630,11 +638,11 @@ void func_8009B664(Entity *base, s32 arg) {
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/metalgarurumon", func_8009B834);
+INCLUDE_ASM("game/nonmatchings/fighters/metalgarurumon", MetalGarurumonSpecial1StartEffect_init);
 
-INCLUDE_ASM("game/nonmatchings/fighters/metalgarurumon", func_8009BA18);
+INCLUDE_ASM("game/nonmatchings/fighters/metalgarurumon", MetalGarurumonSpecial1StartEffect_tick);
 
-INCLUDE_ASM("game/nonmatchings/fighters/metalgarurumon", func_8009BC24);
+INCLUDE_ASM("game/nonmatchings/fighters/metalgarurumon", MetalGarurumonSpecial1StartEffect_draw);
 
 extern EntityVtable METALGARURUMON_SPECIAL2_PROJECTILE_VTABLE;
 extern VtableEntry METALGARURUMON_SPECIAL2_PROJECTILE_HIT_VTABLE[];
@@ -654,7 +662,8 @@ MetalGarurumonSpecial2Projectile *MetalGarurumonSpecial2Projectile_init(MetalGar
 }
 
 /* Speeds up along x by 1/16, eases 0xC0 toward 0x100, cycles 0xC4 from 0x70 to 0xA0 by 16, sheds a burst
- * (ParticleBurst_init) at its position as a sibling, then Projectile_tick. func_8009CE8C's class shares it. */
+ * (ParticleBurst_init) at its position as a sibling, then Projectile_tick. The special move 3's projectile shares it.
+ */
 void MetalGarurumonSpecial2Projectile_tick(MetalGarurumonSpecial2Projectile *this, s32 arg) {
     Entity *child;
 
@@ -680,7 +689,8 @@ static inline Entity *MetalGarurumonSpecial2Projectile_newSpray(MetalGarurumonSp
     Entity *child = allocEntityMemory(0x48);
 
     if (child != NULL) {
-        ParticleSpray_init(entityOperatorNewAt(0x48, child), kind, &owner->base.position, velocity, 0x80, 0x10, 0x808080);
+        ParticleSpray_init(entityOperatorNewAt(0x48, child), kind, &owner->base.position, velocity, 0x80, 0x10,
+                           0x808080);
     }
     return child;
 }
@@ -750,7 +760,7 @@ void MetalGarurumonSpecial2Projectile_draw(MetalGarurumonSpecial2Projectile *thi
     UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0x3F;
     UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0xA0;
     UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0xBF;
-    vramY = this->base.unkBC;
+    vramY = this->base.vramY;
     shape.clut = getClut(0x1C0, vramY + 0xFC);
     shape.tpage = getTPage(0, 1, 0x1C0, vramY);
     len = this->unkC0;
@@ -784,21 +794,21 @@ typedef struct MetalGarurumonSpecial3Hitbox {
     /* 0x90 */ s32 positionPad;
     /* 0x94 */ Vec3 velocity;
     /* 0xA0 */ u8 unkA0[4];
-    /* 0xA4 */ Vec3 targetPoint; /* the opponent's point (func_8007A650) */
+    /* 0xA4 */ Vec3 targetPoint; /* the opponent's top (Fighter_getTopPosition) */
     /* 0xB0 */ u8 unkB0[4];
-    /* 0xB4 */ s32 unkB4; /* set by the hit: from then on only the trail is drawn, and it fades */
-    /* 0xB8 */ s32 unkB8;
-    /* 0xBC */ s32 unkBC; /* the constructor's last argument */
+    /* 0xB4 */ s32 spent; /* set by the hit: from then on only the trail is drawn, and it fades */
+    /* 0xB8 */ s32 distance;
+    /* 0xBC */ s32 row; /* the constructor's last argument */
     /* 0xC0 */ s32 ticks; /* ticks so far */
-    /* 0xC4 */ s32 unkC4;
+    /* 0xC4 */ s32 phase;
     /* 0xC8 */ s32 vramY; /* the fighter's (Fighter_getVramY) */
     /* 0xCC */ s32 trailIndex; /* the newest point of trail */
-    /* 0xD0 */ s32 unkD0;
+    /* 0xD0 */ s32 trailLength;
     /* 0xD4 */ MetalGarurumonSpecial3HitboxTrail trail[16];
 } MetalGarurumonSpecial3Hitbox;
 
 void MetalGarurumonSpecial3Hitbox_drawHead(MetalGarurumonSpecial3Hitbox *this, Camera *camera);
-void func_8009CB58(MetalGarurumonSpecial3Hitbox *this, Camera *camera);
+void MetalGarurumonSpecial3Hitbox_drawTrail(MetalGarurumonSpecial3Hitbox *this, Camera *camera);
 
 /* Copies src to dst as vecCopy does: the three words read before any is stored. */
 static inline void copyVec3(Vec3 *dst, Vec3 *src) {
@@ -845,15 +855,15 @@ MetalGarurumonSpecial3Hitbox *MetalGarurumonSpecial3Hitbox_init(MetalGarurumonSp
         this->velocity.vy = y;
         this->velocity.vz = z;
     }
-    func_8007A650(opponent, &this->targetPoint);
-    this->unkB4 = 0;
-    this->unkB8 = 0;
-    this->unkBC = arg4;
+    Fighter_getTopPosition(opponent, &this->targetPoint);
+    this->spent = 0;
+    this->distance = 0;
+    this->row = arg4;
     this->ticks = 0;
-    this->unkC4 = 0;
+    this->phase = 0;
     this->vramY = Fighter_getVramY(fighter);
     this->trailIndex = -1;
-    this->unkD0 = 4;
+    this->trailLength = 4;
     for (i = 0; i < 16; i++) {
         copyVec3(&this->trail[i].position, position);
         this->trail[i].age = 16;
@@ -868,24 +878,25 @@ MetalGarurumonSpecial3Hitbox *MetalGarurumonSpecial3Hitbox_init(MetalGarurumonSp
     return this;
 }
 
-void func_8009C678(MetalGarurumonSpecial3Hitbox *this);
-void func_8009C898(MetalGarurumonSpecial3Hitbox *this);
+void MetalGarurumonSpecial3Hitbox_move(MetalGarurumonSpecial3Hitbox *this);
+void MetalGarurumonSpecial3Hitbox_addTrailPoint(MetalGarurumonSpecial3Hitbox *this);
 
-/* While 0xB4 is set, counts 0xD0 down and deletes itself at 0; otherwise runs func_8009C678 and counts 0xD0 up to 16.
+/* While spent, counts trailLength down and deletes itself at 0; otherwise runs MetalGarurumonSpecial3Hitbox_move and
+ * counts trailLength up to 16.
  * Then adds a trail point. */
 void MetalGarurumonSpecial3Hitbox_tick(MetalGarurumonSpecial3Hitbox *this) {
-    if (this->unkB4 != 0) {
-        if (--this->unkD0 <= 0) {
+    if (this->spent != 0) {
+        if (--this->trailLength <= 0) {
             entityDelete(&this->parts.entity);
             return;
         }
     } else {
-        func_8009C678(this);
-        if (++this->unkD0 > 16) {
-            this->unkD0 = 16;
+        MetalGarurumonSpecial3Hitbox_move(this);
+        if (++this->trailLength > 16) {
+            this->trailLength = 16;
         }
     }
-    func_8009C898(this);
+    MetalGarurumonSpecial3Hitbox_addTrailPoint(this);
     this->ticks++;
 }
 
@@ -901,7 +912,7 @@ static inline void MetalGarurumonSpecial3Hitbox_spray(MetalGarurumonSpecial3Hitb
 }
 
 /* On a hit: Hit_apply, pushes the struck sum on by the velocity (x * 4, up by |y| * 16), sprays particles back at
- * half the velocity, plays sound 0xB8, sets 0xB4 and leaves its side's list. */
+ * half the velocity, plays sound 0xB8, sets spent and leaves its side's list. */
 void MetalGarurumonSpecial3Hitbox_hit(MetalGarurumonSpecial3Hitbox *this, CollisionSphere *sum) {
     Vec3 spray;
     ListNode *node;
@@ -914,7 +925,7 @@ void MetalGarurumonSpecial3Hitbox_hit(MetalGarurumonSpecial3Hitbox *this, Collis
     spray.vz = -this->velocity.vz >> 1;
     MetalGarurumonSpecial3Hitbox_spray(this, &spray);
     soundControlPlaySound(&SOUND_CONTROL, 0xB8, 0);
-    this->unkB4 = 1;
+    this->spent = 1;
     /* listRemove(&this->parts.part.link), in the access order the game's compiler used */
     node = &this->parts.part.link;
     this->parts.part.link.next->prev = this->parts.part.link.prev;
@@ -923,15 +934,16 @@ void MetalGarurumonSpecial3Hitbox_hit(MetalGarurumonSpecial3Hitbox *this, Collis
     this->parts.part.link.prev = node;
 }
 
-/* Draws the hitbox (MetalGarurumonSpecial3Hitbox_drawHead) until 0xB4 is set, then its trail (func_8009CB58). */
+/* Draws the hitbox (MetalGarurumonSpecial3Hitbox_drawHead) until it is spent, then its trail
+ * (MetalGarurumonSpecial3Hitbox_drawTrail). */
 void MetalGarurumonSpecial3Hitbox_draw(MetalGarurumonSpecial3Hitbox *this, Camera *camera) {
-    if (this->unkB4 == 0) {
+    if (this->spent == 0) {
         MetalGarurumonSpecial3Hitbox_drawHead(this, camera);
     }
-    func_8009CB58(this, camera);
+    MetalGarurumonSpecial3Hitbox_drawTrail(this, camera);
 }
 
-void func_8009C678(MetalGarurumonSpecial3Hitbox *this) {
+void MetalGarurumonSpecial3Hitbox_move(MetalGarurumonSpecial3Hitbox *this) {
     Entity *target;
     s32 length;
     s32 x, y, z, vx, vy, vz, dist, step;
@@ -939,7 +951,7 @@ void func_8009C678(MetalGarurumonSpecial3Hitbox *this) {
 
     target = getEntityByHandle(this->targetHandle);
     if (target != NULL) {
-        func_8007A650((Fighter *)target, &this->targetPoint);
+        Fighter_getTopPosition((Fighter *)target, &this->targetPoint);
     }
     length = vecGetLength((VECTOR *)&this->velocity);
     x = this->position.vx;
@@ -954,13 +966,13 @@ void func_8009C678(MetalGarurumonSpecial3Hitbox *this) {
     this->position.vx = x;
     this->position.vy = y;
     this->position.vz = z;
-    this->unkB8 += length;
-    dist = this->unkB8;
-    step = this->unkC4;
+    this->distance += length;
+    dist = this->distance;
+    step = this->phase;
     switch (step) {
     case 0:
         if (dist > 0x600) {
-            this->unkC4 = 1;
+            this->phase = 1;
         }
         break;
     case 1:
@@ -971,7 +983,7 @@ void func_8009C678(MetalGarurumonSpecial3Hitbox *this) {
         this->velocity.vy = vy + d[1];
         this->velocity.vz = vz + d[2];
         if (length < 0x20) {
-            this->unkC4 = 2;
+            this->phase = 2;
         }
         break;
     case 2:
@@ -1000,8 +1012,8 @@ void func_8009C678(MetalGarurumonSpecial3Hitbox *this) {
         }
         break;
     }
-    if (this->unkB8 > 0x2000 || this->ticks > 0x96) {
-        this->unkB4 = 1;
+    if (this->distance > 0x2000 || this->ticks > 0x96) {
+        this->spent = 1;
         {
             ListNode *node = &this->parts.part.link;
             this->parts.part.link.next->prev = this->parts.part.link.prev;
@@ -1021,7 +1033,7 @@ void func_8009C678(MetalGarurumonSpecial3Hitbox *this) {
 }
 
 /* Adds the position as the newest point of the trail (age 16) and ages every point by 3. */
-void func_8009C898(MetalGarurumonSpecial3Hitbox *this) {
+void MetalGarurumonSpecial3Hitbox_addTrailPoint(MetalGarurumonSpecial3Hitbox *this) {
     MetalGarurumonSpecial3HitboxTrail *point;
     s32 i;
 
@@ -1068,7 +1080,7 @@ static inline void setTranslationMG(long *t, Vec3 *v) {
 }
 
 /* Draws the special move 3 hitbox: two textured quads of the texture page at (0x1C0, vramY) turned to the
- * velocity's angle in the xy plane at the position: the head (row unkBC of 16-high cells) and then a smaller one
+ * velocity's angle in the xy plane at the position: the head (texture row `row`, 16-high cells) and then a smaller one
  * behind it. */
 void MetalGarurumonSpecial3Hitbox_drawHead(MetalGarurumonSpecial3Hitbox *this, Camera *camera) {
     VECTOR pos;
@@ -1098,12 +1110,12 @@ void MetalGarurumonSpecial3Hitbox_drawHead(MetalGarurumonSpecial3Hitbox *this, C
     shape.color = 0x808080;
     UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0xA0;
     UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0xBF;
-    v = (this->unkBC << 4) + 0xA0;
+    v = (this->row << 4) + 0xA0;
     UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = v;
     UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = v + 0xF;
     vramY = this->vramY;
-    /* The match depends on this s32 local: written into the u16 clut directly, unkBC would be read with lhu. */
-    clutRow = this->unkBC + 0xF8;
+    /* The match depends on this s32 local: written into the u16 clut directly, row would be read with lhu. */
+    clutRow = this->row + 0xF8;
     shape.clut = getClut(0x1C0, clutRow + vramY);
     shape.tpage = getTPage(0, 0, 0x1C0, vramY);
     packet = buildPolyFT4(&shape, packet, ot, zShift);
@@ -1118,26 +1130,26 @@ void MetalGarurumonSpecial3Hitbox_drawHead(MetalGarurumonSpecial3Hitbox *this, C
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/metalgarurumon", func_8009CB58);
+INCLUDE_ASM("game/nonmatchings/fighters/metalgarurumon", MetalGarurumonSpecial3Hitbox_drawTrail);
 
-extern EntityVtable D_8006A184;
-extern VtableEntry D_8006A1AC[];
+extern EntityVtable METALGARURUMON_SPECIAL3_PROJECTILE_VTABLE;
+extern VtableEntry METALGARURUMON_SPECIAL3_PROJECTILE_HIT_VTABLE[];
 
-/* Constructs the class of virtual table D_8006A184 (and D_8006A1AC for its base at 0x18) on
- * MetalGarurumonSpecial2Projectile_init's for fighter at position, moving by velocity, with 0x6B08000 and 7 in its
+/* Constructs the special move 3's projectile (and its _HIT_VTABLE for its base at 0x18) on the special move 2
+ * projectile's for fighter at position, moving by velocity, with 0x6B08000 and 7 in its
  * base's 0x8 and 0xC. */
-MetalGarurumonSpecial2Projectile *func_8009CE8C(MetalGarurumonSpecial2Projectile *this, Fighter *fighter,
-                                                Vec3 *position, Vec3 *velocity) {
+MetalGarurumonSpecial2Projectile *MetalGarurumonSpecial3Projectile_init(MetalGarurumonSpecial2Projectile *this,
+                                                                        Fighter *fighter, Vec3 *position,
+                                                                        Vec3 *velocity) {
     MetalGarurumonSpecial2Projectile_init(this, fighter, position, velocity);
-    this->base.parts.base.vtable = D_8006A1AC;
-    this->base.parts.entity.vtable = &D_8006A184;
+    this->base.parts.base.vtable = METALGARURUMON_SPECIAL3_PROJECTILE_HIT_VTABLE;
+    this->base.parts.entity.vtable = &METALGARURUMON_SPECIAL3_PROJECTILE_VTABLE;
     Hit_set(&this->base.parts.base, 0x6B08000, 7);
     return this;
 }
 
-/* The hit of the class func_8009CE8C constructs (virtual table D_8006A1AC): the special move 2 projectile's, with the
- * spray of kind 4. */
-void func_8009CEE0(MetalGarurumonSpecial2Projectile *this, CollisionSphere *sum) {
+/* The special move 3's projectile's hit: the special move 2 projectile's, with the spray of kind 4. */
+void MetalGarurumonSpecial3Projectile_hit(MetalGarurumonSpecial2Projectile *this, CollisionSphere *sum) {
     Vec3 velocity;
     Entity *child;
 
@@ -1152,9 +1164,9 @@ void func_8009CEE0(MetalGarurumonSpecial2Projectile *this, CollisionSphere *sum)
     } while (0);
 }
 
-/* The draw of func_8009CE8C's class (virtual table D_8006A184): same two quads as
+/* The special move 3's projectile's draw: same two quads as
  * MetalGarurumonSpecial2Projectile_draw, with the main beam's UV at 0x40..0x7F and clut at vramY + 0xFA. */
-void func_8009CFBC(MetalGarurumonSpecial2Projectile *this, Camera *camera) {
+void MetalGarurumonSpecial3Projectile_draw(MetalGarurumonSpecial2Projectile *this, Camera *camera) {
     MatrixWords m;
     SVECTOR corners[4];
     PolyFT4Shape shape;
@@ -1198,7 +1210,7 @@ void func_8009CFBC(MetalGarurumonSpecial2Projectile *this, Camera *camera) {
     UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0x7F;
     UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0xA0;
     UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0xBF;
-    vramY = this->base.unkBC;
+    vramY = this->base.vramY;
     shape.clut = getClut(0x1C0, vramY + 0xFA);
     shape.tpage = getTPage(0, 1, 0x1C0, vramY);
     len = this->unkC0;
@@ -1218,66 +1230,66 @@ void func_8009CFBC(MetalGarurumonSpecial2Projectile *this, Camera *camera) {
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
 }
 
-/* Constructs an entity of the class of virtual table D_8006A15C for arg. */
-Unk8009D20C *func_8009D20C(Unk8009D20C *this, void *arg) {
+/* Constructs the special move 3's effect for fighter. */
+MetalGarurumonSpecial3Effect *MetalGarurumonSpecial3Effect_init(MetalGarurumonSpecial3Effect *this, Fighter *fighter) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_8006A15C;
-    this->unk18 = arg;
-    this->unk1C = 0;
-    this->unk20 = 0;
+    this->entity.vtable = &METALGARURUMON_SPECIAL3_EFFECT_VTABLE;
+    this->fighter = fighter;
+    this->brightness = 0;
+    this->ticks = 0;
     return this;
 }
 
-/* The tick of func_8009D20C's entity: 0x1C rises with 0x20 (by 8) for 16 ticks, holds, and from 45 on
+/* The special move 3's effect's tick: brightness rises with ticks (by 8) for 16 ticks, holds, and from 45 on
  * (at once when Fighter_isAttackIdle holds for the character) falls by 16 until the entity deletes itself. */
-void func_8009D25C(Unk8009D20C *this) {
+void MetalGarurumonSpecial3Effect_tick(MetalGarurumonSpecial3Effect *this) {
     s32 time;
 
-    if (Fighter_isAttackIdle(this->unk18)) {
-        this->unk20 = 45;
+    if (Fighter_isAttackIdle(this->fighter)) {
+        this->ticks = 45;
     }
-    time = this->unk20;
+    time = this->ticks;
     if (time <= 16) {
-        this->unk1C = time * 8;
+        this->brightness = time * 8;
     } else if (time >= 45) {
-        this->unk1C -= 16;
-        if (this->unk1C <= 0) {
+        this->brightness -= 16;
+        if (this->brightness <= 0) {
             entityDelete(&this->entity);
             return;
         }
     }
-    this->unk20++;
+    this->ticks++;
 }
 
 INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", D_8006A0F0);
 
-INCLUDE_ASM("game/nonmatchings/fighters/metalgarurumon", func_8009D308);
+INCLUDE_ASM("game/nonmatchings/fighters/metalgarurumon", MetalGarurumonSpecial3Effect_draw);
 
-extern EntityVtable D_8006A134;
+extern EntityVtable METALGARURUMON_SPECIAL3_RING_VTABLE;
 
-/* One of the 17 points of func_8009D4EC's ring: on a circle of 0x1000 at height 0, and 1.25 times as far out at
+/* One of the 17 points of the special move 3's ring: on a circle of 0x1000 at height 0, and 1.25 times as far out at
  * height -0x400. */
-typedef struct Unk8009D4ECPoint {
+typedef struct MetalGarurumonSpecial3RingPoint {
     /* 0x0 */ SVECTOR outer;
     /* 0x8 */ SVECTOR inner;
-} Unk8009D4ECPoint;
+} MetalGarurumonSpecial3RingPoint;
 
-/* The entity class of virtual table D_8006A134 (constructor func_8009D4EC, size 0x14C). */
-typedef struct Unk8009D4EC {
+/* The special move 3's ring (constructor MetalGarurumonSpecial3Ring_init, size 0x14C). */
+typedef struct MetalGarurumonSpecial3Ring {
     /* 0x000 */ Entity entity;
     /* 0x018 */ Fighter *fighter;
-    /* 0x01C */ Unk8009D4ECPoint points[17]; /* a 16th of a turn apart, the last one again at angle 0 */
+    /* 0x01C */ MetalGarurumonSpecial3RingPoint points[17]; /* a 16th of a turn apart, the last one again at angle 0 */
     /* 0x12C */ Vec3 position; /* the character's (Fighter_getPosition) */
     /* 0x138 */ u8 unk138[0x13C - 0x138];
-    /* 0x13C */ s32 unk13C; /* 0x100 at construction */
-    /* 0x140 */ s32 unk140;
+    /* 0x13C */ s32 size; /* 0x100 at construction */
+    /* 0x140 */ s32 stopped;
     /* 0x144 */ s32 unk144;
     /* 0x148 */ s32 vramY;  /* Fighter_getVramY of the character */
-} Unk8009D4EC;
+} MetalGarurumonSpecial3Ring;
 
 /* Builds the entity at the fighter's position (Fighter_getPosition) with its ring of points. The match depends on a
  * pointer to each point's outer and inner vector (the loop then walks the inner one's address). */
-Entity *func_8009D4EC(Unk8009D4EC *this, Fighter *fighter) {
+Entity *MetalGarurumonSpecial3Ring_init(MetalGarurumonSpecial3Ring *this, Fighter *fighter) {
     s32 i;
     SVECTOR *outer;
     SVECTOR *inner;
@@ -1285,11 +1297,11 @@ Entity *func_8009D4EC(Unk8009D4EC *this, Fighter *fighter) {
     s16 cos;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_8006A134;
+    this->entity.vtable = &METALGARURUMON_SPECIAL3_RING_VTABLE;
     this->fighter = fighter;
     Fighter_getPosition(fighter, &this->position);
-    this->unk13C = 0x100;
-    this->unk140 = 0;
+    this->size = 0x100;
+    this->stopped = 0;
     this->unk144 = 0;
     this->vramY = Fighter_getVramY(fighter);
     for (i = 0; i < 17; i++) {
@@ -1307,25 +1319,25 @@ Entity *func_8009D4EC(Unk8009D4EC *this, Fighter *fighter) {
     return &this->entity;
 }
 
-/* The tick of func_8009D4EC's entity: follows the character's position until Fighter_isAttackIdle holds or bit 2
+/* The special move 3's ring's tick: follows the character's position until Fighter_isAttackIdle holds or bit 2
  * of its flags (Fighter_isOnGround) clears, and deletes itself once 0x13C, growing by 0x15, reaches 0x200. */
-void func_8009D5D4(Unk8009D4EC *this) {
-    if (this->unk140 == 0) {
+void MetalGarurumonSpecial3Ring_tick(MetalGarurumonSpecial3Ring *this) {
+    if (this->stopped == 0) {
         if (Fighter_isAttackIdle(this->fighter) || !Fighter_isOnGround(this->fighter)) {
-            this->unk140++;
+            this->stopped++;
         } else {
             Fighter_getPosition(this->fighter, &this->position);
         }
     }
-    this->unk13C += 0x15;
-    if (this->unk13C >= 0x200) {
+    this->size += 0x15;
+    if (this->size >= 0x200) {
         entityDelete(&this->entity);
     }
 }
 
-/* The draw of func_8009D4EC's ring entity: spins by unk13C * 2, scales by (unk13C, 0x300 - unk13C, unk13C), and draws
- * its 16 semi-transparent quads fading with 0x200 - unk13C. */
-void func_8009D68C(Unk8009D4EC *this, Camera *camera) {
+/* The special move 3's ring's draw: spins by size * 2, scales by (size, 0x300 - size, size), and draws its 16
+ * semi-transparent quads fading with 0x200 - size. */
+void MetalGarurumonSpecial3Ring_draw(MetalGarurumonSpecial3Ring *this, Camera *camera) {
     MatrixWords m;
     PolyFT4Shape shape;
     MATRIX *mp = &m.m;
@@ -1345,15 +1357,15 @@ void func_8009D68C(Unk8009D4EC *this, Camera *camera) {
     m.words[4] = 0x1000;
     ot = camera->ot.slots;
     zShift = camera->zShift;
-    matrixSetRotationY(mp, this->unk13C * 2);
-    matrixScale(mp, this->unk13C, 0x300 - this->unk13C, this->unk13C);
+    matrixSetRotationY(mp, this->size * 2);
+    matrixScale(mp, this->size, 0x300 - this->size, this->size);
     setModelMatrix(mp);
     UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0;
     UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0xF;
     UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0x80;
     UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0x9F;
     shape.flags = 9;
-    c = 0x200 - this->unk13C;
+    c = 0x200 - this->size;
     shape.color = c | (c << 8) | (c << 16);
     vramY = this->vramY;
     shape.clut = getClut(0x1C0, vramY + 0xFF);
@@ -1378,16 +1390,16 @@ void MetalGarurumon_destroy(Entity *this, s32 flags) {
     }
 }
 
-/* The destructor of the entity class of vtable D_8006A284, which func_8009AB40 installs. */
-void func_8009D8BC(Entity *this, s32 flags) {
+/* The special move 1's effect's destructor. */
+void MetalGarurumonSpecial1Effect_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* The destructor of the entity class of vtable D_8006A25C, which func_8009B834 installs. */
-void func_8009D904(Entity *this, s32 flags) {
+/* The special move 1's start effect's destructor. */
+void MetalGarurumonSpecial1StartEffect_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1436,7 +1448,7 @@ void MetalGarurumonSpecial3Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
 
 /* A copy of the destructor of the UnkPartsEntity38 class of vtables PROJECTILE_VTABLE and PROJECTILE_HIT_VTABLE,
  * which Projectile_init installs: game has 11 identical ones. */
-void func_8009DA8C(UnkPartsEntity38 *this, s32 flags) {
+void MetalGarurumonSpecial3Projectile_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
     this->base.vtable = PROJECTILE_HIT_VTABLE;
@@ -1455,30 +1467,30 @@ void func_8009DA8C(UnkPartsEntity38 *this, s32 flags) {
     }
 }
 
-/* The destructor of the entity class of vtable D_8006A15C, which func_8009D20C installs. */
-void func_8009DB2C(Entity *this, s32 flags) {
+/* The special move 3's effect's destructor. */
+void MetalGarurumonSpecial3Effect_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* The destructor of the entity class of vtable D_8006A134, which func_8009D4EC installs. */
-void func_8009DB74(Entity *this, s32 flags) {
+/* The special move 3's ring's destructor. */
+void MetalGarurumonSpecial3Ring_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", D_8006A134);
-INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", D_8006A15C);
-INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", D_8006A184);
-INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", D_8006A1AC);
+INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", METALGARURUMON_SPECIAL3_RING_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", METALGARURUMON_SPECIAL3_EFFECT_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", METALGARURUMON_SPECIAL3_PROJECTILE_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", METALGARURUMON_SPECIAL3_PROJECTILE_HIT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", METALGARURUMON_SPECIAL3_HITBOX_HIT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", METALGARURUMON_SPECIAL3_HITBOX_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", METALGARURUMON_SPECIAL2_PROJECTILE_HIT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", METALGARURUMON_SPECIAL2_PROJECTILE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", D_8006A25C);
-INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", D_8006A284);
+INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", METALGARURUMON_SPECIAL1_START_EFFECT_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", METALGARURUMON_SPECIAL1_EFFECT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", METALGARURUMON_VTABLE);

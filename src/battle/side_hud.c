@@ -284,10 +284,10 @@ void hitCounterDraw(HitCounter *counter, u_long *ot, s32 x, s32 y) {
 
 void SideHud_drawLeft(SideHud *this, u_long *ot);
 void SideHud_drawRight(SideHud *this, u_long *ot);
-void func_80074A88(SideHud *this, Camera *camera);
+void SideHud_drawFighterMarker(SideHud *this, Camera *camera);
 
 /* Draws the side's HUD after the last slot of the camera's ordering table, the left or the mirrored right layout,
- * then its fighter's marker (func_80074A88) while it is still visible. */
+ * then its fighter's marker (SideHud_drawFighterMarker) while it is still visible. */
 void SideHud_draw(SideHud *this, Camera *camera) {
     u_long *ot;
 
@@ -299,7 +299,7 @@ void SideHud_draw(SideHud *this, Camera *camera) {
             SideHud_drawRight(this, ot);
         }
         if (this->visible) {
-            func_80074A88(this, camera);
+            SideHud_drawFighterMarker(this, camera);
         }
     }
 }
@@ -311,7 +311,7 @@ void SideHud_drawTimer(SideHud *this, u_long *ot, s32 x, s32 y);
 void SideHud_drawScore(SideHud *this, u_long *ot, s32 x, s32 y);
 void SideHud_drawHealthGauge(SideHud *this, u_long *ot, s32 x, s32 y);
 void SideHud_drawEvolutionGauge(SideHud *this, u_long *ot, s32 x, s32 y);
-void func_800749BC(SideHud *this, u_long *ot, s32 x, s32 y);
+void SideHud_drawBackdrop(SideHud *this, u_long *ot, s32 x, s32 y);
 void hitCounterDraw(HitCounter *counter, u_long *ot, s32 x, s32 y);
 
 /* Draws the left side's HUD: the timer, the gauges, the round wins and the score, then the hit counter at x 0xC8
@@ -325,7 +325,7 @@ void SideHud_drawLeft(SideHud *this, u_long *ot) {
     SideHud_drawEvolutionGauge(this, ot, 0x41, 0xCC);
     SideHud_drawRoundWins(this, ot, 0x76, 0xBE);
     SideHud_drawScore(this, ot, 0x43, 0xBE);
-    func_800749BC(this, ot, 4, 0xB8);
+    SideHud_drawBackdrop(this, ot, 4, 0xB8);
     AddPrim(ot, allocDrTpageMode(0, 0, 0xF));
     /* The match depends on the counter pointer: its address is computed before the test, as in the game. */
     counter = &this->hitCounter;
@@ -344,7 +344,7 @@ void SideHud_drawRight(SideHud *this, u_long *ot) {
     SideHud_drawEvolutionGauge(this, ot, 0xB9, 0xCC);
     SideHud_drawRoundWins(this, ot, 0xBF, 0xBE);
     SideHud_drawScore(this, ot, 0xCD, 0xBE);
-    func_800749BC(this, ot, 0xA0, 0xB8);
+    SideHud_drawBackdrop(this, ot, 0xA0, 0xB8);
     AddPrim(ot, allocDrTpageMode(0, 0, 0xF));
     hitCounterDraw(&this->hitCounter, ot + 2, 0x1C, 0x30);
     SideHud_drawPortrait(this, ot, 0x102, 0xBD);
@@ -719,7 +719,7 @@ void SideHud_drawEvolutionGlow(SideHud *this, u_long *ot, s32 x, s32 y) {
 
 /* Draws the side's 156 x 43 semi-transparent backdrop at x, y: side 0's image at u 4, v 0 of clut row 0x78, side
  * 1's at u 0, v 0x2C of row 0x79. */
-void func_800749BC(SideHud *this, u_long *ot, s32 x, s32 y) {
+void SideHud_drawBackdrop(SideHud *this, u_long *ot, s32 x, s32 y) {
     s32 clutY = this->side + 0x78;
     s32 u;
     s32 v;
@@ -749,7 +749,9 @@ void func_800749BC(SideHud *this, u_long *ot, s32 x, s32 y) {
 
 INCLUDE_RODATA("game/nonmatchings/side_hud", D_80065098);
 
-INCLUDE_ASM("game/nonmatchings/side_hud", func_80074A88);
+/* Draws the marker of the side's fighter: its position and its top (raised by its params' height) through
+ * RotTransPers, a sprite picked by Fighter_isComputer, and an arrow (D_80065098) turned toward it (ratan2). */
+INCLUDE_ASM("game/nonmatchings/side_hud", SideHud_drawFighterMarker);
 
 /* Destroys a side's HUD. */
 void SideHud_destroy(Entity *this, s32 flags) {

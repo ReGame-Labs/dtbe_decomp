@@ -76,3 +76,73 @@ func_800D6994 St01FallingObject_touchFighter
 
 # r30 agent A: the item spawner's points, as ST03_ITEM_SPAWN_POINTS (StageNature_startRound -> createItemSpawner)
 D_800D9FC4 ST01_ITEM_SPAWN_POINTS
+
+# r2: free functions. 4B14 makes 16 St01Flyer; 4ECC makes the St01StepPuffs at the walking fighters' feet; 5974
+# hides node 9, the mesh every St01FallingObject copies; 6C94 returns the falling object's mesh's local matrix
+func_800D4B14 st01_spawnFlyers
+func_800D4ECC st01_spawnStepPuffs
+func_800D5974 st01_hideFallingObjectNode
+func_800D6C94 St01FallingObject_getLocalMatrix
+# r2: the scenery's entity classes (constructor; vtable words tick / draw / destroy), named by what they do:
+# 9744: 16 sprites that bob on a sine path and fly off when a fighter comes within 0x100 (func_800D984C)
+Unk800D9744 St01Flyer
+D_800D3B44 ST01_FLYER_VTABLE
+func_800D9744 St01Flyer_init
+func_800D984C St01Flyer_tick
+func_800D9A98 St01Flyer_draw
+func_800D97F8 St01Flyer_destroy
+# 84B8: a quad at a walking fighter's feet that rises, then spreads and fades (st01_spawnStepPuffs)
+Unk800D84B8 St01StepPuff
+D_800D3BE4 ST01_STEP_PUFF_VTABLE
+func_800D84B8 St01StepPuff_init
+func_800D8650 St01StepPuff_tick
+func_800D8808 St01StepPuff_draw
+func_800D85FC St01StepPuff_destroy
+# 9158: the same rise-spread-fade quad (its tick has St01StepPuff_tick's states), made every 8 frames at a falling
+# object's position (func_800D607C)
+Unk800D9158 St01ObjectPuff
+D_800D3B6C ST01_OBJECT_PUFF_VTABLE
+func_800D9158 St01ObjectPuff_init
+func_800D92D0 St01ObjectPuff_tick
+func_800D9458 St01ObjectPuff_draw
+func_800D927C St01ObjectPuff_destroy
+# 7A94: four quads at each side's fighter's feet (StageNature_startRound makes one per side), dark once it leaves
+# the floor
+Unk800D7A94 St01FootQuads
+D_800D3C34 ST01_FOOT_QUADS_VTABLE
+func_800D7A94 St01FootQuads_init
+func_800D7BE0 St01FootQuads_tick
+func_800D7CE8 St01FootQuads_draw
+func_800D7B8C St01FootQuads_destroy
+# 6D08: a 2 by 2 square of grey quads on the floor whose grey pulses with a sine (as St01PulseGrid)
+Unk800D6D08 St01PulseSquare
+Unk800D6D08Place St01PulseSquarePlace
+D_800D3CD4 ST01_PULSE_SQUARE_VTABLE
+func_800D6D08 St01PulseSquare_init
+func_800D6E48 St01PulseSquare_tick
+func_800D6EA4 St01PulseSquare_draw
+func_800D6DF4 St01PulseSquare_destroy
+# 8994: a quad that opens and shuts at random, showing ST01_PICTURES[ST01_CHARACTER_PICTURES[character]] of each
+# side's character in turn (func_800D8C70 indexes the 0x18-byte entries; -1: not drawn)
+Unk800D8994 St01CharacterPicture
+D_800D3BBC ST01_CHARACTER_PICTURE_VTABLE
+func_800D8994 St01CharacterPicture_init
+func_800D8AF4 St01CharacterPicture_tick
+func_800D8C70 St01CharacterPicture_draw
+func_800D8AA0 St01CharacterPicture_destroy
+D_800D3A3C ST01_CHARACTER_PICTURES
+D_800DA0D8 ST01_PICTURES
+# 8E1C: two pairs of quads that flap (opposite z tilts on a fast sine, func_800D8FD4 draws both) and sway
+Unk800D8E1C St01FlappingQuads
+D_800D3B94 ST01_FLAPPING_QUADS_VTABLE
+func_800D8E1C St01FlappingQuads_init
+func_800D8F08 St01FlappingQuads_tick
+func_800D8FD4 St01FlappingQuads_draw
+func_800D8EB4 St01FlappingQuads_destroy
+# 9BF4: 13 quads StageNature_startRound places from a table, turned about y, swayed by their frames
+Unk800D9BF4 St01SwayQuad
+D_800D3B1C ST01_SWAY_QUAD_VTABLE
+func_800D9BF4 St01SwayQuad_init
+func_800D9CE4 St01SwayQuad_tick
+func_800D9CF8 St01SwayQuad_draw
+func_800D9C90 St01SwayQuad_destroy

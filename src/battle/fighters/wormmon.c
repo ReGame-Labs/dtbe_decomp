@@ -147,7 +147,7 @@ void Wormmon_spawnSpecial2Trail(Fighter *this);
 void Wormmon_special2(Fighter *this, s32 frame) {
     Fighter *opponent;
 
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     opponent = Fighter_getOpponent(this);
     switch (frame) {
     case 0: {
@@ -231,7 +231,7 @@ void Wormmon_upAttack(Fighter *this, s32 frame) {
 /* Special move 1 in the air: at frame 0 its clip, a stop and the voice; at frame 5 a push back; the hitbox at frame
  * 11; from frame 6 a rise is braked and the horizontal velocity loses 1/128 a frame. */
 void Wormmon_airSpecial1(Fighter *this, s32 frame) {
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     switch (frame) {
     case 0:
         Fighter_playActionClip(this, FIGHTER_CLIP_AIR_SPECIAL1, 0, 0, -1);
@@ -262,7 +262,7 @@ void Wormmon_airSpecial1(Fighter *this, s32 frame) {
 void Wormmon_airSpecial2(Fighter *this, s32 frame) {
     Fighter *opponent;
 
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     opponent = Fighter_getOpponent(this);
     switch (frame) {
     case 0: {
@@ -369,8 +369,10 @@ typedef struct WormmonSpecial1Hitbox {
     /* 0x0B0 */ s32 speed;       /* the velocity's length */
     /* 0x0B4 */ Vec3 velocity;
     /* 0x0C0 */ s32 velocityPad;
-    /* 0x0C4 */ VECTOR trail[7]; /* the pieces' positions: all from the position it was made at, each moves on by velocity */
-    /* 0x134 */ u8 shade[7];     /* brightness: 0x80 less 0x12 a piece, halved a tick once the piece has gone its distance */
+    /* 0x0C4 */ VECTOR trail[7]; /* the pieces' positions: all from the position it was made at, each moves on by
+                                  * velocity */
+    /* 0x134 */ u8 shade[7];     /* brightness: 0x80 less 0x12 a piece, halved a tick once the piece has gone its
+                                  * distance */
     /* 0x13B */ u8 shadePad;
     /* 0x13C */ u16 state[7];    /* 0 flying, 1 fading, 2 gone */
     /* 0x14A */ u16 statePad;
@@ -382,7 +384,7 @@ typedef struct WormmonSpecial1Hitbox {
  * the character's facing, in the fight's list for its side; seven trail pieces start at the position, each darker by
  * 0x12 than the one before, and sound 0x101. */
 WormmonSpecial1Hitbox *WormmonSpecial1Hitbox_init(WormmonSpecial1Hitbox *this, Fighter *fighter, Vec3 *position,
-                                                   Vec3 *velocity, Fight *fight) {
+                                                  Vec3 *velocity, Fight *fight) {
     VECTOR knockback;
     s32 i;
     ListNode *node;
@@ -527,10 +529,12 @@ void WormmonSpecial1Hitbox_tick(WormmonSpecial1Hitbox *this) {
     }
 }
 
-struct Unk800BA734 *func_800BA734(struct Unk800BA734 *this, Fighter *fighter, BattleSide *owner);
+struct WormmonSpecial1HitEffect *WormmonSpecial1HitEffect_init(struct WormmonSpecial1HitEffect *this,
+                                                               Fighter *fighter, BattleSide *owner);
 
 /* On a hit: Hit_apply with sum; the fighter it hit, unless it guards, is held (Fighter_hold(25)) and gets
- * func_800BA734's entity for its side; a guarding one gets a hit spark. Then the hitbox deletes itself. */
+ * WormmonSpecial1HitEffect_init's entity for its side; a guarding one gets a hit spark. Then the hitbox deletes itself.
+ */
 void WormmonSpecial1Hitbox_hit(WormmonSpecial1Hitbox *this, CollisionSphere *sum) {
     Fighter *target;
     Vec3 position;
@@ -544,10 +548,10 @@ void WormmonSpecial1Hitbox_hit(WormmonSpecial1Hitbox *this, CollisionSphere *sum
         Fighter_getPosition(target, &position);
         if (!Fighter_isGuarding(target)) {
             Fighter_hold(target, 25);
-            side = func_8007758C(target);
+            side = Fighter_getBattleSide(target);
             child = allocEntityMemory(0x4AC);
             if (child != NULL) {
-                func_800BA734(entityOperatorNewAt(0x4AC, child), this->fighter, side);
+                WormmonSpecial1HitEffect_init(entityOperatorNewAt(0x4AC, child), this->fighter, side);
             }
             entityAddSibling(&this->parts.entity, child);
         } else {
@@ -612,48 +616,51 @@ void WormmonSpecial1Hitbox_draw(WormmonSpecial1Hitbox *this, Camera *camera) {
     }
 }
 
-/* The entity class func_800BA734 constructs (virtual table D_8006C6F4): an Unk800C4F74 with 0x488 at 5/6. */
-typedef struct Unk800BA734 {
-    /* 0x000 */ Unk800C4F74 base;
+/* The special move 1's hit effect: a TransformSphere five sixths as wide. */
+typedef struct WormmonSpecial1HitEffect {
+    /* 0x000 */ TransformSphere base;
     /* 0x4A8 */ s16 vramY; /* Fighter_getVramY of the character */
-} Unk800BA734;
-extern EntityVtable D_8006C6F4;
+} WormmonSpecial1HitEffect;
+extern EntityVtable WORMMON_SPECIAL1_HIT_EFFECT_VTABLE;
 
-/* Constructs an Unk800BA734 for fighter and owner: func_800C4F74's entity, with 0x488 cut to 5/6. */
-Unk800BA734 *func_800BA734(Unk800BA734 *this, Fighter *fighter, BattleSide *owner) {
-    func_800C4F74(&this->base, owner);
-    this->base.entity.vtable = &D_8006C6F4;
+/* Constructs the special move 1's hit effect for fighter and owner: TransformSphere_init's entity, its width cut to
+ * 5/6. */
+WormmonSpecial1HitEffect *WormmonSpecial1HitEffect_init(WormmonSpecial1HitEffect *this, Fighter *fighter,
+                                                        BattleSide *owner) {
+    TransformSphere_init(&this->base, owner);
+    this->base.entity.vtable = &WORMMON_SPECIAL1_HIT_EFFECT_VTABLE;
     this->vramY = Fighter_getVramY(fighter);
-    this->base.unk488 = this->base.unk488 * 5 / 6;
+    this->base.width = this->base.width * 5 / 6;
     return this;
 }
 
-/* The tick of func_800BA734's entity: follows the side's current fighter (func_8007A650); in state 0 0x488 grows by
- * 8 until tick 5, state 1 waits until tick 9, state 2 takes 8 off 0x494 a tick and deletes the entity at 0. */
-void func_800BA7AC(Unk800BA734 *this) {
-    func_8007A650(this->base.owner->current, &this->base.position);
-    switch (this->base.unk498) {
+/* The special move 1's hit effect's tick: follows the top of the side's current fighter (Fighter_getTopPosition); phase
+ * 0 widens it by 8 until age 5, phase 1 waits until age 9, phase 2 takes 8 off the grey a tick and deletes the entity
+ * at 0. Each tick draws 10 more faces. */
+void WormmonSpecial1HitEffect_tick(WormmonSpecial1HitEffect *this) {
+    Fighter_getTopPosition(this->base.owner->current, &this->base.position);
+    switch (this->base.phase) {
     case 0:
-        this->base.unk488 += 8;
-        if (this->base.unk49C >= 5) {
-            this->base.unk498 = 1;
+        this->base.width += 8;
+        if (this->base.age >= 5) {
+            this->base.phase = 1;
         }
         break;
     case 1:
-        if (this->base.unk49C >= 9) {
-            this->base.unk498 = 2;
+        if (this->base.age >= 9) {
+            this->base.phase = 2;
         }
         break;
     case 2:
-        this->base.unk494 -= 8;
-        if (this->base.unk494 <= 0) {
+        this->base.grey -= 8;
+        if (this->base.grey <= 0) {
             entityDelete(&this->base.entity);
             return;
         }
         break;
     }
-    this->base.unk4A0 += 10;
-    this->base.unk49C++;
+    this->base.faceCount += 10;
+    this->base.age++;
 }
 
 static inline void setTranslation(long *t, Vec3 *v) {
@@ -666,7 +673,9 @@ static inline void setTranslation(long *t, Vec3 *v) {
     t[2] = z;
 }
 
-void func_800BA8AC(Unk800BA734 *this, Camera *camera) {
+/* Draws the special move 1's hit effect as TransformSphere_draw does, but an eighth wider than tall, turned twice as
+ * fast and with one 16 x 16 picture at (0x40, 0x50) of the character's texture page (vramY), in its grey. */
+void WormmonSpecial1HitEffect_draw(WormmonSpecial1HitEffect *this, Camera *camera) {
     MatrixWords m;
     PolyFT4Shape shape;
     MATRIX *mat = &m.m;
@@ -680,7 +689,7 @@ void func_800BA8AC(Unk800BA734 *this, Camera *camera) {
     s32 c;
     u16 vramY;
 
-    sy = this->base.unk488;
+    sy = this->base.width;
     setTranslation(m.m.t, &this->base.position);
     m.words[0] = ONE;
     m.words[1] = 0;
@@ -690,11 +699,11 @@ void func_800BA8AC(Unk800BA734 *this, Camera *camera) {
     sxz = sy + (sy >> 3);
     ot = camera->ot.slots;
     zShift = camera->zShift;
-    matrixRotateY(mat, this->base.unk49C << 6);
+    matrixRotateY(mat, this->base.age << 6);
     matrixScale(mat, sxz, sy, sxz);
     setModelMatrix(mat);
     face = this->base.faces;
-    count = this->base.unk4A0;
+    count = this->base.faceCount;
     UV_BYTES(shape.uv2)[0] = 0x40;
     UV_BYTES(shape.uv0)[0] = 0x40;
     UV_BYTES(shape.uv3)[0] = 0x4F;
@@ -703,7 +712,7 @@ void func_800BA8AC(Unk800BA734 *this, Camera *camera) {
     UV_BYTES(shape.uv0)[1] = 0x50;
     UV_BYTES(shape.uv3)[1] = 0x5F;
     UV_BYTES(shape.uv2)[1] = 0x5F;
-    c = this->base.unk494;
+    c = this->base.grey;
     shape.flags = 9;
     vramY = this->vramY;
     shape.color = (c | (c << 8)) | (c << 16);
@@ -879,8 +888,8 @@ void WormmonGuardEffect_draw(WormmonGuardEffect *this, Camera *camera) {
     }
 }
 
-/* The destructor of the entity class of vtable D_8006C6F4, which func_800BA734 installs. */
-void func_800BAFEC(Entity *this, s32 flags) {
+/* The special move 1's hit effect's destructor. */
+void WormmonSpecial1HitEffect_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -890,5 +899,5 @@ void func_800BAFEC(Entity *this, s32 flags) {
 INCLUDE_RODATA("game/nonmatchings/fighters/wormmon", WORMMON_GUARD_EFFECT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/wormmon", WORMMON_SPECIAL1_HITBOX_HIT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/wormmon", WORMMON_SPECIAL1_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/wormmon", D_8006C6F4);
+INCLUDE_RODATA("game/nonmatchings/fighters/wormmon", WORMMON_SPECIAL1_HIT_EFFECT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/wormmon", WORMMON_VTABLE);

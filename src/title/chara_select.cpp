@@ -86,8 +86,8 @@ void drawSelectSideStrips(u_long *ot, s32 frame);
 extern s32 SINGLE_FIGHT_STRIP_SCROLL;
 void drawSingleFightSideStrips(u_long *ot, s32 frame);
 void drawCharacterPortrait(u_long *ot, s32 x, s32 y, s32 index, s32 side);
-void func_8006E1A0(u_long *ot, s32 x, s32 y);
-void func_8006E368(u_long *ot, s32 x, s32 y);
+void drawLeftPlateShade(u_long *ot, s32 x, s32 y);
+void drawRightPlateShade(u_long *ot, s32 x, s32 y);
 void drawLeftCellInfo(u_long *ot, s32 index, s32 frame);
 void drawRightCellInfo(u_long *ot, s32 index, s32 frame);
 void drawGaugeFromRight(u_long *ot, DVECTOR pos, s32 level);
@@ -95,8 +95,8 @@ void drawGaugeFromLeft(u_long *ot, DVECTOR pos, s32 level);
 void CharacterSelectTask_drawGrid(CharacterSelectTask *task, u_long *ot, s32 x, s32 y, s32 cell0, s32 cell1,
                                   s32 frame);
 void drawSelectBackground(CharacterSelectTask *task, u_long *ot);
-void func_8006F274(u_long *ot, s32 x, s32 y, s32 flag);
-void func_8006F31C(u_long *ot, s32 x, s32 y, s32 flag);
+void func_8006F274(u_long *ot, s32 x, s32 y, s32 rookie);
+void func_8006F31C(u_long *ot, s32 x, s32 y, s32 rookie);
 void CharacterSelectTask_drawArena(CharacterSelectTask *task, u_long *ot);
 void CharacterSelectTask_pickArena(CharacterSelectTask *task);
 void func_8006FE5C(struct Unk8006FE5C *object, Camera *camera);
@@ -1010,10 +1010,11 @@ void drawCharacterPortrait(u_long *ot, s32 x, s32 y, s32 index, s32 side) {
     AddPrim(ot, tpage);
 }
 
-/* Shades the screen from its left edge to a half circle of radius 12 around (x, y): 16 black semi-transparent
- * quads, one per 1/32 turn of the arc from -1/4 to 1/4 turn. The match depends on each end's x and y computed right
- * after its table reads (sched1 then keeps the reversed counter's decrement before the second end's sin read). */
-void func_8006E1A0(u_long *ot, s32 x, s32 y) {
+/* The dark band behind the left side's cell plate: shades the screen from its left edge to a half circle of
+ * radius 12 (half the plate's height) around (x, y), the plate's right end: 16 black semi-transparent quads, one
+ * per 1/32 turn of the arc from -1/4 to 1/4 turn. The match depends on each end's x and y computed right after
+ * its table reads (sched1 then keeps the reversed counter's decrement before the second end's sin read). */
+void drawLeftPlateShade(u_long *ot, s32 x, s32 y) {
     s32 i;
 
     for (i = 0; i < 16; i++) {
@@ -1046,9 +1047,10 @@ void func_8006E1A0(u_long *ot, s32 x, s32 y) {
     AddPrim(ot, allocDrTpage(0x15));
 }
 
-/* func_8006E1A0's mirror: shades the screen from its right edge (SCREEN_WIDTH) to the half circle of radius 12
- * around (x, y). The match depends on each end's x and y computed right after its table reads, as there. */
-void func_8006E368(u_long *ot, s32 x, s32 y) {
+/* drawLeftPlateShade's mirror for the right side's plate: shades the screen from its right edge (SCREEN_WIDTH)
+ * to the half circle of radius 12 around (x, y). The match depends on each end's x and y computed right after
+ * its table reads, as there. */
+void drawRightPlateShade(u_long *ot, s32 x, s32 y) {
     s32 i;
 
     for (i = 0; i < 16; i++) {
@@ -1082,7 +1084,7 @@ void func_8006E368(u_long *ot, s32 x, s32 y) {
 }
 
 /* Draws entry index's picture (128 x 24, from GRID_CELLS) sliding in from the left with frame, then
- * func_8006E1A0 at its x and drawCharacterPortrait for the entry. */
+ * drawLeftPlateShade at its x and drawCharacterPortrait for the entry. */
 void drawLeftCellInfo(u_long *ot, s32 index, s32 frame) {
     DR_TPAGE *tpage;
     SPRT *sprt;
@@ -1110,7 +1112,7 @@ void drawLeftCellInfo(u_long *ot, s32 index, s32 frame) {
     setSemiTrans(sprt, 0);
     AddPrim(ot, sprt);
     AddPrim(ot, tpage);
-    func_8006E1A0(ot, x, 0x70);
+    drawLeftPlateShade(ot, x, 0x70);
     x = frame * 8;
     if (x > 0x80) {
         x = 0x80;
@@ -1119,7 +1121,7 @@ void drawLeftCellInfo(u_long *ot, s32 index, s32 frame) {
 }
 
 /* As drawLeftCellInfo from the right: entry index's picture slides in from the right edge (0x140) with frame,
- * then func_8006E368 at its x and drawCharacterPortrait for the entry. */
+ * then drawRightPlateShade at its x and drawCharacterPortrait for the entry. */
 void drawRightCellInfo(u_long *ot, s32 index, s32 frame) {
     DR_TPAGE *tpage;
     SPRT *sprt;
@@ -1149,7 +1151,7 @@ void drawRightCellInfo(u_long *ot, s32 index, s32 frame) {
     setSemiTrans(sprt, 0);
     AddPrim(ot, sprt);
     AddPrim(ot, tpage);
-    func_8006E368(ot, x, 0x1C);
+    drawRightPlateShade(ot, x, 0x1C);
     slide = frame * 8;
     if (slide > 0x80) {
         slide = 0x80;
@@ -1345,14 +1347,15 @@ void drawSingleFightSideStrips(u_long *ot, s32 frame) {
     AddPrim(ot, allocDrTpage(0x15));
 }
 
-/* Draws sprites 7, 14 (when flag is set) and 16 of the title's table at (x, y) in ot. */
-void func_8006F274(u_long *ot, s32 x, s32 y, s32 flag) {
+/* Draws sprites 7, 14 (for a rookie: CharacterTamers.rookie of the left side's character) and 16 of
+ * SELECT_SPRITES at (x, y) in ot. */
+void func_8006F274(u_long *ot, s32 x, s32 y, s32 rookie) {
     DVECTOR pos;
 
     pos.vx = x;
     pos.vy = y;
     drawSelectSprite(ot, &pos, 7, 0);
-    if (flag) {
+    if (rookie) {
         pos.vx = x + 0x3A;
         pos.vy = y + 0x30;
         drawSelectSprite(ot, &pos, 14, 0);
@@ -1362,14 +1365,15 @@ void func_8006F274(u_long *ot, s32 x, s32 y, s32 flag) {
     drawSelectSprite(ot, &pos, 16, 0);
 }
 
-/* Draws sprites 8, 15 (when flag is set) and 17 of the title's table at (x, y) in ot. */
-void func_8006F31C(u_long *ot, s32 x, s32 y, s32 flag) {
+/* Draws sprites 8, 15 (for a rookie, as func_8006F274) and 17 of SELECT_SPRITES at (x, y) in ot, for the right
+ * side. */
+void func_8006F31C(u_long *ot, s32 x, s32 y, s32 rookie) {
     DVECTOR pos;
 
     pos.vx = x;
     pos.vy = y;
     drawSelectSprite(ot, &pos, 8, 0);
-    if (flag) {
+    if (rookie) {
         pos.vx = x + 0xF;
         pos.vy = y + 0x30;
         drawSelectSprite(ot, &pos, 15, 0);
@@ -1406,7 +1410,7 @@ void CharacterSelectTask_drawArena(CharacterSelectTask *task, u_long *ot) {
         task->arenaSlide = 0;
         task->arenaY = 0x72;
         task->pictureHalfHeight = 0;
-        task->unkB8 = 0;
+        task->arenaSlideFrames = 0;
         task->arenaFrame = 0;
         break;
     case ARENA_STEP_SLIDE_IN:
@@ -1416,7 +1420,7 @@ void CharacterSelectTask_drawArena(CharacterSelectTask *task, u_long *ot) {
             task->arenaStep++;
             soundControlPlaySound(&SOUND_CONTROL, 0x5D, 0);
         }
-        task->unkB8++;
+        task->arenaSlideFrames++;
         break;
     case ARENA_STEP_OPEN_PICTURE:
         task->pictureHalfHeight += 2;
@@ -1430,10 +1434,10 @@ void CharacterSelectTask_drawArena(CharacterSelectTask *task, u_long *ot) {
         if (task->arenaY > 0x100) {
             task->arenaY = 0x100;
         }
-        if (--task->unkB8 < 0) {
-            task->unkB8 = 0;
+        if (--task->arenaSlideFrames < 0) {
+            task->arenaSlideFrames = 0;
         }
-        if (task->arenaY == 0x100 && task->unkB8 == 0) {
+        if (task->arenaY == 0x100 && task->arenaSlideFrames == 0) {
             task->arenaStep++;
         }
         /* fall through */

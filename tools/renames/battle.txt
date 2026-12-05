@@ -937,3 +937,340 @@ func_800D1D04 BonusMarks_draw
 func_800D1880 RaceGauges_draw
 func_80073C80 SideHud_drawPortrait
 func_80073D78 SideHud_createPortrait
+# r2: fighter.c: the fighter's accessors, physics helpers and effects (evidence: what each reads/writes, its callers)
+# 0x478 effect: started for 60 frames by hits of type 1-3 (hit word bits 24-25), shows particles by that type
+func_80077508 Fighter_clearTypeEffect
+func_80077520 Fighter_startTypeEffect
+func_80077538 Fighter_tickTypeEffect
+func_8007758C Fighter_getBattleSide
+# flags bit 1: the side has one form (its starting character does not evolve, or FIGHTER_PARAM bit 0x2)
+func_800777BC Fighter_isSingleForm
+# flags bit set by Fighter_lockSteering: FighterStateJump_steer skips one frame of air control and clears it
+func_80079AE4 Fighter_lockSteering
+func_8007782C Fighter_takeSteeringLock
+# flags bit set after the attack's cancelFrame (Fighter_runAttack), cleared each Fighter_tick
+func_80079AF8 Fighter_setCancelable
+func_80077F80 Fighter_keepOutOfWalls
+# targetRotation.vy 0x800 / 0: the poses' FIGHTER_PARAM_*_POSE_BACK / _FRONT
+func_80078834 Fighter_faceAway
+func_80078840 Fighter_faceCamera
+func_80078CE0 Fighter_getMomentum
+# s8[4][4] of 0 / -5 / +5 in a rock-paper-scissors pattern: hit type (bits 24-25) x fighter type (params bits 8-9)
+D_8006520C TYPE_MATCHUP_PERCENTS
+func_80078EB0 applyTypeMatchup
+func_80079268 Fighter_requestEndPose
+# the CutIn of the nine characters that have a tamer (CHARACTER_TAMERS), from Fighter_beginEvolutionScene
+func_80079420 Fighter_spawnEvolutionCutIn
+func_800797B8 Fighter_poseAtClipStart
+# the cooldowns Fighter_handleInput counts down before circle / triangle / R1 start special 1 / 2 / 3
+func_80079B0C Fighter_setSpecial1Cooldown
+func_80079B14 Fighter_setSpecial2Cooldown
+func_80079B1C Fighter_setSpecial3Cooldown
+func_80079C1C integrateForce
+func_80079DD8 Fighter_getRadius
+func_80079E2C Fighter_getClip
+# the opponent within a squared distance and inside a cone (getArcCos) around an axis turned by the model's matrix
+func_80079E50 Fighter_findOpponentInCone
+D_80065270 REACH_DISTANCES
+func_8007A12C Fighter_startComboReset
+func_8007A158 pushFightersApart
+func_8007A3EC getWallSide
+func_8007A718 Fighter_startDropThrough
+func_8007A650 Fighter_getTopPosition
+func_8007A6CC Fighter_getOpponentTopPosition
+func_8007A920 Fighter_getContactPoint
+func_8007ACF4 Fighter_addShape
+func_8007AEA8 Fighter_isFlinching
+func_8007BF0C TrackedHit_hitFighterObject
+D_80067AD4 FIGHTER_PART_MAPS
+# r2: game_0e.c: BattleSide's stun count (the hit applier adds to it, HIT_FLAG_STUN fills it, a full one knocks the
+# fighter down and makes it dizzy after it gets up, the dizzy state clears it), its evolution (Fighter_requestEvolution
+# asks for it; BattleSide_tick then runs the scene), the devolution once an evolved form's gauge runs out (the forms
+# swap back 16 frames later), the transform flash (sound 0x800E + TransformFlash), R1's special 3 gate (attack 3 of
+# FighterAttackIdle_attack), and the round start's call on both sides (Fight_startRound)
+func_8007F124 BattleSide_addStun
+func_8007F184 BattleSide_fillStun
+func_8007F1B8 BattleSide_clearStun
+func_8007F1C0 BattleSide_isStunFull
+func_8007F914 BattleSide_getStun
+func_8007F6FC BattleSide_requestEvolution
+func_8007F7F4 BattleSide_beginDevolution
+func_8007F7A0 BattleSide_spawnTransformFlash
+func_8007F674 BattleSide_canUseSpecial3
+func_8007F730 BattleSide_startRound
+# r2: game_0f.c: the state helpers (velocity, facing, action clip; func_8007F98C is the clear flag Fighter_runAttack
+# sets past an attack's cancel frame, so the attack states only start the next attack once it is set), and the
+# wrappers that run one fighter slot with the state's frame (each named after the FighterVtable slot it calls)
+func_8007F98C FighterState_cannotCancel
+func_8007FBB0 FighterState_getVelocity
+func_8007FBBC FighterState_faceLeft
+func_8007FBF4 FighterState_faceRight
+func_8007FC50 FighterState_playActionClip
+func_80082770 FighterState_getState
+func_8007FCB8 FighterState_runIntro
+func_8007FCFC FighterState_runGetUp
+func_8007FD40 FighterState_runWalkLeft
+func_8007FD84 FighterState_runWalkRight
+func_8007FDC8 FighterState_runDashLeft
+func_8007FE0C FighterState_runDashRight
+func_8007FE50 FighterState_runJump
+func_8007FE94 FighterState_runCrouch
+func_8007FED8 FighterState_runGuard
+func_8007FF1C FighterState_runCrouchGuard
+func_8007FF60 FighterState_runDizzy
+func_8007FFA4 FighterState_runFlinch
+func_8007FFE8 FighterState_runAirFlinch
+func_8008002C FighterState_runAttack1
+func_80080070 FighterState_runAttack2
+func_800800B4 FighterState_runAttack3
+func_800800F8 FighterState_runUpAttack
+func_8008013C FighterState_runDashAttack
+func_80080180 FighterState_runCrouchAttack
+func_800801C4 FighterState_runThrow
+func_80080208 FighterState_runSpecial1
+func_8008024C FighterState_runSpecial2
+func_80080290 FighterState_runSpecial3
+func_800802D4 FighterState_runAirSpecial3
+func_80080318 FighterState_runAirAttack
+func_8008035C FighterState_runAirUpAttack
+func_800803A0 FighterState_runAirSideAttack
+func_800803E4 FighterState_runAirSpecial1
+func_80080428 FighterState_runAirSpecial2
+# r2: game_0f.c: the states round 1 left: the walk (FIGHTER_STATE_WALK_LEFT/RIGHT, a single side press, the walkLeft/
+# walkRight slots; the dash is built on its constructor), the dizzy state (FIGHTER_STATE_DIZZY, entered from the get-up
+# with a full stun count, the dizzy slot, its end clears the stun), the poses (FIGHTER_STATE_END_POSE / WIN_POSE and
+# their clips, from Fighter_applyPose), the attack idle's four starts (attack 0 by clip and input, 1-3 the specials),
+# and the attack chain's three links (ATTACK1-3, MOVE_ATTACK1-3; slot 0x30 goes on to the next link)
+D_80067F94 FIGHTER_STATE_WALK_VTABLE
+func_80080FDC FighterStateWalk_init
+func_80081054 FighterStateWalk_tick
+func_800811B8 FighterStateWalk_jump
+Unk80081874 FighterStateDizzy
+D_80067E44 FIGHTER_STATE_DIZZY_VTABLE
+func_80081874 FighterStateDizzy_init
+func_800818B8 FighterStateDizzy_tick
+func_80081998 FighterStateDizzy_hit
+D_8006811C FIGHTER_STATE_POSE_VTABLE
+func_80080778 FighterStatePose_init
+func_80080730 FighterStatePose_initEndPose
+func_800807AC FighterStatePose_initWinPose
+func_80080C5C FighterStateJump_initWithState
+func_80081A20 FighterAttackIdle_initWithState
+func_80081B84 FighterAttackIdle_startAttack
+func_80081E18 FighterAttackIdle_startSpecial1
+func_80081EEC FighterAttackIdle_startSpecial2
+func_80081FC4 FighterAttackIdle_startSpecial3
+D_80067D94 FIGHTER_STATE_CHAIN_VTABLE
+D_80067D54 FIGHTER_STATE_CHAIN2_VTABLE
+D_80067D14 FIGHTER_STATE_CHAIN3_VTABLE
+func_8008230C FighterStateChain_initAttack1
+func_80082690 FighterStateChain2_init
+func_800826E8 FighterStateChain3_init
+func_800825AC FighterStateChain_attack
+func_8008263C FighterStateChain_hit
+func_8008261C FighterStateChain_next
+func_80082670 FighterStateChain2_next
+func_800827E4 FighterStateChain3_attack
+# r2: game_0f.c: the attack states' steps, pointers to member functions (0xFFFF0000, function) of the slot runners,
+# named after the function each holds (FighterStateAttack_init / FighterStateChain_init take them)
+D_80067C44 FIGHTER_STATE_RUN_AIR_UP_ATTACK
+D_80067C4C FIGHTER_STATE_RUN_AIR_SIDE_ATTACK
+D_80067C54 FIGHTER_STATE_RUN_AIR_ATTACK
+D_80067C5C FIGHTER_STATE_RUN_DASH_ATTACK
+D_80067C64 FIGHTER_STATE_RUN_CROUCH_ATTACK
+D_80067C6C FIGHTER_STATE_RUN_THROW
+D_80067C74 FIGHTER_STATE_RUN_UP_ATTACK
+D_80067CCC FIGHTER_STATE_RUN_AIR_SPECIAL1
+D_80067CD4 FIGHTER_STATE_RUN_SPECIAL1
+D_80067CDC FIGHTER_STATE_RUN_AIR_SPECIAL2
+D_80067CE4 FIGHTER_STATE_RUN_SPECIAL2
+D_80067CEC FIGHTER_STATE_RUN_AIR_SPECIAL3
+D_80067CF4 FIGHTER_STATE_RUN_SPECIAL3
+D_80067CFC FIGHTER_STATE_RUN_ATTACK1
+D_80067D04 FIGHTER_STATE_RUN_ATTACK2
+D_80067D0C FIGHTER_STATE_RUN_ATTACK3
+# r2: battle_scene.c: Fight's helpers. The group at 0x5C holds the evolving fighter (its only adder is
+# Fighter_beginEvolutionScene) and the fight waits while it is not empty; flag bit 2 is set from the round's result
+# to its start (Fight_playRound, Fight_startRound), and the stages stop their scenery while either holds.
+# 0x258 is the map's turn about z (st02 turns it; the items read it), 0x25C the map's parent Transform it rotates,
+# 0x2A4 the up vector given to setTerrainUp
+func_8006EFFC Fight_getUp
+func_8006F0E4 Fight_addEvolutionEntity
+func_8006F104 Fight_isEvolutionPlaying
+func_8006F124 Fight_setRoundEnding
+func_8006F144 Fight_isPlayHeld
+func_8006F1C4 Fight_setMapAngle
+func_800733A8 Fight_getMapAngle
+# called by Fight_load for a side with altColor: the fighters' palette row tinted by ALT_COLOR_TINTS into the next
+# rows (NO_TINT for the sides without altColor)
+func_8006F414 loadAltColorPalettes
+D_80064F44 ALT_COLOR_TINTS
+D_80064F40 NO_TINT
+D_80064D38 FIGHTER_CLUT_RECT
+# Fight_updateSides' two steps: the fighters pushed apart (fighter.c's pusher on both) and the hits between them
+func_800708C4 Fight_pushFightersApart
+func_800708F4 Fight_checkHits
+# the knock-out twin of Fight_playTimeUpWin (the KO message, slow motion, the win pose)
+func_80071894 Fight_playKnockOutWin
+# castMapRay without moving the end to the hit: whether the segment hits the map's collision lines
+func_80072FE0 testMapRay
+# debug drawings: a cross of random color at a point, and two of them joined by a line (no caller)
+func_80073024 Fight_drawDebugMark
+func_80073130 Fight_drawDebugSegment
+# r2: game_0k.c: the bonus HUD (BonusFight_spawnModeHud's entities; the modes are st07's ball shoot, st08's evolution
+# race and st09's jewel hunt). BonusHud is the entity + fight that the gauges and the timer share; slots 0x08 tick,
+# 0x10 draw, 0x18 destroy
+Unk800D1328 BonusHud
+# the gauges of modes 0 and 2 (gauges over gaugeMax) and mode 1's gauges (counts over countMax, RaceGauges_draw)
+func_800D1328 BonusGauges_init
+func_800D1370 BonusGauges_destroy
+func_800D13C4 BonusGauges_draw
+D_8006E12C BONUS_GAUGES_VTABLE
+func_800D17E4 RaceGauges_init
+func_800D182C RaceGauges_destroy
+D_8006E104 RACE_GAUGES_VTABLE
+# mode 0's ten marks a side (BonusMarks_draw); its tick counts its frames
+Unk800D1C50 BonusMarks
+func_800D1C50 BonusMarks_init
+func_800D1C9C BonusMarks_destroy
+func_800D1CF0 BonusMarks_tick
+D_8006E0B4 BONUS_MARKS_VTABLE
+# the two boards that print a figure a side ("%06d" scores in mode 2, "%03d" counts in mode 1) over copies of two
+# palettes whose entries 7 and 8 pulse; one layout (BonusBoard)
+Unk800D1F8C BonusBoard
+func_800D1F8C BonusScoreBoard_init
+func_800D2034 BonusScoreBoard_destroy
+func_800D2088 BonusScoreBoard_draw
+D_8006E08C BONUS_SCORE_BOARD_VTABLE
+func_800D23C4 RaceCountBoard_init
+func_800D246C RaceCountBoard_destroy
+func_800D24C0 RaceCountBoard_draw
+D_8006E064 RACE_COUNT_BOARD_VTABLE
+# BonusFight's accessors (no callers; st09 inlines setGauge) and the score helper nothing calls
+func_800D326C BonusFight_isHolding
+func_800D3284 BonusFight_setGauge
+func_800D3294 BonusFight_setCount
+func_800D32A4 BonusFight_setGaugeMax
+func_800D32AC BonusFight_setCountMax
+func_800D0C9C BonusFight_addFighterScore
+# BonusFight_startRound's nodes: their rest matrices (meshSceneGetLocalMatrix) and random turns, and the ring entity,
+# and BonusFight_tickScenery's per-frame turn of each (meshSceneSetLocalMatrix)
+func_800D0F7C BonusFight_initNodes
+func_800D110C BonusFight_animateNodes
+# r2: hud.c / side_hud.c: the score tally's draws (its digits from SCORE_TALLY_DECIMAL_PLACES, its sliding bars of
+# semi-transparent red POLY_F4), the font's tpage added after the glyphs, and a side HUD's backdrop sprite and the
+# marker over its fighter (RotTransPers of the fighter's top, the sprite picked by Fighter_isComputer, an arrow by
+# ratan2 toward it)
+func_800CEB0C ScoreTally_drawNumber
+func_800CE240 ScoreTally_drawBars
+func_800CED10 drawSemiTransRect
+func_800D008C addFontTpage
+func_800749BC SideHud_drawBackdrop
+func_80074A88 SideHud_drawFighterMarker
+# r2: game_0g.c: the flare (two shaded quads turned about a random axis, their length a half sine of the age over
+# the life; TransformFlash_spawnFlare, the item effect's and the fighters' glows derive from it)
+func_800C3CFC Flare_init
+func_800C3E64 Flare_tick
+func_800C3ED0 Flare_draw
+func_800C6D04 Flare_destroy
+D_8006D40C FLARE_VTABLE
+Unk800C3CFC Flare
+# r2: game_0g.c: the ring of 12 sprites (PARTICLE_ANIMS row 10) Fighter_dizzy spawns over the head; its tick
+# deletes it once the fighter's body state is no longer FIGHTER_STATE_DIZZY
+func_800C3960 DizzyRing_init
+func_800C39C8 DizzyRing_tick
+func_800C3B40 DizzyRing_draw
+func_800C6CBC DizzyRing_destroy
+D_8006D434 DIZZY_RING_VTABLE
+D_8006D1CC DIZZY_RING_CORNERS
+Unk800C3960 DizzyRing
+# r2: game_0g.c: the guard flash (Fighter_spawnGuardFlash's class; createHitSpark builds it when Fighter_isGuarding),
+# its out-of-line constructor and the two inlined ones; the grey spin particle's inlined constructor
+func_800C6B70 GuardFlash_init
+func_800C35D4 GuardFlash_draw
+func_800C6B1C GuardFlash_destroy
+D_8006D4D4 GUARD_FLASH_VTABLE
+func_8006D4D4_initSized GuardFlash_initInline
+func_8006D4D4_init GuardFlash_initDefaultInline
+func_8006D574_init SpinParticle_initGreyInline
+# r2: game_0g.c: the sphere of an evolution (16 rings of 6 vertices, pole to pole) TransformFlash adds at its frame 8
+func_800C4F74 TransformSphere_init
+func_800C52C4 TransformSphere_tick
+func_800C5480 TransformSphere_draw
+func_800C6E34 TransformSphere_destroy
+D_8006D36C TRANSFORM_SPHERE_VTABLE
+D_8006D728 TRANSFORM_SPHERE_CLUT_ROWS
+Unk800C4F74 TransformSphere
+# r2: game_0g.c: the emitter whose particles fill a ball of radius spread round its position and drift out by 1/32
+# of their offset (ParticleImplosion's twin, inwards; ParticleBurst's start at the centre)
+func_800C6088 ParticleCloud_init
+func_800C6134 ParticleCloud_tick
+func_800C6F4C ParticleCloud_destroy
+D_8006D2EC PARTICLE_CLOUD_VTABLE
+# r2: game_0i.c: the healing item (kinds 11 to 13: Item_giveTo adds life, the spawner's healCooldown holds them)
+func_800C9CA0 HealItem_init
+func_800C9CEC HealItem_tick
+func_800CB5E4 HealItem_destroy
+D_8006DAC0 HEAL_ITEM_VTABLE
+# r2: game_0i.c: the hidden item (kinds 2, 4 to 7): made half a turn round (its back shown) with its slot's bit 2;
+# a hit reveals it (it turns back face up, 150 more frames) and only then can it be taken
+func_800C9AF4 HiddenItem_init
+func_800C9B5C HiddenItem_tick
+func_800C9BA4 HiddenItem_touch
+func_800C9C58 HiddenItem_reveal
+func_800CB59C HiddenItem_destroy
+D_8006DAF0 HIDDEN_ITEM_VTABLE
+Unk800C9AF4 HiddenItem
+# r2: game_0i.c: the bomb item (kind 14, and 11 to 13 while the healing ones are held): set off by a fighter's
+# touch or at 150 frames old, it bursts (ParticleBurst, sound 0x4D, radius 0x100) and knocks down who touches it
+func_800C9D0C BombItem_init
+func_800C9D74 BombItem_tick
+func_800CA1B4 BombItem_draw
+func_800CA028 BombItem_touch
+func_800CB62C BombItem_destroy
+D_8006DA90 BOMB_ITEM_VTABLE
+Unk800C9D0CParticle BombItemParticle
+Unk800C9D0C BombItem
+# r2: game_0i.c: the items' draws: kinds 0 to 10 a card (a 0x100 x 0x180 quad turned about ITEM_CARD_AXIS, its
+# picture drawn only face up), 11 to 13 one square sprite; the touch helpers
+func_800C9288 Item_drawCard
+func_800C9140 Item_drawSprite
+D_8006D874 ITEM_SPRITE_CORNERS
+D_8006D894 ITEM_CARD_AXIS
+D_8006D8A4 ITEM_CARD_CORNERS
+D_8006D8C4 ITEM_CARD_PICTURE_CORNERS
+func_800C8F34 Item_applyKnockback
+func_800C8F7C Item_isAttackedBy
+Unk800C8DFCVtable ItemVtable
+Unk800C8DFC ItemView
+# r2: game_0i.c: what updateItemEffect spawns: the aura of effects 1 and 2 (4 quads round the fighter's point,
+# growing and fading or shrinking and brightening), the flare of effects 4 to 6, the sparkles of effect 3; effect 3's
+# forced buttons (battle_scene's input)
+func_800C7C08 spawnItemEffectAura
+func_800CAACC ItemEffectAura_init
+func_800CABE8 ItemEffectAura_tick
+func_800CACB4 ItemEffectAura_draw
+func_800CAB94 ItemEffectAura_destroy
+D_8006DA18 ITEM_EFFECT_AURA_VTABLE
+Unk800CAACC ItemEffectAura
+func_800C7C9C spawnItemEffectFlare
+func_800CAEF0 ItemEffectFlare_init
+func_800CB674 ItemEffectFlare_destroy
+D_8006D9F0 ITEM_EFFECT_FLARE_VTABLE
+func_800C7E1C throwItemEffectSparkles
+func_800C9938 applyItemEffectToButtons
+# r2: game_0i.c: the type effect at Fighter 0x478 (Fighter_takeHit starts it with the hit's type 1-3 for 60 frames):
+# its update and the grey spin particle it puffs while the fighter flinches or is knocked down
+func_800C99B0 updateTypeEffect
+func_800C811C emitTypeEffectPuff
+# r2: game_0i.c: the piece ItemProjectile_throwPiece throws (a Particle on ITEM_PROJECTILE_PIECE_ANIMS, turned)
+func_800CB338 ItemProjectilePiece_init
+func_800CB3CC ItemProjectilePiece_draw
+func_800CB75C ItemProjectilePiece_destroy
+D_8006D980 ITEM_PROJECTILE_PIECE_VTABLE
+Unk800CB338 ItemProjectilePiece
+# r2: game_0i.c: item kind pools (bytes; HealItem = kinds 11-13, BombItem = 14)
+D_8006D788 ITEM_POOL_ALL
+D_8006D798 ITEM_POOL_NO_HEAL_OR_BOMB
+D_8006D7A4 ITEM_POOL_HEAL_OR_BOMB
+D_8006D7B4 ITEM_POOL_HEAL

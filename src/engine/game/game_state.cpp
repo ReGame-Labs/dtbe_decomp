@@ -263,7 +263,7 @@ void gameStatePickFighterSounds(GameState *gameState) {
     s32 side;
 
     for (side = 0; side < FIGHTER_COUNT; side++) {
-        s16 *table = gameState->fighters[side].tamer ? D_800102D4 : D_80010304;
+        s16 *table = gameState->fighters[side].tamer ? FIGHTER_SOUNDS_TAMER_1 : FIGHTER_SOUNDS_TAMER_0;
         s32 sound = table[gameState->fighters[side].character];
 
         if (sound) {
@@ -460,9 +460,9 @@ s32 gameStateSetSecretOpponent(GameState *gameState) {
     return 1;
 }
 
-/* save.unk8, whose meaning is unknown. */
-s32 func_8001DECC(GameState *gameState) {
-    return gameState->save.unk8;
+/* Whether the options turned the fights' time limit off. */
+s32 gameStateHasNoTimeLimit(GameState *gameState) {
+    return gameState->save.noTimeLimit;
 }
 
 /* Whether the progress changed since it was saved. */
@@ -684,9 +684,9 @@ INCLUDE_RODATA("main/nonmatchings/game/game_state", DEMO_CHARACTERS);
 
 INCLUDE_RODATA("main/nonmatchings/game/game_state", CHARACTER_HOMES);
 
-INCLUDE_RODATA("main/nonmatchings/game/game_state", D_800102D4);
+INCLUDE_RODATA("main/nonmatchings/game/game_state", FIGHTER_SOUNDS_TAMER_1);
 
-INCLUDE_RODATA("main/nonmatchings/game/game_state", D_80010304);
+INCLUDE_RODATA("main/nonmatchings/game/game_state", FIGHTER_SOUNDS_TAMER_0);
 
 INCLUDE_RODATA("main/nonmatchings/game/game_state", CHARACTER_GROUPS);
 

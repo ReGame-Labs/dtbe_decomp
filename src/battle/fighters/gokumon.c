@@ -223,7 +223,7 @@ void Gokumon_throw(Fighter *this, s32 frame) {
         VECTOR offset = D_8006CD0C;
         Entity *spray;
 
-        func_8007A6CC(this, &pos);
+        Fighter_getOpponentTopPosition(this, &pos);
         spray = allocEntityMemory(0x48);
         if (spray != NULL) {
             ParticleSpray_init(entityOperatorNewAt(0x48, spray),
@@ -255,8 +255,8 @@ void Gokumon_throw(Fighter *this, s32 frame) {
 void Gokumon_spawnSpecial1Hitbox(Fighter *this);
 
 /* Special move 1: Fighter's, braking to a stop; frame 0 a hit of flag 0x800000 without knockback, 4 invulnerable frames
- * and voice 0x118; frame 4 the hitbox and func_80079B0C(0x3C); frame 14 the trails (8, 0x10, special color); the model
- * parts 0x20 hit. */
+ * and voice 0x118; frame 4 the hitbox and Fighter_setSpecial1Cooldown(0x3C); frame 14 the trails (8, 0x10, special
+ * color); the model parts 0x20 hit. */
 void Gokumon_special1(Fighter *this, s32 frame) {
     Fighter_special1(this, frame);
     Fighter_accelerateTo(this, 0);
@@ -272,7 +272,7 @@ void Gokumon_special1(Fighter *this, s32 frame) {
     }
     if (frame == 4) {
         Gokumon_spawnSpecial1Hitbox(this);
-        func_80079B0C(this, 0x3C);
+        Fighter_setSpecial1Cooldown(this, 0x3C);
     }
     if (frame == 14) {
         Gokumon_spawnTrails(this, 8, 0x10, Gokumon_getSpecialTrailColor(this));
@@ -328,7 +328,7 @@ void Gokumon_special2(Fighter *this, s32 frame) {
     Entity *child;
 
     Fighter_special2(this, frame);
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     opponent = Fighter_getOpponent(this);
     switch (frame) {
     case 0:
@@ -462,7 +462,7 @@ void Gokumon_spawnSpecial3Hitbox(Fighter *this) {
 
 /* The special move 3's reach, unless the opponent is getting up, dizzy or held (US: or the round is over): an
  * opponent more than 0x200 away across and not 0x300 above is pushed 0xE38 farther along x; else, when it guards and
- * is within both fighters' func_80079DD8 plus 0x200, the fighter gets 2 invulnerable frames. The match depends on
+ * is within both fighters' Fighter_getRadius plus 0x200, the fighter gets 2 invulnerable frames. The match depends on
  * one if per state (an || chain folds 0xF and 0x10 into a range test) and on the push picked into a local. */
 void func_800C00EC(Fighter *this) {
     Fighter *opponent;
@@ -491,8 +491,8 @@ void func_800C00EC(Fighter *this) {
         return;
     }
 #endif
-    func_8007A650(this, (Vec3 *)&delta);
-    func_8007A6CC(this, &point);
+    Fighter_getTopPosition(this, (Vec3 *)&delta);
+    Fighter_getOpponentTopPosition(this, &point);
     /* The match depends on the vecSubInPlace shape: read delta whole, subtract, then store. */
     x = delta.vx;
     y = delta.vy;
@@ -510,7 +510,7 @@ void func_800C00EC(Fighter *this) {
     }
     if (Fighter_isGuarding(opponent)) {
         delta.vz = 0;
-        if (func_80079DD8(this) + func_80079DD8(opponent) + 0x200 >= vecGetLength(&delta)) {
+        if (Fighter_getRadius(this) + Fighter_getRadius(opponent) + 0x200 >= vecGetLength(&delta)) {
             this->invulnerableFrames = 2;
         }
     }
@@ -1003,12 +1003,13 @@ void GokumonSpecial3Hitbox_destroy(GokumonSpecial3Hitbox *this, s32 flags) {
     }
 }
 
-void func_800C12A4();
-void func_800C1180();
+void GokumonSpecial3Hitbox_spawnParticles();
+void GokumonSpecial3Hitbox_setPulse();
 
-/* Updates Gokumon's special move 3 hitbox: detaches its collision shape once the owner's attack ends or hits body
- * state 0x13, grows unk298 to > 0x80 before attaching the shape and advancing state, ticks func_800C12A4 in state 1,
- * shrinks unk298 in state 2 until destroyed, and calls func_800C1180 while advancing unk294 and pulses. */
+/* Updates Gokumon's special move 3 hitbox: detaches its collision shape once the owner's attack ends or hits body state
+ * 0x13, grows unk298 to > 0x80 before attaching the shape and advancing state, ticks
+ * GokumonSpecial3Hitbox_spawnParticles in state 1, shrinks unk298 in state 2 until destroyed, and calls
+ * GokumonSpecial3Hitbox_setPulse while advancing unk294 and pulses. */
 void GokumonSpecial3Hitbox_tick(GokumonSpecial3Hitbox *this, void *arg) {
     s32 idle = 0;
 
@@ -1040,7 +1041,7 @@ void GokumonSpecial3Hitbox_tick(GokumonSpecial3Hitbox *this, void *arg) {
             }
             break;
         case 1:
-            func_800C12A4(this, arg);
+            GokumonSpecial3Hitbox_spawnParticles(this, arg);
             break;
         case 2:
             this->unk298 -= 8;
@@ -1053,31 +1054,31 @@ void GokumonSpecial3Hitbox_tick(GokumonSpecial3Hitbox *this, void *arg) {
             }
             break;
     }
-    func_800C1180(this, arg);
+    GokumonSpecial3Hitbox_setPulse(this, arg);
     this->unk294 += 0x100;
     this->pulses++;
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/gokumon", D_8006CD70);
+INCLUDE_RODATA("game/nonmatchings/fighters/gokumon", GOKUMON_SPECIAL3_PULSES);
 
-typedef struct Unk8006CD70 {
+typedef struct GokumonSpecial3Pulse {
     /* 0x0 */ s32 radius;
     /* 0x4 */ s32 yOffset;
     /* 0x8 */ u32 hitFlags;
-} Unk8006CD70;
+} GokumonSpecial3Pulse;
 
-extern Unk8006CD70 D_8006CD70[3];
+extern GokumonSpecial3Pulse GOKUMON_SPECIAL3_PULSES[3];
 
 /* Updates GokumonSpecial3Hitbox's collision sphere and hit properties for the current pulse, and aims knockback away
  * from its owner's position toward the opponent. */
-void func_800C1180(GokumonSpecial3Hitbox *this) {
+void GokumonSpecial3Hitbox_setPulse(GokumonSpecial3Hitbox *this) {
     Vec3 pos;
     VECTOR kb;
     Hit *hit;
     s32 pulses = this->pulses;
-    Unk8006CD70 *table = D_8006CD70;
+    GokumonSpecial3Pulse *table = GOKUMON_SPECIAL3_PULSES;
     u8 isSixth;
-    Unk8006CD70 *entry = &table[pulses % 3];
+    GokumonSpecial3Pulse *entry = &table[pulses % 3];
     u32 flags;
 
     this->parts.part.radius = entry->radius;
@@ -1095,7 +1096,7 @@ void func_800C1180(GokumonSpecial3Hitbox *this) {
     Hit_setKnockback(hit, &kb);
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/gokumon", func_800C12A4);
+INCLUDE_ASM("game/nonmatchings/fighters/gokumon", GokumonSpecial3Hitbox_spawnParticles);
 
 #define UV_BYTES(uv) ((u8 *)&(uv))
 
@@ -1173,26 +1174,25 @@ void GokumonSpecial3Hitbox_draw(GokumonSpecial3Hitbox *this, Camera *camera) {
     PRIM_BUFFER_FREE = packet;
 }
 
-/* the frame of func_800C16F8's sprite */
+/* the special move 3 particle's sprite frame */
 extern SpriteAnimRow D_8006CD94;
 
-/* the virtual table of func_800C16F8's sprite class */
-extern EntityVtable D_8006CDAC;
+extern EntityVtable GOKUMON_SPECIAL3_PARTICLE_VTABLE;
 
 INCLUDE_RODATA("game/nonmatchings/fighters/gokumon", D_8006CD94);
 
-/* Constructs a sprite entity of the class of vtable D_8006CDAC: Particle_init with the frame D_8006CD94, size 0x40
+/* Constructs the special move 3's particle: Particle_init with the frame D_8006CD94, size 0x40
  * and grey. */
-Particle *func_800C16F8(Particle *this, VECTOR *pos, VECTOR *vel, s32 flags) {
+Particle *GokumonSpecial3Particle_init(Particle *this, VECTOR *pos, VECTOR *vel, s32 flags) {
     Particle_init(this, &D_8006CD94, pos, vel, 0x40, 0x808080, flags);
-    this->entity.vtable = &D_8006CDAC;
+    this->entity.vtable = &GOKUMON_SPECIAL3_PARTICLE_VTABLE;
     return this;
 }
 
-/* The draw of func_800C16F8's sprite: a square of side 2 * size around the origin, placed at the sprite's position by a
- * translation matrix, with buildPolyFT4.
- * The match depends on the matrix built as matrixInitTranslationVec does, reading the position through a pointer. */
-void func_800C1758(Particle *this, Camera *camera) {
+/* The special move 3's particle's draw: a square of side 2 * size around the origin, placed at the sprite's position by
+ * a translation matrix, with buildPolyFT4. The match depends on the matrix built as matrixInitTranslationVec does,
+ * reading the position through a pointer. */
+void GokumonSpecial3Particle_draw(Particle *this, Camera *camera) {
     MatrixWords m;
     SVECTOR corners[4];
     PolyFT4Shape shape;
@@ -1246,7 +1246,7 @@ void func_800C1888(Entity *this, s32 flags) {
 
 /* A copy of the destructor of the entity class of vtable PARTICLE_VTABLE, which Particle_init,
  * Particle_initById and Particle_initStill install: game has 15 identical ones. */
-void func_800C18D0(Entity *this, s32 flags) {
+void GokumonSpecial3Particle_destroy(Entity *this, s32 flags) {
     this->vtable = &PARTICLE_VTABLE;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
@@ -1254,7 +1254,7 @@ void func_800C18D0(Entity *this, s32 flags) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/gokumon", D_8006CDAC);
+INCLUDE_RODATA("game/nonmatchings/fighters/gokumon", GOKUMON_SPECIAL3_PARTICLE_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/gokumon", GOKUMON_SPECIAL3_HITBOX_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/gokumon", GOKUMON_SPECIAL1_HITBOX_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/gokumon", D_8006CE24);

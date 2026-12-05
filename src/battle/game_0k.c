@@ -15,28 +15,29 @@
 
 extern EntityVtable D_8006E014;
 extern EntityVtable CONFETTI_VTABLE;
-extern EntityVtable D_8006E064;
-extern EntityVtable D_8006E08C;
-extern EntityVtable D_8006E0B4;
+extern EntityVtable RACE_COUNT_BOARD_VTABLE;
+extern EntityVtable BONUS_SCORE_BOARD_VTABLE;
+extern EntityVtable BONUS_MARKS_VTABLE;
 extern EntityVtable BONUS_TIMER_VTABLE;
-extern EntityVtable D_8006E104;
-extern EntityVtable D_8006E12C;
+extern EntityVtable RACE_GAUGES_VTABLE;
+extern EntityVtable BONUS_GAUGES_VTABLE;
 extern VtableEntry BONUS_FIGHT_VTABLE[];
 extern u8 STR_FORMAT_6D[];
 extern u8 STR_FORMAT_3D[]; /* "%03d" */
 
-/* The entity classes that BonusFight_spawnModeHud and BonusFight_spawnTimer make for
- * the fight: D_8006E12C, D_8006E104, BONUS_TIMER_VTABLE, and D_8006E0B4 with a
- * field more. */
-typedef struct Unk800D1328 {
+/* A bonus HUD entity that draws from its fight: the gauges (BonusGauges, RaceGauges) and the timer (BonusTimer) that
+ * BonusFight_spawnModeHud and BonusFight_spawnTimer make. */
+typedef struct BonusHud {
     /* 0x00 */ Entity entity;
-    /* 0x18 */ Fight *unk18;
-} Unk800D1328;
-typedef struct Unk800D1C50 {
+    /* 0x18 */ Fight *fight; /* a BonusFight */
+} BonusHud;
+
+/* Mode 0's (st07) marks board: a BonusHud with a frame count. */
+typedef struct BonusMarks {
     /* 0x00 */ Entity entity;
-    /* 0x18 */ Fight *unk18;
-    /* 0x1C */ s16 unk1C;
-} Unk800D1C50;
+    /* 0x18 */ Fight *fight; /* a BonusFight */
+    /* 0x1C */ s16 frames;   /* counted by its tick; nothing reads it */
+} BonusMarks;
 
 /* The confetti at the winner's position (Confetti_init, virtual table CONFETTI_VTABLE, 0x12E0 bytes): 128 spinning
  * triangles of 4 colors that fall from 0x400 above the ground and start again from the top at the winner's x. */
@@ -69,7 +70,7 @@ void BonusFight_destroy(BonusFight *this, s32 flags) {
 
 void BonusFight_spawnModeHud(BonusFight *this, s32 mode);
 void BonusFight_spawnTimer(Fight *this);
-void func_800D0F7C(BonusFight *this);
+void BonusFight_initNodes(BonusFight *this);
 
 /* Starts a bonus game's round: the arena's bounds, the fighters' start positions, the mode's HUD and timer, the
  * clock (3000 frames, 900 in the target game), and a full gauge for the fighters that evolve. */
@@ -102,7 +103,7 @@ void BonusFight_startRound(BonusFight *this) {
     this->counts[1] = 0;
     this->counts[0] = 0;
     this->base.modeFlags |= FIGHT_MODE_BONUS;
-    func_800D0F7C(this);
+    BonusFight_initNodes(this);
     BonusFight_spawnTimer(&this->base);
     BonusFight_spawnModeHud(this, (u16)(this->base.arena - ARENA_BONUS)); /* the bonus game */
     this->result = BONUS_RESULT_PLAYING;
@@ -152,8 +153,8 @@ static inline void Fighter_clearForce(Fighter *fighter) {
 }
 
 /* The bonus fight's frame: the base's tick; a held fighter stays at its holdPos at rest until its clip ends
- * (func_80079AE4 each frame), then it is let go at rest; and both fighters regain life (0x10000 a frame), the ones
- * that evolve gauge too. The match depends on the three inlines taking the fighter (fighters[i] read once for each
+ * (Fighter_lockSteering each frame), then it is let go at rest; and both fighters regain life (0x10000 a frame), the
+ * ones that evolve gauge too. The match depends on the three inlines taking the fighter (fighters[i] read once for each
  * of the copy, the velocity and the force). */
 void BonusFight_tick(BonusFight *this) {
     Fighter *fighters[2];
@@ -170,7 +171,7 @@ void BonusFight_tick(BonusFight *this) {
                 Fighter_setLastPosition(fighters[i], &this->holdPos[i]);
                 Fighter_clearVelocity(fighters[i]);
                 Fighter_clearForce(fighters[i]);
-                func_80079AE4(fighters[i]);
+                Fighter_lockSteering(fighters[i]);
             } else {
                 Fighter_clearVelocity(fighters[i]);
                 Fighter_clearForce(fighters[i]);
@@ -186,16 +187,16 @@ void BonusFight_tick(BonusFight *this) {
     }
 }
 
-void func_800D110C(BonusFight *this);
+void BonusFight_animateNodes(BonusFight *this);
 
 /* The bonus fight's own part of a frame (FIGHT_VTABLE's tickScenery): a light grey backdrop, the base's step and
- * func_800D110C; once there is a result the clock holds at 1 and, after resultDelay frames, the result runs: a win
- * stops the round when its message is gone (and then goes on as a draw), a draw goes to the ending when its message
- * is gone, the ending waits 60 frames, then the round stops. */
+ * BonusFight_animateNodes; once there is a result the clock holds at 1 and, after resultDelay frames, the result
+ * runs: a win stops the round when its message is gone (and then goes on as a draw), a draw goes to the ending when
+ * its message is gone, the ending waits 60 frames, then the round stops. */
 void BonusFight_tickScenery(BonusFight *this) {
     displaySetClearColor(CURRENT_DISPLAY, 0xF0, 0xF0, 0xF0);
     Fight_tickScenery(&this->base);
-    func_800D110C(this);
+    BonusFight_animateNodes(this);
     if (this->result == BONUS_RESULT_PLAYING) {
         return;
     }
@@ -235,16 +236,16 @@ void BonusFight_prepareNextRound(BonusFight *this) {
 Confetti *Confetti_init(Confetti *this, Fight *scene, Vec3 *origin);
 Entity *bonusShowWinner(Fight *fight, s32 side);
 
-/* Ends the bonus game with a winner: the winner's win pose (func_80079268 on the loser), confetti at its position,
- * its win message (bonusShowWinner) whose handle it keeps, the fighters frozen and the clock held, the result set,
- * the arena's bonus game unlocked (USA: and the winner's bonus added to its score), the camera on the winner, and
+/* Ends the bonus game with a winner: the winner's win pose (Fighter_requestEndPose on the loser), confetti at its
+ * position, its win message (bonusShowWinner) whose handle it keeps, the fighters frozen and the clock held, the result
+ * set, the arena's bonus game unlocked (USA: and the winner's bonus added to its score), the camera on the winner, and
  * the arena's win jingle. */
 void BonusFight_endWithWinner(BonusFight *this, Fighter *winner, Fighter *loser) {
     Vec3 position;
     s32 side;
 
     Fighter_requestWinPose(winner);
-    func_80079268(loser);
+    Fighter_requestEndPose(loser);
     side = Fighter_getSide(winner);
     Fight_addStageEntity(&this->base,
                          NEW_ENTITY(sizeof(Confetti), Confetti_init, &this->base, Fighter_getPosition(winner, &position)));
@@ -322,8 +323,8 @@ void BonusFight_holdFighter(BonusFight *this, u16 side) {
 }
 
 /* Ends the bonus game in a draw, as Fight_playDraw without its wait: plays sounds 0x8009 and 0x42, runs
- * func_80079268 on both sides' fighters, shows the DRAW GAME message and keeps its handle, freezes the fighters,
- * holds the clock and sets the result. */
+ * Fighter_requestEndPose on both sides' fighters, shows the DRAW GAME message and keeps its handle, freezes the
+ * fighters, holds the clock and sets the result. */
 void BonusFight_endInDraw(BonusFight *this) {
     Fighter *fighter0;
     Fighter *fighter1;
@@ -332,8 +333,8 @@ void BonusFight_endInDraw(BonusFight *this) {
     soundControlPlaySound(&SOUND_CONTROL, 0x42, 0);
     fighter0 = Fight_getFighter(&this->base, 0);
     fighter1 = Fight_getFighter(&this->base, 1);
-    func_80079268(fighter0);
-    func_80079268(fighter1);
+    Fighter_requestEndPose(fighter0);
+    Fighter_requestEndPose(fighter1);
     this->messageHandle = entityGetHandle(
         Fight_addEntity(&this->base, BattleMessage_init(entityOperatorNew(0x59C), BATTLE_MESSAGE_DRAW_GAME, 0)));
     Fight_freezeFighters(&this->base);
@@ -348,20 +349,19 @@ void BonusFight_addMark(BonusFight *this, s16 side) {
 }
 
 /* Adds points plus the fighter's side's bonus score to the fighter's score (Fighter_addScore); nothing calls it. */
-void func_800D0C9C(BonusFight *this, Fighter *fighter, u16 points) {
+void BonusFight_addFighterScore(BonusFight *this, Fighter *fighter, u16 points) {
     Fighter_addScore(fighter, this->scores[(u16)Fighter_getSide(fighter)] + points);
 }
 
-Unk800D1328 *func_800D1328(Unk800D1328 *this, Fight *arg);
-Unk800D1328 *func_800D17E4(Unk800D1328 *this, Fight *arg);
-Unk800D1C50 *func_800D1C50(Unk800D1C50 *this, Fight *arg);
-Unk800D1F8C *func_800D1F8C(Unk800D1F8C *this, Fight *owner);
-Unk800D1F8C *func_800D23C4(Unk800D1F8C *this, Fight *owner);
+BonusHud *BonusGauges_init(BonusHud *this, Fight *fight);
+BonusHud *RaceGauges_init(BonusHud *this, Fight *fight);
+BonusMarks *BonusMarks_init(BonusMarks *this, Fight *fight);
+BonusBoard *BonusScoreBoard_init(BonusBoard *this, Fight *owner);
+BonusBoard *RaceCountBoard_init(BonusBoard *this, Fight *owner);
 
 /* Clears both sides' gauges, marks and scores, then adds the HUD entities of the mode, the bonus game (the arena
- * less ARENA_BONUS): st07's the gauges of D_8006E12C and the marks of D_8006E0B4, st08's the count gauges of
- * D_8006E104 and the count board of func_800D23C4, st09's the gauges of D_8006E12C and the score board of
- * func_800D1F8C. */
+ * less ARENA_BONUS): st07's BonusGauges and BonusMarks, st08's RaceGauges and RaceCountBoard, st09's BonusGauges and
+ * BonusScoreBoard. */
 void BonusFight_spawnModeHud(BonusFight *this, s32 mode) {
     Entity *entity;
     s32 side;
@@ -379,31 +379,31 @@ void BonusFight_spawnModeHud(BonusFight *this, s32 mode) {
     }
     switch (mode) {
     case BONUS_GAME_BASKETBALL:
-        entity = NEW_ENTITY(0x1C, func_800D1328, &this->base);
+        entity = NEW_ENTITY(0x1C, BonusGauges_init, &this->base);
         if (entity != NULL) {
             Fight_addEntity(&this->base, entity);
         }
-        entity = NEW_ENTITY(0x20, func_800D1C50, &this->base);
+        entity = NEW_ENTITY(0x20, BonusMarks_init, &this->base);
         if (entity != NULL) {
             Fight_addEntity(&this->base, entity);
         }
         break;
     case BONUS_GAME_EVOLUTION_RACE:
-        entity = NEW_ENTITY(0x1C, func_800D17E4, &this->base);
+        entity = NEW_ENTITY(0x1C, RaceGauges_init, &this->base);
         if (entity != NULL) {
             Fight_addEntity(&this->base, entity);
         }
-        entity = NEW_ENTITY(0x70, func_800D23C4, &this->base);
+        entity = NEW_ENTITY(0x70, RaceCountBoard_init, &this->base);
         if (entity != NULL) {
             Fight_addEntity(&this->base, entity);
         }
         break;
     case BONUS_GAME_TARGET:
-        entity = NEW_ENTITY(0x1C, func_800D1328, &this->base);
+        entity = NEW_ENTITY(0x1C, BonusGauges_init, &this->base);
         if (entity != NULL) {
             Fight_addEntity(&this->base, entity);
         }
-        entity = NEW_ENTITY(0x70, func_800D1F8C, &this->base);
+        entity = NEW_ENTITY(0x70, BonusScoreBoard_init, &this->base);
         if (entity != NULL) {
             Fight_addEntity(&this->base, entity);
         }
@@ -411,7 +411,7 @@ void BonusFight_spawnModeHud(BonusFight *this, s32 mode) {
     }
 }
 
-Unk800D1328 *BonusTimer_init(Unk800D1328 *this, Fight *fight);
+BonusHud *BonusTimer_init(BonusHud *this, Fight *fight);
 
 /* Adds the bonus game's timer (BonusTimer) to the fight, when it was allocated. */
 void BonusFight_spawnTimer(Fight *this) {
@@ -422,21 +422,24 @@ void BonusFight_spawnTimer(Fight *this) {
     }
 }
 
-INCLUDE_ASM("game/nonmatchings/game_0k", func_800D0F7C);
+/* Sets up the round's 8 nodes: keeps each one's place from its mesh scene matrix (meshSceneGetLocalMatrix), gives
+ * some a random turn (Fight_random, by node), and adds the ring entity of D_8006E014 as a stage entity. */
+INCLUDE_ASM("game/nonmatchings/game_0k", BonusFight_initNodes);
 
-INCLUDE_ASM("game/nonmatchings/game_0k", func_800D110C);
+/* Turns the 8 nodes a step each frame, through their mesh scene matrices (meshSceneSetLocalMatrix). */
+INCLUDE_ASM("game/nonmatchings/game_0k", BonusFight_animateNodes);
 
-/* Constructs an entity of the class of virtual table D_8006E12C, for the fight. */
-Unk800D1328 *func_800D1328(Unk800D1328 *this, Fight *arg) {
+/* Constructs the gauges of modes 0 and 2 for the fight. */
+BonusHud *BonusGauges_init(BonusHud *this, Fight *fight) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_8006E12C;
-    this->unk18 = arg;
+    this->entity.vtable = &BONUS_GAUGES_VTABLE;
+    this->fight = fight;
     return this;
 }
 
-/* The destructor of the entity class of vtable D_8006E12C, which func_800D1328 installs. */
-void func_800D1370(Entity *this, s32 flags) {
-    this->vtable = &D_8006E12C;
+/* Destroys the gauges of modes 0 and 2. */
+void BonusGauges_destroy(Entity *this, s32 flags) {
+    this->vtable = &BONUS_GAUGES_VTABLE;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -444,14 +447,14 @@ void func_800D1370(Entity *this, s32 flags) {
 }
 
 /* The fight a bonus HUD of BonusFight_spawnModeHud was made for. */
-static inline BonusFight *modeHudOwner(Unk800D1328 *this) {
-    return (BonusFight *)this->unk18;
+static inline BonusFight *modeHudOwner(BonusHud *this) {
+    return (BonusFight *)this->fight;
 }
 
 /* Draws the gauges of modes 0 and 2 (st07, st09) unless hudHidden: each side's frame (side 0's mirrored), its bar
  * out to gauges[side] over gaugeMax (120 wide when full, semi-transparent, redder as it fills) and a
  * semi-transparent grey band behind both (draw mode 0x45). */
-void func_800D13C4(Unk800D1328 *this, Camera *camera) {
+void BonusGauges_draw(BonusHud *this, Camera *camera) {
     BonusFight *fight = modeHudOwner(this);
     u_long *ot;
     POLY_FT4 *poly;
@@ -515,17 +518,17 @@ void func_800D13C4(Unk800D1328 *this, Camera *camera) {
     AddPrim(ot, mode);
 }
 
-/* Constructs an entity of the class of virtual table D_8006E104, for the fight. */
-Unk800D1328 *func_800D17E4(Unk800D1328 *this, Fight *arg) {
+/* Constructs the evolution race's gauges for the fight. */
+BonusHud *RaceGauges_init(BonusHud *this, Fight *fight) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_8006E104;
-    this->unk18 = arg;
+    this->entity.vtable = &RACE_GAUGES_VTABLE;
+    this->fight = fight;
     return this;
 }
 
-/* The destructor of the entity class of vtable D_8006E104, which func_800D17E4 installs. */
-void func_800D182C(Entity *this, s32 flags) {
-    this->vtable = &D_8006E104;
+/* Destroys the evolution race's gauges. */
+void RaceGauges_destroy(Entity *this, s32 flags) {
+    this->vtable = &RACE_GAUGES_VTABLE;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -535,7 +538,7 @@ void func_800D182C(Entity *this, s32 flags) {
 /* Draws the evolution race's (mode 1, st08) gauges unless hudHidden: each side's frame (side 1's mirrored), a
  * cover over the part its count has not filled yet (0x74 wide at 0, none at countMax) and a semi-transparent grey
  * band behind both (draw mode 0x45). */
-void RaceGauges_draw(Unk800D1328 *this, Camera *camera) {
+void RaceGauges_draw(BonusHud *this, Camera *camera) {
     BonusFight *fight = modeHudOwner(this);
     u_long *ot;
     POLY_FT4 *poly;
@@ -594,39 +597,39 @@ void RaceGauges_draw(Unk800D1328 *this, Camera *camera) {
     AddPrim(ot, mode);
 }
 
-/* Constructs an entity of the class of virtual table D_8006E0B4, for the fight. */
-Unk800D1C50 *func_800D1C50(Unk800D1C50 *this, Fight *arg) {
+/* Constructs mode 0's marks board for the fight. */
+BonusMarks *BonusMarks_init(BonusMarks *this, Fight *fight) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_8006E0B4;
-    this->unk18 = arg;
-    this->unk1C = 0;
+    this->entity.vtable = &BONUS_MARKS_VTABLE;
+    this->fight = fight;
+    this->frames = 0;
     return this;
 }
 
-/* The destructor of the entity class of vtable D_8006E0B4, which func_800D1C50 installs. */
-void func_800D1C9C(Entity *this, s32 flags) {
-    this->vtable = &D_8006E0B4;
+/* Destroys the marks board. */
+void BonusMarks_destroy(Entity *this, s32 flags) {
+    this->vtable = &BONUS_MARKS_VTABLE;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* Adds 1 to 0x1C each time its group gathers it (the gather of D_8006E0B4). */
-void func_800D1CF0(Unk800D1C50 *this) {
-    this->unk1C++;
+/* The marks board's tick: counts its frames. */
+void BonusMarks_tick(BonusMarks *this) {
+    this->frames++;
 }
 
 /* The owner of the marks board, as the BonusFight it is (the constructor takes a Fight). */
-static inline BonusFight *marksOwner(Unk800D1C50 *this) {
-    return (BonusFight *)this->unk18;
+static inline BonusFight *marksOwner(BonusMarks *this) {
+    return (BonusFight *)this->fight;
 }
 
 /* Draws mode 0's (st07) marks board: for each of a side's ten marks still unset, a 16 x 16 frame (the picture at
  * (0, 0x40) of texture page 10, semi-transparent), in two rows of five under the side's gauge: side 0's from the
  * left, side 1's from the right and mirrored. The match depends on left, the picture's left u, held in a variable
  * (the game keeps 0 in a register) and on the frame written out in both branches (an inline draws it otherwise). */
-void BonusMarks_draw(Unk800D1C50 *this, Camera *camera) {
+void BonusMarks_draw(BonusMarks *this, Camera *camera) {
     u_long *ot = camera->ot.head;
     u8 left = 0;
     POLY_FT4 *poly;
@@ -672,13 +675,12 @@ void BonusMarks_draw(Unk800D1C50 *this, Camera *camera) {
     }
 }
 
-/* Constructs an Unk800D1F8C (vtable D_8006E08C) of owner: copies the 16-color palettes at x 640, y 245 and 244 of
- * VRAM. */
-Unk800D1F8C *func_800D1F8C(Unk800D1F8C *this, Fight *owner) {
+/* Constructs mode 2's (st09) score board for owner: copies the 16-color palettes at x 640, y 245 and 244 of VRAM. */
+BonusBoard *BonusScoreBoard_init(BonusBoard *this, Fight *owner) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_8006E08C;
+    this->entity.vtable = &BONUS_SCORE_BOARD_VTABLE;
     this->owner = owner;
-    this->unk68 = 0;
+    this->frame = 0;
     this->clutRects[0].x = 0x280;
     this->clutRects[0].y = 0xF5;
     this->clutRects[0].w = 0x10;
@@ -692,17 +694,17 @@ Unk800D1F8C *func_800D1F8C(Unk800D1F8C *this, Fight *owner) {
     return this;
 }
 
-/* The destructor of the entity class of vtable D_8006E08C, which func_800D1F8C installs. */
-void func_800D2034(Entity *this, s32 flags) {
-    this->vtable = &D_8006E08C;
+/* Destroys the score board. */
+void BonusScoreBoard_destroy(Entity *this, s32 flags) {
+    this->vtable = &BONUS_SCORE_BOARD_VTABLE;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* The owner of a score board, as the BonusFight it is (game_classes.h types it Fight). */
-static inline BonusFight *paletteOwner(Unk800D1F8C *this) {
+/* The owner of a board, as the BonusFight it is (game_classes.h types it Fight). */
+static inline BonusFight *paletteOwner(BonusBoard *this) {
     return (BonusFight *)this->owner;
 }
 
@@ -716,7 +718,7 @@ INCLUDE_RODATA("game/nonmatchings/game_0k", STR_FORMAT_6D);
 /* Draws mode 2's (st09) score board: unless the HUD is hidden, prints the two sides' scores (shadowed); once it is
  * hidden, pulses entries 7 and 8 of the leading side's palette; then draws two 120 by 24 sprites of the
  * palettes. */
-void func_800D2088(Unk800D1F8C *this, Camera *camera) {
+void BonusScoreBoard_draw(BonusBoard *this, Camera *camera) {
     TextPrinter printer;
     u_long *ot;
     u32 level, green, blue; /* a grey pulsing with the counter at 0x68: red, green and blue */
@@ -747,7 +749,7 @@ void func_800D2088(Unk800D1F8C *this, Camera *camera) {
     printer.printer.y = 20;
     printerPrint(&printer.printer, STR_FORMAT_6D, paletteOwner(this)->scores[1]);
 
-    level = (u8)((COS_SIN_TABLE[((u16)this->unk68 << 7) & 0xFFF].sin >> 9) + 23);
+    level = (u8)((COS_SIN_TABLE[((u16)this->frame << 7) & 0xFFF].sin >> 9) + 23);
     green = level >> 1;
     blue = level >> 2;
     color = level | (green << 5) | (blue << 10);
@@ -794,20 +796,19 @@ void func_800D2088(Unk800D1F8C *this, Camera *camera) {
     setSemiTrans(sprt, 1);
     AddPrim(ot, sprt);
     AddPrim(ot, tpage);
-    this->unk68++;
+    this->frame++;
     /* The match depends on the destructor taking the printer through a variable set here: gcse then reuses
      * the first &printer in a second register (fp), as g++ passes a local's address to its destructor. */
     base = &printer.printer;
     printerDestroy(base, DESTROY_BASES);
 }
 
-/* Constructs an Unk800D1F8C (vtable D_8006E064) of owner: copies the 16-color palettes at x 640, y 250 and 248 of
- * VRAM. */
-Unk800D1F8C *func_800D23C4(Unk800D1F8C *this, Fight *owner) {
+/* Constructs mode 1's (st08) count board for owner: copies the 16-color palettes at x 640, y 250 and 248 of VRAM. */
+BonusBoard *RaceCountBoard_init(BonusBoard *this, Fight *owner) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_8006E064;
+    this->entity.vtable = &RACE_COUNT_BOARD_VTABLE;
     this->owner = owner;
-    this->unk68 = 0;
+    this->frame = 0;
     this->clutRects[0].x = 0x280;
     this->clutRects[0].y = 0xFA;
     this->clutRects[0].w = 0x10;
@@ -821,9 +822,9 @@ Unk800D1F8C *func_800D23C4(Unk800D1F8C *this, Fight *owner) {
     return this;
 }
 
-/* The destructor of the entity class of vtable D_8006E064, which func_800D23C4 installs. */
-void func_800D246C(Entity *this, s32 flags) {
-    this->vtable = &D_8006E064;
+/* Destroys the count board. */
+void RaceCountBoard_destroy(Entity *this, s32 flags) {
+    this->vtable = &RACE_COUNT_BOARD_VTABLE;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -834,7 +835,7 @@ INCLUDE_RODATA("game/nonmatchings/game_0k", STR_FORMAT_3D);
 
 /* Draws mode 1's (st08) count board: unless the HUD is hidden, prints the two sides' counts (shadowed), pulses
  * entries 7 and 8 of the palette of a side whose count is 0, and draws two 96 by 24 sprites of the palettes. */
-void func_800D24C0(Unk800D1F8C *this, Camera *camera) {
+void RaceCountBoard_draw(BonusBoard *this, Camera *camera) {
     TextPrinter printer;
     u_long *ot;
     u32 level, green, blue; /* a grey pulsing with the counter at 0x68: red, green and blue */
@@ -866,7 +867,7 @@ void func_800D24C0(Unk800D1F8C *this, Camera *camera) {
     printerPrint(&printer.printer, STR_FORMAT_3D, paletteOwner(this)->counts[1]);
 
     /* The match depends on green and blue in their own variables (the bright color adds 4 to each). */
-    level = (u8)((COS_SIN_TABLE[((u16)this->unk68 << 7) & 0xFFF].sin >> 9) + 23);
+    level = (u8)((COS_SIN_TABLE[((u16)this->frame << 7) & 0xFFF].sin >> 9) + 23);
     green = level >> 1;
     blue = level >> 2;
     color = level | (green << 5) | (blue << 10);
@@ -911,16 +912,16 @@ void func_800D24C0(Unk800D1F8C *this, Camera *camera) {
     setSemiTrans(sprt, 1);
     AddPrim(ot, sprt);
     AddPrim(ot, tpage);
-    this->unk68++;
-    base = &printer.printer; /* as in func_800D2088 */
+    this->frame++;
+    base = &printer.printer; /* as in BonusScoreBoard_draw */
     printerDestroy(base, DESTROY_BASES);
 }
 
 /* Constructs the bonus game's timer, which prints the fight's seconds left. */
-Unk800D1328 *BonusTimer_init(Unk800D1328 *this, Fight *fight) {
+BonusHud *BonusTimer_init(BonusHud *this, Fight *fight) {
     entityInit(&this->entity, 0);
     this->entity.vtable = &BONUS_TIMER_VTABLE;
-    this->unk18 = fight;
+    this->fight = fight;
     return this;
 }
 
@@ -935,9 +936,9 @@ void BonusTimer_destroy(Entity *this, s32 flags) {
 
 /* Draws the bonus game's seconds left (timeLeft / 30, 0 to 99) printed "%02d" as two 12x16 digits of the HUD
  * texture's row at v 0x58, from (148, 203); nothing while the bonus HUD is hidden. */
-void BonusTimer_draw(Unk800D1328 *this, Camera *camera) {
+void BonusTimer_draw(BonusHud *this, Camera *camera) {
     u8 text[8];
-    BonusFight *fight = (BonusFight *)this->unk18;
+    BonusFight *fight = (BonusFight *)this->fight;
     u_long *ot;
     DR_TPAGE *mode;
     s32 seconds;
@@ -1076,13 +1077,13 @@ static inline s16 getSinInline(s32 angle) {
     return COS_SIN_TABLE[angle & 0xFFF].sin;
 }
 
-/* The entity class of virtual table D_8006E014 (func_800D2E98, 0xE0 bytes, made by func_800D0F7C): a ring of 12
- * points around the origin that its draw (func_800D2FE8) turns into quads. */
+/* The entity class of virtual table D_8006E014 (func_800D2E98, 0xE0 bytes, made by BonusFight_initNodes): a ring of
+ * 12 points around the origin that its draw (func_800D2FE8) turns into quads. */
 typedef struct Unk800D2E98 {
     /* 0x00 */ Entity entity;
     /* 0x18 */ Fight *scene;
     /* 0x1C */ VECTOR points[12]; /* radius 608 (19/128 of the unit), z -64 */
-    /* 0xDC */ s16 unkDC;         /* func_800D0F7C passes 2 */
+    /* 0xDC */ s16 unkDC;         /* BonusFight_initNodes passes 2 */
 } Unk800D2E98;
 
 /* Constructs the ring: its 12 points at every twelfth of a turn.
@@ -1121,36 +1122,36 @@ INCLUDE_RODATA("game/nonmatchings/game_0k", D_8006DFF4);
 INCLUDE_ASM("game/nonmatchings/game_0k", func_800D2FE8);
 
 /* Returns whether the side's fighter is held; no caller found. */
-s16 func_800D326C(BonusFight *this, u16 side) {
+s16 BonusFight_isHolding(BonusFight *this, u16 side) {
     return this->holding[side];
 }
 
 /* Sets the side's gauge; no caller found (st09 inlines it). */
-void func_800D3284(BonusFight *this, s32 side, s32 value) {
+void BonusFight_setGauge(BonusFight *this, s32 side, s32 value) {
     this->gauges[side] = value;
 }
 
 /* Sets the side's count; no caller found. */
-void func_800D3294(BonusFight *this, s32 side, s32 value) {
+void BonusFight_setCount(BonusFight *this, s32 side, s32 value) {
     this->counts[side] = value;
 }
 
 /* Sets the gauges' maximum; nothing calls it. */
-void func_800D32A4(BonusFight *this, s32 value) {
+void BonusFight_setGaugeMax(BonusFight *this, s32 value) {
     this->gaugeMax = value;
 }
 
 /* Sets the counts' maximum; nothing calls it. */
-void func_800D32AC(BonusFight *this, s32 value) {
+void BonusFight_setCountMax(BonusFight *this, s32 value) {
     this->countMax = value;
 }
 
 INCLUDE_RODATA("game/nonmatchings/game_0k", D_8006E014);
 INCLUDE_RODATA("game/nonmatchings/game_0k", CONFETTI_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0k", D_8006E064);
-INCLUDE_RODATA("game/nonmatchings/game_0k", D_8006E08C);
-INCLUDE_RODATA("game/nonmatchings/game_0k", D_8006E0B4);
+INCLUDE_RODATA("game/nonmatchings/game_0k", RACE_COUNT_BOARD_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/game_0k", BONUS_SCORE_BOARD_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/game_0k", BONUS_MARKS_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/game_0k", BONUS_TIMER_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0k", D_8006E104);
-INCLUDE_RODATA("game/nonmatchings/game_0k", D_8006E12C);
+INCLUDE_RODATA("game/nonmatchings/game_0k", RACE_GAUGES_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/game_0k", BONUS_GAUGES_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/game_0k", BONUS_FIGHT_VTABLE);

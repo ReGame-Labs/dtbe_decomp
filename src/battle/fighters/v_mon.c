@@ -82,7 +82,7 @@ void VMon_attack3(Fighter *this, s32 frame) {
     Attack *attack;
     s32 *lunge;
 
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     params = Fighter_getParams(this);
     attack = &params->attacks[2];
     lunge = &params->attacks[2].lungeX;
@@ -118,7 +118,8 @@ void VMon_attack3(Fighter *this, s32 frame) {
 }
 
 /* Throw: Fighter's; at frame 0 the opponent is held (26) flinching and both fighters stop; at frame 26, if on the
- * ground and func_80079E50 finds a target, hits the opponent forward and down and spawns a hit spark, else stops. */
+ * ground and Fighter_findOpponentInCone finds a target, hits the opponent forward and down and spawns a hit spark, else
+ * stops. */
 void VMon_throw(Fighter *this, s32 frame) {
     Fighter *opponent;
 
@@ -146,7 +147,7 @@ void VMon_throw(Fighter *this, s32 frame) {
         VECTOR zero;
         HitSpark *spark;
 
-        target = func_80079E50(this, &AXIS_Z, 0x40000, 0x2AA);
+        target = Fighter_findOpponentInCone(this, &AXIS_Z, 0x40000, 0x2AA);
         if (Fighter_isOnGround(this) && target != NULL) {
             push.vx = Fighter_getFacing(this) * 10920;
             push.vy = -0x38E0;
@@ -178,7 +179,7 @@ void VMon_throw(Fighter *this, s32 frame) {
 void VMon_special1(Fighter *this, s32 frame) {
     Fighter *opponent;
 
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     opponent = Fighter_getOpponent(this);
     switch (frame) {
     case 0: {
@@ -191,7 +192,7 @@ void VMon_special1(Fighter *this, s32 frame) {
         this->force.vx += push * Fighter_getFacing(this);
         drop = ((s64)this->mass * 0x31C4) >> 16;
         this->force.vy -= drop;
-        func_80079B0C(this, 28);
+        Fighter_setSpecial1Cooldown(this, 28);
         Fighter_playVoice(this, 0xFF);
         break;
     }
@@ -223,13 +224,13 @@ void VMon_special1(Fighter *this, s32 frame) {
 }
 
 /* Special move 1 in the air: at frame 0 tilted 0x180 toward the facing, its clip, a push forward and down, hits of kind
- * 3 and the voice; part 2 hits from frame 2 (0x85A81A00), the effect at 4, no part from 17; the force brakes 1/64 of the
- * horizontal velocity after frame 0. */
+ * 3 and the voice; part 2 hits from frame 2 (0x85A81A00), the effect at 4, no part from 17; the force brakes 1/64 of
+ * the horizontal velocity after frame 0. */
 void VMon_airSpecial1(Fighter *this, s32 frame) {
     s32 push;
     s32 drop;
 
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     switch (frame) {
     case 0:
         if (Fighter_getFacing(this) > 0) {
@@ -244,7 +245,7 @@ void VMon_airSpecial1(Fighter *this, s32 frame) {
         /* The match depends on the downward push in its own local, like the forward one. */
         drop = ((s64)this->mass * 0x1C70) >> 16;
         this->force.vy += drop;
-        func_80079B0C(this, 28);
+        Fighter_setSpecial1Cooldown(this, 28);
         this->hitKind = 3;
         Fighter_playVoice(this, 0xFF);
         break;
@@ -270,7 +271,7 @@ void VMon_airSpecial1(Fighter *this, s32 frame) {
 void VMon_special2(Fighter *this, s32 frame) {
     Fighter *opponent;
 
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     opponent = Fighter_getOpponent(this);
     switch (frame) {
     case 0: {
@@ -331,7 +332,7 @@ void VMon_special2(Fighter *this, s32 frame) {
     Fighter_setAttackParts(this, 12);
     if (Fighter_isActionClipDone(this)) {
         this->attackParts = 0;
-        func_80079B14(this, 5);
+        Fighter_setSpecial2Cooldown(this, 5);
     }
 }
 

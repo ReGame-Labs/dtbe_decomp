@@ -13,15 +13,15 @@
 #include "engine/gfx/sprite.h"
 
 SeraphimonSpecial2Effect *SeraphimonSpecial2Effect_init(SeraphimonSpecial2Effect *this, Fighter *fighter);
-Unk800AFD78 *func_800AFD78(Unk800AFD78 *this, Fighter *fighter, Fight *fight);
+SeraphimonSpecial3Bolt *SeraphimonSpecial3Bolt_init(SeraphimonSpecial3Bolt *this, Fighter *fighter, Fight *fight);
 Unk800B01AC *func_800B01AC(Unk800B01AC *this, Fighter *fighter, Fight *fight);
-Unk800B050C *func_800B050C(Unk800B050C *this, Fighter *fighter, Fight *fight);
-extern EntityVtable D_8006B5FC;
+SeraphimonSpecial3Flash *SeraphimonSpecial3Flash_init(SeraphimonSpecial3Flash *this, Fighter *fighter, Fight *fight);
+extern EntityVtable SERAPHIMON_SPECIAL3_FLASH_VTABLE;
 extern EntityVtable D_8006B624;
-extern EntityVtable D_8006B64C;
+extern EntityVtable SERAPHIMON_SPECIAL3_BOLT_VTABLE;
 extern VtableEntry SERAPHIMON_SPECIAL1_HITBOX_HIT_VTABLE[];
 extern EntityVtable SERAPHIMON_SPECIAL1_HITBOX_VTABLE;
-extern EntityVtable D_8006B6BC;
+extern EntityVtable SERAPHIMON_SPECIAL2_SPARK_VTABLE;
 extern EntityVtable SERAPHIMON_SPECIAL2_EFFECT_VTABLE;
 extern VtableEntry SERAPHIMON_SPECIAL2_HITBOX_HIT_VTABLE[];
 extern EntityVtable SERAPHIMON_SPECIAL2_HITBOX_VTABLE;
@@ -30,19 +30,19 @@ extern EntityVtable SERAPHIMON_VTABLE;
 /* Seraphimon's class (CHARACTER_SERAPHIMON). */
 typedef struct Seraphimon {
     /* 0x000 */ Fighter base;
-    /* 0x4A4 */ s32 unk4A4;
-    /* 0x4A8 */ s32 unk4A8;
+    /* 0x4A4 */ s32 special3Connected;
+    /* 0x4A8 */ s32 heldOpponent;
 } Seraphimon;
 void Seraphimon_spawnSpecial1Hitbox(Fighter *this);
-void func_800AE438(Fighter *this);
+void Seraphimon_spawnSpecial3Bolt(Fighter *this);
 void func_800AE4A8(Fighter *this);
-void func_800AE518(Fighter *this);
+void Seraphimon_spawnSpecial3Flash(Fighter *this);
 
-/* Builds Seraphimon: a Fighter with its own vtable, 0x4A8 0. */
+/* Builds Seraphimon: a Fighter with its own vtable, heldOpponent NULL. */
 Seraphimon *Seraphimon_init(Seraphimon *this) {
     Fighter_init(&this->base);
     this->base.entity.vtable = &SERAPHIMON_VTABLE;
-    this->unk4A8 = 0;
+    this->heldOpponent = 0;
     return this;
 }
 
@@ -60,7 +60,7 @@ void Seraphimon_endMove(Fighter *this) {
     Fighter_detach(Fighter_getOpponent(this));
 }
 
-extern s32 D_8006C844[];
+extern s32 WARGREYMON_THROW_HELD_CLIPS[];
 
 /* Throw: Fighter's; frame 0 attaches the opponent to part 19, holds it (25) and sets its clip; frame 4 accelerates
  * upward and backward; frame 25 detaches and launches the opponent with 0xC38C3400. */
@@ -73,7 +73,7 @@ void Seraphimon_throw(Seraphimon *this, s32 frame) {
     case 0: {
         Model *model;
 
-        this->unk4A8 = (s32)opponent;
+        this->heldOpponent = (s32)opponent;
         Fighter_attachTo(opponent, &this->base, 19);
         model = opponent->model;
         model->group.object.transform.valid = 0;
@@ -81,7 +81,7 @@ void Seraphimon_throw(Seraphimon *this, s32 frame) {
         model->group.object.transform.local.m.t[0] = 0;
         model->group.object.transform.local.m.t[2] = 0;
         Fighter_hold(opponent, 25);
-        Fighter_setClip(opponent, D_8006C844[Fighter_getCharacter(opponent)], 0, 0);
+        Fighter_setClip(opponent, WARGREYMON_THROW_HELD_CLIPS[Fighter_getCharacter(opponent)], 0, 0);
         break;
     }
     case 4: {
@@ -96,7 +96,7 @@ void Seraphimon_throw(Seraphimon *this, s32 frame) {
         break;
     }
     case 25: {
-        Fighter *held = (Fighter *)this->unk4A8;
+        Fighter *held = (Fighter *)this->heldOpponent;
         s32 alone = held->entity.link.next == &held->entity.link
                     && &held->entity.link == held->entity.link.prev;
 
@@ -125,7 +125,7 @@ void Seraphimon_special2(Fighter *this, s32 frame) {
     s32 i;
 
     Fighter_special2(this, frame);
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     if (frame == 1) {
         Seraphimon_spawnSpecial2Effect(this);
         Fighter_playVoice(this, 0xE8);
@@ -149,7 +149,7 @@ void Seraphimon_airSpecial2(Fighter *this, s32 frame) {
     s32 i;
 
     Fighter_airSpecial2(this, frame);
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     if (frame == 1) {
         Seraphimon_spawnSpecial2Effect(this);
         Fighter_playVoice(this, 0xE8);
@@ -220,7 +220,7 @@ void Seraphimon_spawnSpecial2Effect(Fighter *this) {
  * brakes a sixteenth of the horizontal velocity. */
 void Seraphimon_special1(Fighter *this, s32 frame) {
     Fighter_special1(this, frame);
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     if (frame == 1) {
         Seraphimon_spawnSpecial1Hitbox(this);
         Fighter_playVoice(this, 0xE7);
@@ -237,7 +237,7 @@ void Seraphimon_special1(Fighter *this, s32 frame) {
  * force brakes a sixteenth of the horizontal velocity and all of a fall. */
 void Seraphimon_airSpecial1(Fighter *this, s32 frame) {
     Fighter_airSpecial1(this, frame);
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     if (frame == 1) {
         Seraphimon_spawnSpecial1Hitbox(this);
         Fighter_playVoice(this, 0xE7);
@@ -304,28 +304,28 @@ void Seraphimon_spawnSpecial1Hitbox(Fighter *this) {
                                       &velocity, list);
     }
     Fighter_addEntity(this, child);
-    func_80079B0C(this, 20);
+    Fighter_setSpecial1Cooldown(this, 20);
 }
 
-/* Runs Seraphimon's special move 3 (Testament). If the opponent is out of reach on frame 0, cancels into
+/* Runs Seraphimon's special move 3. If the opponent is out of reach on frame 0, cancels into
  * action clip 5 after draining 0x2000 gauge; otherwise holds the opponent and spawns effects and hits. */
 void Seraphimon_special3(Seraphimon *this, s32 frame) {
     Fighter *opponent = Fighter_getOpponent(&this->base);
 
     if (frame == 0) {
-        this->unk4A4 = 0;
+        this->special3Connected = 0;
         if (!Fighter_getOpponentInReach(&this->base, 2)) {
             Fighter_addGauge(&this->base, -0x2000);
             Fighter_playActionClip(&this->base, 5, 0, 0, -1);
             return;
         }
         Fighter_addGauge(&this->base, -0x10000);
-        this->unk4A4 = 1;
+        this->special3Connected = 1;
         Fighter_playVoice(&this->base, 0xE9);
         Fighter_hold(opponent, 0x28);
     }
     Fighter_special3(&this->base, frame);
-    func_80079AE4(&this->base);
+    Fighter_lockSteering(&this->base);
     if (frame == 0) {
         s32 push = ((s64)this->base.mass * 0x2AA8) >> 16;
         this->base.force.vx -= push * Fighter_getFacing(&this->base);
@@ -335,14 +335,14 @@ void Seraphimon_special3(Seraphimon *this, s32 frame) {
         this->base.velocity.vy = 0;
         this->base.force.vx = -this->base.velocity.vx >> 1;
     }
-    if (this->unk4A4 != 0) {
+    if (this->special3Connected != 0) {
         if (frame >= 9 && frame < 30 && (frame & 3) == 0) {
             func_800AE4A8(&this->base);
         }
         if (frame >= 40) {
             if ((frame & 3) == 0) {
-                func_800AE438(&this->base);
-                func_800AE518(&this->base);
+                Seraphimon_spawnSpecial3Bolt(&this->base);
+                Seraphimon_spawnSpecial3Flash(&this->base);
                 Fighter_takeHit(opponent, 0x1FB00D00, (Vec3 *)&ZERO_VECTOR, 0);
             }
             if ((frame & 7) == 0) {
@@ -352,13 +352,13 @@ void Seraphimon_special3(Seraphimon *this, s32 frame) {
     }
 }
 
-/* Spawns a special move 3 effect (func_800AFD78) for this fighter and its fight. */
-void func_800AE438(Fighter *this) {
+/* Spawns a special move 3 bolt for this fighter and its fight. */
+void Seraphimon_spawnSpecial3Bolt(Fighter *this) {
     Fight *fight = Fighter_getScene(this);
     Entity *child = allocEntityMemory(0x60);
 
     if (child != NULL) {
-        func_800AFD78(entityOperatorNewAt(0x60, child), this, fight);
+        SeraphimonSpecial3Bolt_init(entityOperatorNewAt(0x60, child), this, fight);
     }
     Fighter_addEntity(this, child);
 }
@@ -374,19 +374,19 @@ void func_800AE4A8(Fighter *this) {
     Fighter_addEntity(this, child);
 }
 
-/* Spawns a special move 3 effect (func_800B050C) for this fighter and its fight. */
-void func_800AE518(Fighter *this) {
+/* Spawns a special move 3 flash for this fighter and its fight. */
+void Seraphimon_spawnSpecial3Flash(Fighter *this) {
     Fight *fight = Fighter_getScene(this);
     Entity *child = allocEntityMemory(0x40);
 
     if (child != NULL) {
-        func_800B050C(entityOperatorNewAt(0x40, child), this, fight);
+        SeraphimonSpecial3Flash_init(entityOperatorNewAt(0x40, child), this, fight);
     }
     Fighter_addEntity(this, child);
 }
 
-/* A hitbox of the special move 2 (seven at a time): like Unk800AD050, but it keeps its start position and the
- * velocity's length. */
+/* A hitbox of the special move 2 (seven at a time): like SaintGargomon's special move 3 bomb, but it keeps its start
+ * position and the velocity's length. */
 typedef struct SeraphimonSpecial2Hitbox {
     /* 0x00 */ UnkPartsEntity38 parts;
     /* 0x80 */ Fighter *owner;
@@ -661,74 +661,75 @@ void SeraphimonSpecial2Effect_draw(SeraphimonSpecial2Effect *this, Camera *camer
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
 }
 
-/* The sparks of a special move 2 hitbox (virtual table D_8006B6BC, spawned by SeraphimonSpecial2Hitbox_tick). */
-typedef struct Unk800AF0A0 {
+/* The sparks of a special move 2 hitbox (SeraphimonSpecial2Hitbox_tick spawns them). */
+typedef struct SeraphimonSpecial2Spark {
     /* 0x00 */ Entity entity;
-    /* 0x18 */ s32 unk18;
-    /* 0x1C */ Vec3 unk1C;
+    /* 0x18 */ s32 fighter;
+    /* 0x1C */ Vec3 position;
     /* 0x28 */ s32 unk28;
-    /* 0x2C */ Vec3 unk2C;
+    /* 0x2C */ Vec3 velocity;
     /* 0x38 */ s32 unk38;
-    /* 0x3C */ s32 unk3C;
-} Unk800AF0A0;
+    /* 0x3C */ s32 ticks;
+} SeraphimonSpecial2Spark;
 
-/* Constructs the entity of virtual table D_8006B6BC with arg1 and copies of the two vectors. The match
+/* Constructs the special move 2's spark for fighter at position, moving by velocity. The match
  * depends on reading each vector's three words before storing any, as vecCopy does. */
-Unk800AF0A0 *func_800AF0A0(Unk800AF0A0 *this, s32 arg1, Vec3 *vec1, Vec3 *vec2) {
+SeraphimonSpecial2Spark *SeraphimonSpecial2Spark_init(SeraphimonSpecial2Spark *this, s32 fighter, Vec3 *position,
+                                                      Vec3 *velocity) {
     s32 x, y, z;
     s32 x2, y2, z2;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_8006B6BC;
-    this->unk18 = arg1;
-    x = vec1->vx;
-    y = vec1->vy;
-    z = vec1->vz;
-    this->unk1C.vx = x;
-    this->unk1C.vy = y;
-    this->unk1C.vz = z;
-    x2 = vec2->vx;
-    y2 = vec2->vy;
-    z2 = vec2->vz;
-    this->unk2C.vx = x2;
-    this->unk2C.vy = y2;
-    this->unk2C.vz = z2;
-    this->unk3C = 0;
+    this->entity.vtable = &SERAPHIMON_SPECIAL2_SPARK_VTABLE;
+    this->fighter = fighter;
+    x = position->vx;
+    y = position->vy;
+    z = position->vz;
+    this->position.vx = x;
+    this->position.vy = y;
+    this->position.vz = z;
+    x2 = velocity->vx;
+    y2 = velocity->vy;
+    z2 = velocity->vz;
+    this->velocity.vx = x2;
+    this->velocity.vy = y2;
+    this->velocity.vz = z2;
+    this->ticks = 0;
     return this;
 }
 
-/* The destructor of the entity class of vtable D_8006B6BC, which func_800AF0A0 installs. */
-void func_800AF134(Entity *this, s32 flags) {
-    this->vtable = &D_8006B6BC;
+/* The special move 2's spark's destructor. */
+void SeraphimonSpecial2Spark_destroy(Entity *this, s32 flags) {
+    this->vtable = &SERAPHIMON_SPECIAL2_SPARK_VTABLE;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* The tick of func_800AF0A0's entity: for 8 frames the vector at 0x1C moves by the one at 0x2C, then the
+/* The special move 2's spark's tick: for 8 frames the position moves by the velocity, then the
  * entity deletes itself. */
-void func_800AF188(Unk800AF0A0 *this) {
+void SeraphimonSpecial2Spark_tick(SeraphimonSpecial2Spark *this) {
     s32 x, y, z;
 
-    if (this->unk3C < 8) {
-        this->unk3C++;
+    if (this->ticks < 8) {
+        this->ticks++;
         /* The match depends on the vector sum reading everything before writing (as vecAddInPlace). */
-        x = this->unk1C.vx;
-        y = this->unk1C.vy;
-        z = this->unk1C.vz;
-        x += this->unk2C.vx;
-        y += this->unk2C.vy;
-        z += this->unk2C.vz;
-        this->unk1C.vx = x;
-        this->unk1C.vy = y;
-        this->unk1C.vz = z;
+        x = this->position.vx;
+        y = this->position.vy;
+        z = this->position.vz;
+        x += this->velocity.vx;
+        y += this->velocity.vy;
+        z += this->velocity.vz;
+        this->position.vx = x;
+        this->position.vy = y;
+        this->position.vz = z;
     } else {
         entityDelete(&this->entity);
     }
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/seraphimon", func_800AF214);
+INCLUDE_ASM("game/nonmatchings/fighters/seraphimon", SeraphimonSpecial2Spark_draw);
 
 /* Builds the special move 1's hitbox for fighter at position, flying at velocity, and adds its sphere, disabled, to
  * fighter's side of list (Fighter_getSide). */
@@ -802,20 +803,20 @@ void SeraphimonSpecial1Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     }
 }
 
-/* g++'s new of the entity class of vtable D_8006D4D4 (0x58 bytes) at owner's position: NULL when the allocation
+/* g++'s new of the guard flash (vtable GUARD_FLASH_VTABLE, 0x58 bytes) at owner's position: NULL when the allocation
  * fails. */
-static inline Entity *func_800AF5A4_newFlash(SeraphimonSpecial1Hitbox *owner) {
+static inline Entity *newHitFlash(SeraphimonSpecial1Hitbox *owner) {
     Entity *child = allocEntityMemory(0x58);
 
     if (child != NULL) {
-        func_8006D4D4_init(entityOperatorNewAt(0x58, child), &owner->position);
+        GuardFlash_initDefaultInline(entityOperatorNewAt(0x58, child), &owner->position);
     }
     return child;
 }
 
 /* g++'s new of ParticleBurst_init's burst (0x3C bytes, kind 4, eight particles) at owner's position: NULL when the
  * allocation fails. */
-static inline Entity *func_800AF5A4_newBurst(SeraphimonSpecial1Hitbox *owner, s32 radius) {
+static inline Entity *newHitBurst(SeraphimonSpecial1Hitbox *owner, s32 radius) {
     Entity *child = allocEntityMemory(0x3C);
 
     if (child != NULL) {
@@ -834,8 +835,8 @@ void SeraphimonSpecial1Hitbox_hit(SeraphimonSpecial1Hitbox *this, CollisionSpher
         this->unk38.flags.bits.disabled = 1;
         /* The match depends on the two news as inlines taking the owner (a ternary of their results). */
         entityAddSibling(&this->entity, Fighter_isGuarding(Fighter_getOpponent(this->fighter))
-                                            ? func_800AF5A4_newFlash(this)
-                                            : func_800AF5A4_newBurst(this, this->velocity.vx >> 2));
+                                            ? newHitFlash(this)
+                                            : newHitBurst(this, this->velocity.vx >> 2));
     }
 }
 
@@ -938,10 +939,10 @@ void SeraphimonSpecial1Hitbox_draw(SeraphimonSpecial1Hitbox *this, s32 arg) {
     PRIM_BUFFER_FREE = packet;
 }
 
-/* Builds a special move 3 effect (virtual table D_8006B64C) for fighter and its fight. */
-Unk800AFD78 *func_800AFD78(Unk800AFD78 *this, Fighter *fighter, Fight *fight) {
+/* Builds the special move 3's bolt for fighter and its fight. */
+SeraphimonSpecial3Bolt *SeraphimonSpecial3Bolt_init(SeraphimonSpecial3Bolt *this, Fighter *fighter, Fight *fight) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_8006B64C;
+    this->entity.vtable = &SERAPHIMON_SPECIAL3_BOLT_VTABLE;
     this->fighter = fighter;
     this->unk1C = fight;
     this->unk30 = 0;
@@ -951,19 +952,19 @@ Unk800AFD78 *func_800AFD78(Unk800AFD78 *this, Fighter *fighter, Fight *fight) {
     return this;
 }
 
-/* The destructor of the entity class of vtable D_8006B64C, which func_800AFD78 installs. */
-void func_800AFDE8(Entity *this, s32 flags) {
-    this->vtable = &D_8006B64C;
+/* The special move 3's bolt's destructor. */
+void SeraphimonSpecial3Bolt_destroy(Entity *this, s32 flags) {
+    this->vtable = &SERAPHIMON_SPECIAL3_BOLT_VTABLE;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* The tick of func_800AFD78's effect: for 24 ticks it rerolls its nine offsets (-0x400..0x3FF, times 1 to 9, an
+/* The special move 3's bolt's tick: for 24 ticks it rerolls its nine offsets (-0x400..0x3FF, times 1 to 9, an
  * eighth of it) and its eight strips (0, 1 or 2, a 3 counting as 2) from the fight's random numbers, then deletes
  * itself. */
-void func_800AFE3C(Unk800AFD78 *this) {
+void SeraphimonSpecial3Bolt_tick(SeraphimonSpecial3Bolt *this) {
     s32 i;
     s32 value;
 
@@ -984,11 +985,11 @@ void func_800AFE3C(Unk800AFD78 *this) {
     }
 }
 
-/* Draws the special move 3 effect of func_800AFD78: a column of 8 quads above the opponent's position, each 0x100
+/* Draws the special move 3's bolt: a column of 8 quads above the opponent's position, each 0x100
  * high and ticks * 32 wide, bent by the random x offsets in bends and textured with the 0x20-wide strip of the texture
  * page at (0x1C0, vramY) that strips picks (rows 0x40 to 0x7F), fading with (24 - ticks) * 8. The camera comes as an
  * s32, as in SeraphimonSpecial1Hitbox_draw (a Camera * parameter schedules its ot and zShift loads late). */
-void func_800AFF40(Unk800AFD78 *this, s32 arg) {
+void SeraphimonSpecial3Bolt_draw(SeraphimonSpecial3Bolt *this, s32 arg) {
     Camera *camera = (Camera *)arg;
     SVECTOR corners[4];
     PolyFT4Shape shape;
@@ -1072,11 +1073,10 @@ void func_800B0270(Unk800B01AC *this, s32 arg) {
 
 INCLUDE_ASM("game/nonmatchings/fighters/seraphimon", func_800B02E0);
 
-/* Builds a special move 3 effect (virtual table D_8006B5FC) for fighter and its fight; the same fields as
- * func_800B01AC's. */
-Unk800B050C *func_800B050C(Unk800B050C *this, Fighter *fighter, Fight *fight) {
+/* Builds the special move 3's flash for fighter and its fight; the same fields as func_800B01AC's. */
+SeraphimonSpecial3Flash *SeraphimonSpecial3Flash_init(SeraphimonSpecial3Flash *this, Fighter *fighter, Fight *fight) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_8006B5FC;
+    this->entity.vtable = &SERAPHIMON_SPECIAL3_FLASH_VTABLE;
     this->fighter = fighter;
     this->unk1C = fight;
     this->unk30 = 0;
@@ -1086,9 +1086,9 @@ Unk800B050C *func_800B050C(Unk800B050C *this, Fighter *fighter, Fight *fight) {
     return this;
 }
 
-/* The destructor of the entity class of vtable D_8006B5FC, which func_800B050C installs. */
-void func_800B057C(Entity *this, s32 flags) {
-    this->vtable = &D_8006B5FC;
+/* The special move 3's flash's destructor. */
+void SeraphimonSpecial3Flash_destroy(Entity *this, s32 flags) {
+    this->vtable = &SERAPHIMON_SPECIAL3_FLASH_VTABLE;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1096,7 +1096,7 @@ void func_800B057C(Entity *this, s32 flags) {
 }
 
 /* Moves 0x24 down by 0x120 for 16 ticks, then deletes itself. */
-void func_800B05D0(Unk800B01AC *this, s32 arg) {
+void SeraphimonSpecial3Flash_tick(Unk800B01AC *this, s32 arg) {
     if (this->ticks >= 16) {
         entityDelete(&this->entity);
     } else {
@@ -1120,10 +1120,10 @@ static inline void *buildSemiTransPolyG3(PolyG3Shape *shape, void *packet, u_lon
     shape->flags = (shape->flags & ~SPRITE_ABR_MASK) | SPRITE_SEMI_TRANS | 1;
     return buildPolyG3(shape, packet, ot, zShift);
 }
-/* Draws the special move 3 effect of func_800B050C: a fan of 16 semi-transparent triangles, a disc of radius
+/* Draws the special move 3's flash: a fan of 16 semi-transparent triangles, a disc of radius
  * (ticks + 10) * 32 around the opponent's position 0x80 up, (16 - ticks) * 15 bright at the centre (half that in red
  * and green) and black at the rim. */
-void func_800B0640(Unk800B050C *this, s32 arg) {
+void SeraphimonSpecial3Flash_draw(SeraphimonSpecial3Flash *this, s32 arg) {
     Camera *camera = (Camera *)arg;
     PolyG3Shape shape;
     SVECTOR rim[17];
@@ -1165,12 +1165,12 @@ void func_800B0640(Unk800B050C *this, s32 arg) {
     PRIM_BUFFER_FREE = packet;
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/seraphimon", D_8006B5FC);
+INCLUDE_RODATA("game/nonmatchings/fighters/seraphimon", SERAPHIMON_SPECIAL3_FLASH_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/seraphimon", D_8006B624);
-INCLUDE_RODATA("game/nonmatchings/fighters/seraphimon", D_8006B64C);
+INCLUDE_RODATA("game/nonmatchings/fighters/seraphimon", SERAPHIMON_SPECIAL3_BOLT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/seraphimon", SERAPHIMON_SPECIAL1_HITBOX_HIT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/seraphimon", SERAPHIMON_SPECIAL1_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/seraphimon", D_8006B6BC);
+INCLUDE_RODATA("game/nonmatchings/fighters/seraphimon", SERAPHIMON_SPECIAL2_SPARK_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/seraphimon", SERAPHIMON_SPECIAL2_EFFECT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/seraphimon", SERAPHIMON_SPECIAL2_HITBOX_HIT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/seraphimon", SERAPHIMON_SPECIAL2_HITBOX_VTABLE);

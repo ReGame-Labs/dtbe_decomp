@@ -27,8 +27,8 @@
 typedef struct StageShrine {
     /* 0x000 */ Fight base;
     /* 0xD38 */ MeshSceneLink collisionLink; /* lines of the arena itself, in COLLISION_LINKS (StageShrine_init) */
-    /* 0xD50 */ s32 liftRaised; /* the scenery's phase, 0 to 5 (StageShrine_tickScenery); while set, the lifts move
-                                 * out (St03Lift_moveOffset); func_800D878C reads it */
+    /* 0xD50 */ s32 phase; /* the scenery's ST03_PHASE_* (StageShrine_tickScenery); past ST03_PHASE_LIT the lifts
+                            * move out (St03Lift_moveOffset) */
     /* 0xD54 */ u32 phaseTimer; /* frames in the waiting phases */
     /* 0xD58 */ s32 brightness; /* 0x80, stepped down by 4 to 0x20 and back (StageShrine_tickScenery); the scenery
                                  * entities shade by it */
@@ -37,15 +37,25 @@ typedef struct StageShrine {
     /* 0xD78 */ Group group; /* drawn by St03GroupDrawer (st03_drawGroup) */
 } StageShrine;
 
+/* The scenery's phases (StageShrine.phase), in the order StageShrine_tickScenery steps them. */
+enum {
+    ST03_PHASE_LIT,        /* 0x200 frames at full brightness */
+    ST03_PHASE_DIMMING,    /* the brightness falls by 4 to 0x20 */
+    ST03_PHASE_DARK,       /* 0x50 frames */
+    ST03_PHASE_STRIKES,    /* 0xB4 frames: St03Pillars every 8 ticks, the bolt sources' St03Strikes */
+    ST03_PHASE_AFTER,      /* 0x50 frames */
+    ST03_PHASE_BRIGHTENING /* the brightness rises by 4 back to 0x80 */
+};
+
 /* The entity that draws the stage's group (St03GroupDrawer_draw). */
 typedef struct St03GroupDrawer {
     /* 0x00 */ Entity entity;
     /* 0x18 */ StageShrine *stage;
 } St03GroupDrawer;
 
-/* The stage's entity func_800D59C8 constructs: it shows and hides one node of
- * a mesh scene (meshSceneShowNode/meshSceneHideNode). */
-typedef struct Unk800D59C8 {
+/* A bolt source (St03BoltSource_init, made by StageShrine_createNodeEntity for nodes 0, 5 and 6): one node of a mesh
+ * scene that hops between ST03_BOLT_POINTS, then shakes and spawns St03Strikes in the strike phase. */
+typedef struct St03BoltSource {
     /* 0x00 */ Entity entity;
     /* 0x18 */ MeshScene *meshScene;
     /* 0x1C */ s32 node;
@@ -57,8 +67,8 @@ typedef struct Unk800D59C8 {
     /* 0x4C */ s32 roll;      /* the mesh's turn about z */
     /* 0x50 */ s32 timer;
     /* 0x54 */ s32 state;
-    /* 0x58 */ s32 strikeDelay; /* 0x20-frame steps left before the next Unk800D7534 */
-} Unk800D59C8;
+    /* 0x58 */ s32 strikeDelay; /* 0x20-frame steps left before the next St03Strike */
+} St03BoltSource;
 
 extern EntityVtable ST03_GROUP_DRAWER_VTABLE;
 
@@ -87,8 +97,8 @@ INCLUDE_RODATA("st03/nonmatchings/st03", ST03_SPRITE_CLUT_RECT);
 INCLUDE_RODATA("st03/nonmatchings/st03", ST03_SPRITE_IMAGE_RECT);
 
 /* Constructs the stage: Fight, with virtual table STAGE_SHRINE_VTABLE, its sprite, its group, its two collision
- * lines (the walls at x -0x504 and 0x3FC), built from ST03_TERRAIN_LINE_ENDS and linked into COLLISION_LINKS, and the sprite's
- * image already in VRAM, dithered. */
+ * lines (the walls at x -0x504 and 0x3FC), built from ST03_TERRAIN_LINE_ENDS and linked into COLLISION_LINKS, and the
+ * sprite's image already in VRAM, dithered. */
 StageShrine *StageShrine_init(StageShrine *this) {
     TIM_IMAGE tim;
     s32 i;
@@ -119,43 +129,44 @@ typedef struct St03PaletteLoad {
     /* 0x18 */ union {
         s32 words[20];   /* cleared and uploaded as words */
         u16 colors[40];  /* 15-bit colours, worked out each tick */
-    } unk18;
+    } palette;
     /* 0x68 */ s32 frames;
 } St03PaletteLoad;
 
-/* The entity class func_800D69C4 constructs at a position (virtual table D_800D3B84); func_800D8B4C's
- * derives from it. 0x2C is 4 plus a 256th of how far the position is in front of z 0x1000. */
-typedef struct Unk800D69C4 {
+/* A scroller (St03Scroller_init, virtual table ST03_SCROLLER_VTABLE): quads moving left at a position, wrapping; the
+ * fast scroller (St03FastScroller_init, ST03_FAST_SCROLLER_VTABLE) derives from it. */
+typedef struct St03Scroller {
     /* 0x00 */ Entity entity;
     /* 0x18 */ Vec3 position;
     /* 0x24 */ u8 unk24[0x2C - 0x24];
-    /* 0x2C */ s32 unk2C;     /* how far it moves left each tick */
+    /* 0x2C */ s32 speed;     /* how far it moves left each tick: 4 plus a 256th of how far it is in front of
+                               * z 0x1000 */
     /* 0x30 */ u8 brightness; /* the stage's, each tick: the quad's grey */
-} Unk800D69C4;
+} St03Scroller;
 
-extern EntityVtable D_800D3B84;
+extern EntityVtable ST03_SCROLLER_VTABLE;
 
-extern EntityVtable D_800D3B5C;
+extern EntityVtable ST03_FAST_SCROLLER_VTABLE;
 
-Unk800D69C4 *func_800D69C4(Unk800D69C4 *this, Vec3 *pos);
+St03Scroller *St03Scroller_init(St03Scroller *this, Vec3 *pos);
 St03PaletteLoad *St03PaletteLoad_init(St03PaletteLoad *this);
 
-/* Constructs a scroller at pos (func_800D69C4). The game passes pos through an inline parameter, as
+/* Constructs a scroller at pos (St03Scroller_init). The game passes pos through an inline parameter, as
  * st03_initFastScroller does: its copy is the register the game keeps &pos in for every later call. */
-static inline Unk800D69C4 *st03_initScroller(Unk800D69C4 *this, Vec3 *pos) {
-    return func_800D69C4(this, pos);
+static inline St03Scroller *st03_initScroller(St03Scroller *this, Vec3 *pos) {
+    return St03Scroller_init(this, pos);
 }
 
-/* Constructs func_800D69C4's entity at pos with virtual table D_800D3B5C, moving twice as fast: the body of
- * func_800D8B4C, which StageShrine_startRound inlines. */
-static inline Unk800D69C4 *st03_initFastScroller(Unk800D69C4 *this, Vec3 *pos) {
-    func_800D69C4(this, pos);
-    this->entity.vtable = &D_800D3B5C;
-    this->unk2C *= 2;
+/* Constructs a St03FastScroller at pos: a St03Scroller with virtual table ST03_FAST_SCROLLER_VTABLE, moving twice as
+ * fast; the body of St03FastScroller_init, which StageShrine_startRound inlines. */
+static inline St03Scroller *st03_initFastScroller(St03Scroller *this, Vec3 *pos) {
+    St03Scroller_init(this, pos);
+    this->entity.vtable = &ST03_FAST_SCROLLER_VTABLE;
+    this->speed *= 2;
     return this;
 }
 
-extern u8 ST03_ITEM_SPAWN_POINTS[];
+extern ItemSpawnPoint ST03_ITEM_SPAWN_POINTS[];
 
 /* Starts a round: the base's start and node entities, no background, the arena's bounds, the animated palette, the
  * lifts lowered and the scenery at full brightness, three scrolling entities (one in front, two behind) and two
@@ -169,12 +180,12 @@ void StageShrine_startRound(StageShrine *this) {
     this->base.hasBackground = 0;
     Fight_setBounds(&this->base, -0xC80, 0xB80, -0x2000, -0x80, -0x300);
     Fight_addStageEntity(&this->base, &St03PaletteLoad_init(entityOperatorNew(sizeof(St03PaletteLoad)))->entity);
-    this->liftRaised = 0;
+    this->phase = ST03_PHASE_LIT;
     this->phaseTimer = 0;
     this->brightness = 0x80;
     this->ticks = 0;
     {
-        Unk800D69C4 *scroller = entityOperatorNew(sizeof(Unk800D69C4));
+        St03Scroller *scroller = entityOperatorNew(sizeof(St03Scroller));
 
         pos.vx = 0;
         pos.vy = -0x1F6;
@@ -182,7 +193,7 @@ void StageShrine_startRound(StageShrine *this) {
         Fight_addEntity(&this->base, &st03_initScroller(scroller, &pos)->entity);
     }
     {
-        Unk800D69C4 *scroller = entityOperatorNew(sizeof(Unk800D69C4));
+        St03Scroller *scroller = entityOperatorNew(sizeof(St03Scroller));
 
         pos.vx = 0;
         pos.vy = -0xB8;
@@ -190,7 +201,7 @@ void StageShrine_startRound(StageShrine *this) {
         Fight_addStageEntity(&this->base, &st03_initScroller(scroller, &pos)->entity);
     }
     {
-        Unk800D69C4 *scroller = entityOperatorNew(sizeof(Unk800D69C4));
+        St03Scroller *scroller = entityOperatorNew(sizeof(St03Scroller));
 
         pos.vx = 0;
         pos.vy = 0x26;
@@ -198,7 +209,7 @@ void StageShrine_startRound(StageShrine *this) {
         Fight_addStageEntity(&this->base, &st03_initScroller(scroller, &pos)->entity);
     }
     {
-        Unk800D69C4 *scroller = entityOperatorNew(sizeof(Unk800D69C4));
+        St03Scroller *scroller = entityOperatorNew(sizeof(St03Scroller));
 
         pos.vx = -0x800;
         pos.vy = -0x100;
@@ -206,7 +217,7 @@ void StageShrine_startRound(StageShrine *this) {
         Fight_addStageEntity(&this->base, &st03_initFastScroller(scroller, &pos)->entity);
     }
     {
-        Unk800D69C4 *scroller = entityOperatorNew(sizeof(Unk800D69C4));
+        St03Scroller *scroller = entityOperatorNew(sizeof(St03Scroller));
 
         pos.vx = 0x800;
         pos.vy = -0x180;
@@ -222,7 +233,7 @@ typedef struct St03Hit {
     /* 0x00 */ CollisionOwner base;
     /* 0x04 */ s32 damage; /* HIT_DAMAGE_MASK, with flags above it */
     /* 0x08 */ s32 kind;
-    /* 0x0C */ s32 withEffect; /* St03Hit_apply gives the hit fighter a func_800D80DC entity */
+    /* 0x0C */ s32 withEffect; /* St03Hit_apply gives the hit fighter a St03HitEffect_init entity */
     /* 0x10 */ Vec3 knockback;
 } St03Hit;
 
@@ -236,45 +247,45 @@ typedef struct St03Lift {
     /* 0x3C */ s32 node;
 } St03Lift; /* size 0x40 */
 
-/* The class St03LiftPart_init constructs on St03Lift_init's entity (virtual table ST03_LIFT_PART_VTABLE, and D_800D3C74
- * for its St03Hit at 0x40), with a part at 0x60. */
+/* The class St03LiftPart_init constructs on St03Lift_init's entity (virtual table ST03_LIFT_PART_VTABLE, and
+ * ST03_LIFT_PART_HIT_VTABLE for its St03Hit at 0x40), with a part at 0x60. */
 typedef struct St03LiftPart {
     /* 0x00 */ St03Lift base;
-    /* 0x40 */ St03Hit unk40;
+    /* 0x40 */ St03Hit hit;
     /* 0x5C */ u8 unk5C[0x60 - 0x5C];
     /* 0x60 */ CollisionSphere part;
 } St03LiftPart;
 
-/* The entity func_800D5464 makes for a mesh of the stage (StageShrine_createNodeEntity), at position: 0x2C0, 0x40
- * and 0x80 at 0x1C-0x1F. */
-typedef struct Unk800D5464 {
+/* A screen (St03Screen_init, made by StageShrine_createNodeEntity for node 22): its mesh bobs at position, and its
+ * draw puts a quad textured with the shown frame buffer in front, tinted by a hue that turns each tick. */
+typedef struct St03Screen {
     /* 0x00 */ Entity entity;
     /* 0x18 */ Mesh *mesh;
-    /* 0x1C */ s16 unk1C;
-    /* 0x1E */ u8 unk1E;
-    /* 0x1F */ u8 unk1F;
+    /* 0x1C */ s16 hue;        /* of the tint (convertHsvToRgb): 0x2C0, then 8 more a tick */
+    /* 0x1E */ u8 saturation; /* 0x40 */
+    /* 0x1F */ u8 value;      /* 0x80 */
     /* 0x20 */ VECTOR position;  /* its tick copies the four words, pad included */
-    /* 0x30 */ s32 bob;     /* added to position.vy: the sine of 0x34, by 64 */
-    /* 0x34 */ s32 counter;
-} Unk800D5464; /* size 0x38 */
+    /* 0x30 */ s32 bob;     /* added to position.vy: the sine of frame, by 64 */
+    /* 0x34 */ s32 frame;
+} St03Screen; /* size 0x38 */
 
-/* The entity func_800D5804 makes for a mesh of the stage (StageShrine_createNodeEntity), at position (StageMeshMover's
- * layout): the mesh turned about x and spun about y, scaled up while the stage's liftRaised is 2 and down at 4
- * (func_800D5880). */
-typedef struct Unk800D5804 {
+/* A spinner (St03Spinner_init, made by StageShrine_createNodeEntity for nodes 23-25), at position (StageMeshMover's
+ * layout): the mesh turned about x and spun about y, scaled up in the dark phase and down after the strikes
+ * (St03Spinner_tick). */
+typedef struct St03Spinner {
     /* 0x00 */ Entity entity;
     /* 0x18 */ Mesh *mesh;
     /* 0x1C */ VECTOR position;
-    /* 0x2C */ s32 scale; /* of the mesh: eases to 0x1000 at liftRaised 2, to 0 at 4 */
+    /* 0x2C */ s32 scale; /* of the mesh: eases to 0x1000 in ST03_PHASE_DARK, to 0 in ST03_PHASE_AFTER */
     /* 0x30 */ s32 angle; /* about y */
-    /* 0x34 */ s32 spin;  /* angle's step: 0x10, up to 0x60 once scale passes 0xC00, down to 0 at liftRaised 4 */
-} Unk800D5804; /* size 0x38 */
+    /* 0x34 */ s32 spin;  /* angle's step: 0x10, up to 0x60 once scale passes 0xC00, down to 0 in ST03_PHASE_AFTER */
+} St03Spinner; /* size 0x38 */
 
 /* A falling block (St03DropBlock_init, made by StageShrine_createNodeEntity for a node of a mesh scene): a St03Hit
  * at 0x18 and a CollisionSphere part at 0x38 for it, positions in 256ths, and a state (0xCC) its tick steps. */
 typedef struct St03DropBlock {
     /* 0x00 */ Entity entity;
-    /* 0x18 */ St03Hit unk18;
+    /* 0x18 */ St03Hit hit;
     /* 0x34 */ u8 unk34[0x38 - 0x34];
     /* 0x38 */ CollisionSphere part;
     /* 0x80 */ Mesh *mesh;
@@ -283,21 +294,21 @@ typedef struct St03DropBlock {
     /* 0x8C */ VECTOR position;  /* in 256ths */
     /* 0x9C */ VECTOR home; /* the position at construction, in 256ths */
     /* 0xAC */ Fighter *riders[2]; /* their weights add to the entity's */
-    /* 0xB4 */ s32 unkB4;
-    /* 0xB8 */ s32 unkB8;
-    /* 0xBC */ s32 unkBC;  /* the speed St03DropBlock_push keeps */
-    /* 0xC0 */ s32 unkC0;
-    /* 0xC4 */ s32 unkC4;   /* a countdown of state 2 */
-    /* 0xC8 */ s32 unkC8;   /* counts the ticks from a random start */
+    /* 0xB4 */ s32 standFrames[2]; /* by side: 20 when it last stood on the block, counted down by
+                                    * St03DropBlock_updateHit */
+    /* 0xBC */ s32 speed;           /* the speed St03DropBlock_push keeps */
+    /* 0xC0 */ s32 riddenFrames;    /* the ticks in a row with a rider (St03DropBlock_checkRiders) */
+    /* 0xC4 */ s32 waitFrames;      /* a countdown of state 2 */
+    /* 0xC8 */ s32 ticks;           /* counts the ticks from a random start: the mesh's tilt */
     /* 0xCC */ s32 state;
 } St03DropBlock; /* size 0xD0 */
 
 St03Lift *St03Lift_init(St03Lift *this, MeshScene *meshScene, s32 node, Vec3 *pos);
 St03LiftPart *St03LiftPart_init(St03LiftPart *this, MeshScene *meshScene, s32 node, Vec3 *pos);
 StageMeshMover *St03MeshMover_init(StageMeshMover *this, Mesh *mesh, Vec3 *pos);
-Unk800D5464 *func_800D5464(Unk800D5464 *this, Mesh *mesh, Vec3 *pos);
-Unk800D5804 *func_800D5804(Unk800D5804 *this, Mesh *mesh, Vec3 *pos);
-Unk800D59C8 *func_800D59C8(Unk800D59C8 *this, MeshScene *meshScene, s32 node, Mesh *mesh, Vec3 *pos);
+St03Screen *St03Screen_init(St03Screen *this, Mesh *mesh, Vec3 *pos);
+St03Spinner *St03Spinner_init(St03Spinner *this, Mesh *mesh, Vec3 *pos);
+St03BoltSource *St03BoltSource_init(St03BoltSource *this, MeshScene *meshScene, s32 node, Mesh *mesh, Vec3 *pos);
 St03DropBlock *St03DropBlock_init(St03DropBlock *this, MeshScene *meshScene, s32 node, Mesh *mesh, Vec3 *pos);
 St03GroupDrawer *St03GroupDrawer_init(St03GroupDrawer *this, StageShrine *stage);
 
@@ -308,16 +319,16 @@ static inline Entity *st03_newMeshMover(Mesh *mesh, Vec3 *pos) {
     return &St03MeshMover_init(entityOperatorNew(sizeof(StageMeshMover)), mesh, pos)->entity;
 }
 
-static inline Entity *st03_newUnk800D5464(Mesh *mesh, Vec3 *pos) {
-    return &func_800D5464(entityOperatorNew(sizeof(Unk800D5464)), mesh, pos)->entity;
+static inline Entity *st03_newScreen(Mesh *mesh, Vec3 *pos) {
+    return &St03Screen_init(entityOperatorNew(sizeof(St03Screen)), mesh, pos)->entity;
 }
 
-static inline Entity *st03_newUnk800D5804(Mesh *mesh, Vec3 *pos) {
-    return &func_800D5804(entityOperatorNew(sizeof(Unk800D5804)), mesh, pos)->entity;
+static inline Entity *st03_newSpinner(Mesh *mesh, Vec3 *pos) {
+    return &St03Spinner_init(entityOperatorNew(sizeof(St03Spinner)), mesh, pos)->entity;
 }
 
-static inline Entity *st03_newUnk800D59C8(MeshScene *meshScene, s32 node, Mesh *mesh, Vec3 *pos) {
-    return &func_800D59C8(entityOperatorNew(sizeof(Unk800D59C8)), meshScene, node, mesh, pos)->entity;
+static inline Entity *st03_newBoltSource(MeshScene *meshScene, s32 node, Mesh *mesh, Vec3 *pos) {
+    return &St03BoltSource_init(entityOperatorNew(sizeof(St03BoltSource)), meshScene, node, mesh, pos)->entity;
 }
 
 static inline Entity *st03_newDropBlock(MeshScene *meshScene, s32 node, Mesh *mesh, Vec3 *pos) {
@@ -326,8 +337,8 @@ static inline Entity *st03_newDropBlock(MeshScene *meshScene, s32 node, Mesh *me
 
 /* The stage's override of Fight_createNodeEntity: node 26's mesh moves from the scene's list to the stage's own group
  * (drawn by a St03GroupDrawer, added to the entities); 18 is a lift and 17 a lift part, at (-0x80, -0x600 or -0x602,
- * 0); 19-20 get a St03MeshMover, 22 a func_800D5464 entity, 23-25 a func_800D5804 one, 0, 5 and 6 a func_800D59C8 one
- * and 1-4 and 7-14 falling blocks, each at the node's world translation; 27 and 28 are hidden. Other nodes get no
+ * 0); 19-20 get a St03MeshMover, 22 a St03Screen, 23-25 a St03Spinner, 0, 5 and 6 a St03BoltSource and 1-4 and 7-14
+ * falling blocks, each at the node's world translation; 27 and 28 are hidden. Other nodes get no
  * entity. The match depends on each mesh case reading the translation into a matrix and x, y, z of its own block
  * (one-block pseudos, which local-alloc places as the game has them), with mesh shared by the whole function. */
 Entity *StageShrine_createNodeEntity(StageShrine *this, s32 node, MeshScene *meshScene) {
@@ -387,7 +398,7 @@ Entity *StageShrine_createNodeEntity(StageShrine *this, s32 node, MeshScene *mes
             pos.vx = x;
             pos.vy = y;
             pos.vz = z;
-            return st03_newUnk800D5464(mesh, &pos);
+            return st03_newScreen(mesh, &pos);
         }
         case 23:
         case 24:
@@ -403,7 +414,7 @@ Entity *StageShrine_createNodeEntity(StageShrine *this, s32 node, MeshScene *mes
             pos.vx = x;
             pos.vy = y;
             pos.vz = z;
-            return st03_newUnk800D5804(mesh, &pos);
+            return st03_newSpinner(mesh, &pos);
         }
         case 0:
         case 5:
@@ -419,7 +430,7 @@ Entity *StageShrine_createNodeEntity(StageShrine *this, s32 node, MeshScene *mes
             pos.vx = x;
             pos.vy = y;
             pos.vz = z;
-            return st03_newUnk800D59C8(meshScene, node, mesh, &pos);
+            return st03_newBoltSource(meshScene, node, mesh, &pos);
         }
         case 27:
         case 28:
@@ -454,54 +465,54 @@ Entity *StageShrine_createNodeEntity(StageShrine *this, s32 node, MeshScene *mes
     return NULL;
 }
 
-/* The entity class func_800D7B58 constructs (virtual table D_800D3B0C): an St03Hit base at 0x18 and a sphere at
- * 0x38 (CollisionSphere_init's class) that follows a point drifting toward its target, as high above it as height and
- * as wide as life. */
-typedef struct Unk800D7B58 {
+/* A pillar (St03Pillar_init, virtual table ST03_PILLAR_VTABLE, made in the strike phase): a quad 0x2C0 high over a
+ * point drifting toward its target (St03Pillar_draw), an St03Hit at 0x18 and its sphere, as high above the point as
+ * height and as wide as life. */
+typedef struct St03Pillar {
     /* 0x00 */ Entity entity;
-    /* 0x18 */ St03Hit unk18;
+    /* 0x18 */ St03Hit hit;
     /* 0x34 */ u8 unk34[0x38 - 0x34];
-    /* 0x38 */ CollisionSphere unk38;
+    /* 0x38 */ CollisionSphere sphere; /* CollisionSphere_init's class */
     /* 0x80 */ s32 ticks;
     /* 0x84 */ VECTOR position;
     /* 0x94 */ VECTOR target;
-    /* 0xA4 */ s32 unkA4; /* 0..3 at random each tick */
+    /* 0xA4 */ s32 frame; /* 0..3 at random each tick: the 16-pixel column of the picture */
     /* 0xA8 */ s32 life;  /* the sphere's radius, 2 less per tick */
     /* 0xAC */ s32 height; /* closes on 0x300 by a 16th per tick; above 0x400 the sphere is left out */
     /* 0xB0 */ s32 timer;
-} Unk800D7B58;
+} St03Pillar;
 
-Unk800D7B58 *func_800D7B58(Unk800D7B58 *this, StageShrine *stage, VECTOR *position);
+St03Pillar *St03Pillar_init(St03Pillar *this, StageShrine *stage, VECTOR *position);
 
-/* The base's scenery tick, then, unless func_8006F144, one step of the scenery's six phases (liftRaised): wait 0x200
- * frames, dim by 4 down to 0x20, wait 0x50, for 0xB4 frames a func_800D7B58 spark every 8 ticks at (-0x80, -0x500, 0)
- * unless the round is over, wait 0x50, brighten by 4 back to 0x80. The match depends on the spark's position built in
- * one local and passed as a whole copy. */
+/* The base's scenery tick, then, unless Fight_isPlayHeld, one step of the scenery's six phases (ST03_PHASE_*):
+ * wait 0x200 frames, dim by 4 down to 0x20, wait 0x50, for 0xB4 frames a St03Pillar every 8 ticks at
+ * (-0x80, -0x500, 0) unless the round is over, wait 0x50, brighten by 4 back to 0x80. The match depends on the
+ * pillar's position built in one local and passed as a whole copy. */
 void StageShrine_tickScenery(StageShrine *this) {
     Fight_tickScenery(&this->base);
-    if (func_8006F144(&this->base) != 0) {
+    if (Fight_isPlayHeld(&this->base) != 0) {
         return;
     }
-    switch (this->liftRaised) {
-        case 0:
+    switch (this->phase) {
+        case ST03_PHASE_LIT:
             if (++this->phaseTimer >= 0x200) {
                 this->phaseTimer = 0;
-                this->liftRaised = 1;
+                this->phase = ST03_PHASE_DIMMING;
             }
             break;
-        case 1:
+        case ST03_PHASE_DIMMING:
             this->brightness -= 4;
             if (this->brightness <= 0x20) {
-                this->liftRaised = 2;
+                this->phase = ST03_PHASE_DARK;
             }
             break;
-        case 2:
+        case ST03_PHASE_DARK:
             if (++this->phaseTimer > 0x50) {
                 this->phaseTimer = 0;
-                this->liftRaised = 3;
+                this->phase = ST03_PHASE_STRIKES;
             }
             break;
-        case 3:
+        case ST03_PHASE_STRIKES:
             if ((this->ticks & 7) == 0 && !Fight_isRoundOver(&this->base)) {
                 VECTOR position;
                 VECTOR offset;
@@ -511,23 +522,23 @@ void StageShrine_tickScenery(StageShrine *this) {
                 offset.vy = -0x500;
                 offset.pad = this->ticks >> 2;
                 position = offset;
-                Fight_addStageEntity(&this->base, NEW_ENTITY(sizeof(Unk800D7B58), func_800D7B58, this, &position));
+                Fight_addStageEntity(&this->base, NEW_ENTITY(sizeof(St03Pillar), St03Pillar_init, this, &position));
             }
             if (++this->phaseTimer > 0xB4) {
                 this->phaseTimer = 0;
-                this->liftRaised = 4;
+                this->phase = ST03_PHASE_AFTER;
             }
             break;
-        case 4:
+        case ST03_PHASE_AFTER:
             if (++this->phaseTimer > 0x50) {
                 this->phaseTimer = 0;
-                this->liftRaised = 5;
+                this->phase = ST03_PHASE_BRIGHTENING;
             }
             break;
-        case 5:
+        case ST03_PHASE_BRIGHTENING:
             this->brightness += 4;
             if (this->brightness >= 0x80) {
-                this->liftRaised = 0;
+                this->phase = ST03_PHASE_LIT;
             }
             break;
     }
@@ -546,11 +557,11 @@ INCLUDE_RODATA("st03/nonmatchings/st03", D_800D394C);
 INCLUDE_RODATA("st03/nonmatchings/st03", D_800D3950);
 INCLUDE_RODATA("st03/nonmatchings/st03", D_800D3954);
 INCLUDE_RODATA("st03/nonmatchings/st03", ST03_PALETTE_LOADS);
-INCLUDE_RODATA("st03/nonmatchings/st03", D_800D39AC);
+INCLUDE_RODATA("st03/nonmatchings/st03", ST03_SCREEN_CORNERS);
 INCLUDE_RODATA("st03/nonmatchings/st03", ST03_BOLT_POINTS);
-INCLUDE_RODATA("st03/nonmatchings/st03", D_800D3A4C);
+INCLUDE_RODATA("st03/nonmatchings/st03", ST03_FAST_SCROLLER_CORNERS);
 INCLUDE_RODATA("st03/nonmatchings/st03", D_800D3A6C);
-INCLUDE_RODATA("st03/nonmatchings/st03", D_800D3A88);
+INCLUDE_RODATA("st03/nonmatchings/st03", ST03_HIT_EFFECT_CORNERS);
 INCLUDE_RODATA("st03/nonmatchings/st03", D_800D3AA8);
 
 /* The base's Fight_drawWorld, then the stage's own part (st03_drawScenery). */
@@ -639,7 +650,7 @@ St03PaletteLoad *St03PaletteLoad_init(St03PaletteLoad *this) {
     entityInit(&this->entity, 0);
     this->entity.vtable = &ST03_PALETTE_LOAD_VTABLE;
     for (i = 19; i >= 0; i--) {
-        this->unk18.words[i] = 0;
+        this->palette.words[i] = 0;
     }
     this->frames = 0;
     return this;
@@ -652,20 +663,20 @@ INCLUDE_ASM("st03/nonmatchings/st03", St03PaletteLoad_tick);
 
 /* One VRAM upload of St03PaletteLoad_draw: the rectangle, the first halfword of the entity's colours (0x18) and
  * how many words to copy from there. */
-typedef struct Unk800D3964 {
+typedef struct St03PaletteUpload {
     /* 0x0 */ RECT *rect;
     /* 0x4 */ s32 start;
     /* 0x8 */ s32 words;
-} Unk800D3964;
+} St03PaletteUpload;
 
-extern Unk800D3964 ST03_PALETTE_LOADS[6];
+extern St03PaletteUpload ST03_PALETTE_LOADS[6];
 
 /* St03PaletteLoad's draw: one DR_LOAD per rectangle of ST03_PALETTE_LOADS, filled with its run of the colours at 0x18
  * and added to the camera's first-drawn slot. */
 void St03PaletteLoad_draw(St03PaletteLoad *this, Camera *camera) {
     u_long *ot = camera->ot.firstDrawn;
-    u32 colors = (u32)this->unk18.words;
-    Unk800D3964 *load = ST03_PALETTE_LOADS;
+    u32 colors = (u32)this->palette.words;
+    St03PaletteUpload *load = ST03_PALETTE_LOADS;
 
     do {
         DR_LOAD *prim = allocDrLoad(load->rect);
@@ -700,10 +711,10 @@ void St03GroupDrawer_draw(St03GroupDrawer *this, Camera *camera) {
 
 extern VtableEntry ST03_HIT_VTABLE[];
 
-struct Unk800D80DC *func_800D80DC(struct Unk800D80DC *this, Fighter *fighter);
+struct St03HitEffect *St03HitEffect_init(struct St03HitEffect *this, Fighter *fighter);
 
 /* St03Hit's slot 0x08: when getHitFighter finds a fighter in sum, adds its damage (saturating at HIT_DAMAGE_MASK),
- * its kind and its knockback into sum, whose flags get its own; withEffect gives the fighter a new Unk800D80DC
+ * its kind and its knockback into sum, whose flags get its own; withEffect gives the fighter a new St03HitEffect
  * (Fighter_addEntity). */
 void St03Hit_apply(St03Hit *this, CollisionSphere *sum) {
     Entity *fighter = getHitFighter(sum);
@@ -733,7 +744,7 @@ void St03Hit_apply(St03Hit *this, CollisionSphere *sum) {
     sum->hitKnockback.vy = y;
     sum->hitKnockback.vz = z;
     if (this->withEffect != 0) {
-        Fighter_addEntity((Fighter *)fighter, NEW_ENTITY(0x3C, func_800D80DC, (Fighter *)fighter));
+        Fighter_addEntity((Fighter *)fighter, NEW_ENTITY(0x3C, St03HitEffect_init, (Fighter *)fighter));
     }
 }
 
@@ -746,12 +757,12 @@ typedef struct St03LiftVtable {
 
 /* The sound of a lift or a block that stops against something. */
 #define ST03_SOUND_LAND 0x62
-/* The sound of a bolt striking (func_800D5ADC). */
+/* The sound of a bolt striking (St03BoltSource_tick). */
 #define ST03_SOUND_STRIKE 0x61
 
 extern St03LiftVtable ST03_LIFT_VTABLE;
 
-extern VtableEntry D_800D3C74[];
+extern VtableEntry ST03_LIFT_PART_HIT_VTABLE[];
 extern St03LiftVtable ST03_LIFT_PART_VTABLE;
 
 /* Constructs an St03Lift for a node of a mesh scene and where it is, with no offset. */
@@ -807,10 +818,10 @@ void St03Lift_tick(St03Lift *this, StageShrine *stage) {
     matrixTranslate(&mesh->object.transform.local.m, this->offset.vx, this->offset.vy, this->offset.vz);
 }
 
-/* St03Lift's own method: while the stage's liftRaised is clear, moves offset y back up to 0 by 8 a call;
- * while it is set, down by 8 to -0xF0. */
+/* St03Lift's own method: in the stage's lit phase, moves offset y back up to 0 by 8 a call; in the others, down by 8
+ * to -0xF0. */
 void St03Lift_moveOffset(St03Lift *this, StageShrine *stage) {
-    if (stage->liftRaised == 0) {
+    if (stage->phase == ST03_PHASE_LIT) {
         this->offset.vy += 8;
         if (this->offset.vy >= 0) {
             this->offset.vy = 0;
@@ -832,24 +843,24 @@ St03LiftPart *St03LiftPart_init(St03LiftPart *this, MeshScene *meshScene, s32 no
     Vec3 center;
 
     St03Lift_init(&this->base, meshScene, node, pos);
-    /* St03Hit_init(&this->unk40, 0x80004000, &ZERO_VECTOR, 10, 0), inline (the vector read before any store) */
-    this->unk40.base.vtable = ST03_HIT_VTABLE;
-    this->unk40.damage = 0x80004000;
-    this->unk40.kind = 10;
-    this->unk40.withEffect = 0;
+    /* St03Hit_init(&this->hit, 0x80004000, &ZERO_VECTOR, 10, 0), inline (the vector read before any store) */
+    this->hit.base.vtable = ST03_HIT_VTABLE;
+    this->hit.damage = 0x80004000;
+    this->hit.kind = 10;
+    this->hit.withEffect = 0;
     x = ZERO_VECTOR.vx;
     y = ZERO_VECTOR.vy;
     z = ZERO_VECTOR.vz;
-    this->unk40.knockback.vx = x;
-    this->unk40.knockback.vy = y;
-    this->unk40.knockback.vz = z;
-    this->unk40.base.vtable = D_800D3C74;
+    this->hit.knockback.vx = x;
+    this->hit.knockback.vy = y;
+    this->hit.knockback.vz = z;
+    this->hit.base.vtable = ST03_LIFT_PART_HIT_VTABLE;
     this->base.entity.vtable = &ST03_LIFT_PART_VTABLE.entity;
-    CollisionSphere_init(&this->part, pos, 0, &this->unk40);
+    CollisionSphere_init(&this->part, pos, 0, &this->hit);
     knockback.vx = 0;
     knockback.vy = -0x38E0;
     knockback.vz = 0;
-    this->unk40.knockback = knockback;
+    this->hit.knockback = knockback;
     this->part.entity = &this->base.entity;
     center.vx = this->base.position.vx;
     center.vy = this->base.position.vy - 0x62;
@@ -877,15 +888,15 @@ static inline void partRemove(St03LiftPart *this) {
     this->part.link.prev = node;
 }
 
-/* St03LiftPart's own method (0x20): while the stage's liftRaised is clear, moves offset y down to 0 by 8 a call;
- * while it is set, up by 8 to 0xF0. Between 9 and 0x7F the part follows it (and is put back in the stage's
- * lists by St03LiftPart_relink while liftRaised is clear); outside, the part leaves its list with
- * ST03_SOUND_LAND. The node shows unless the offset is 0. */
+/* St03LiftPart's own method (0x20): in the stage's lit phase, moves offset y down to 0 by 8 a call; in the others,
+ * up by 8 to 0xF0. Between 9 and 0x7F the part follows it (and is put back in the stage's lists by
+ * St03LiftPart_relink in the lit phase); outside, the part leaves its list with ST03_SOUND_LAND. The node shows
+ * unless the offset is 0. */
 void St03LiftPart_moveOffset(St03LiftPart *this, StageShrine *stage) {
-    s32 flag = stage->liftRaised;
+    s32 phase = stage->phase;
     s32 y;
 
-    if (flag == 0) {
+    if (phase == ST03_PHASE_LIT) {
         this->base.offset.vy -= 8;
         if (this->base.offset.vy <= 0) {
             this->base.offset.vy = 0;
@@ -899,7 +910,7 @@ void St03LiftPart_moveOffset(St03LiftPart *this, StageShrine *stage) {
     y = this->base.offset.vy;
     if (y >= 9 && y < 0x80) {
         this->part.radius = y;
-        if (flag == 0) {
+        if (phase == ST03_PHASE_LIT) {
             St03LiftPart_relink(this, stage);
         }
     } else if (!partIsAlone(this)) {
@@ -968,18 +979,18 @@ void St03MeshMover_tick(StageMeshMover *this) {
     this->frame++;
 }
 
-extern EntityVtable D_800D3C24;
+extern EntityVtable ST03_SCREEN_VTABLE;
 
-/* Constructs an entity of D_800D3C24 for a mesh of the stage and where it is (StageShrine_createNodeEntity). */
-Unk800D5464 *func_800D5464(Unk800D5464 *this, Mesh *mesh, Vec3 *pos) {
+/* Constructs a St03Screen for a mesh of the stage and where it is (StageShrine_createNodeEntity). */
+St03Screen *St03Screen_init(St03Screen *this, Mesh *mesh, Vec3 *pos) {
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_800D3C24;
+    this->entity.vtable = &ST03_SCREEN_VTABLE;
     this->mesh = mesh;
-    this->unk1C = 0x2C0;
-    this->unk1E = 0x40;
-    this->unk1F = 0x80;
+    this->hue = 0x2C0;
+    this->saturation = 0x40;
+    this->value = 0x80;
     /* The match depends on reading the whole position before writing it (as vecCopy). */
     x = pos->vx;
     y = pos->vy;
@@ -988,33 +999,36 @@ Unk800D5464 *func_800D5464(Unk800D5464 *this, Mesh *mesh, Vec3 *pos) {
     this->position.vy = y;
     this->position.vz = z;
     this->bob = 0;
-    this->counter = 0;
+    this->frame = 0;
     return this;
 }
 
-/* The tick of func_800D5464's entity: puts the mesh at position raised by bob (no rotation), then moves bob along a
- * sine (128 steps) and 0x1C by 8. */
-void func_800D54F0(Unk800D5464 *this) {
+/* St03Screen's tick: puts the mesh at position raised by bob (no rotation), then moves bob along a sine (128 steps)
+ * and the hue by 8. */
+void St03Screen_tick(St03Screen *this) {
     VECTOR pos = this->position;
 
     pos.vy += this->bob;
     meshSetPosition(this->mesh, &pos);
-    this->unk1C += 8;
+    this->hue += 8;
     /* The match depends on getSin's inline, as in St03MeshMover_tick. */
-    this->bob = getSinInline(this->counter << 5) >> 6;
-    this->counter++;
+    this->bob = getSinInline(this->frame << 5) >> 6;
+    this->frame++;
 }
 
-INCLUDE_ASM("st03/nonmatchings/st03", func_800D5594);
+/* Not matched yet. St03Screen's draw: at the mesh's world matrix, a quad (ST03_SCREEN_CORNERS) textured with 0xC0 of
+ * the shown frame buffer (getShownBufferRect), tinted by convertHsvToRgb of hue, saturation and value, over a black
+ * one (buildPolyF4). */
+INCLUDE_ASM("st03/nonmatchings/st03", St03Screen_draw);
 
-extern EntityVtable D_800D3BFC;
+extern EntityVtable ST03_SPINNER_VTABLE;
 
-/* Constructs an entity of D_800D3BFC for a mesh of the stage and where it is (StageShrine_createNodeEntity). */
-Unk800D5804 *func_800D5804(Unk800D5804 *this, Mesh *mesh, Vec3 *pos) {
+/* Constructs a St03Spinner for a mesh of the stage and where it is (StageShrine_createNodeEntity). */
+St03Spinner *St03Spinner_init(St03Spinner *this, Mesh *mesh, Vec3 *pos) {
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_800D3BFC;
+    this->entity.vtable = &ST03_SPINNER_VTABLE;
     this->mesh = mesh;
     /* The match depends on reading the whole position before writing it (as vecCopy). */
     x = pos->vx;
@@ -1029,10 +1043,10 @@ Unk800D5804 *func_800D5804(Unk800D5804 *this, Mesh *mesh, Vec3 *pos) {
     return this;
 }
 
-/* func_800D5804's tick: the mesh at position, scaled by scale, turned 0x40 about x and angle about y; angle steps by
- * spin. At the stage's liftRaised 2 the scale eases an eighth of the way to 0x1000 and, past 0xC00, spin grows by 4 up
- * to 0x60; at 4 spin falls by 2 down to 0 and the scale shrinks by a sixteenth. */
-void func_800D5880(Unk800D5804 *this, StageShrine *stage) {
+/* St03Spinner's tick: the mesh at position, scaled by scale, turned 0x40 about x and angle about y; angle steps by
+ * spin. In the stage's dark phase the scale eases an eighth of the way to 0x1000 and, past 0xC00, spin grows by 4 up
+ * to 0x60; after the strikes spin falls by 2 down to 0 and the scale shrinks by a sixteenth. */
+void St03Spinner_tick(St03Spinner *this, StageShrine *stage) {
     Mesh *mesh = this->mesh;
     MATRIX *matrix;
     VECTOR scale;
@@ -1047,7 +1061,7 @@ void func_800D5880(Unk800D5804 *this, StageShrine *stage) {
     matrixRotateX(matrix, 0x40);
     matrixRotateY(matrix, this->angle);
     this->angle += this->spin;
-    if (stage->liftRaised == 2) {
+    if (stage->phase == ST03_PHASE_DARK) {
         this->scale += (ONE - this->scale) >> 3;
         if (this->scale > 0xC00) {
             this->spin += 4;
@@ -1055,7 +1069,7 @@ void func_800D5880(Unk800D5804 *this, StageShrine *stage) {
                 this->spin = 0x60;
             }
         }
-    } else if (stage->liftRaised == 4) {
+    } else if (stage->phase == ST03_PHASE_AFTER) {
         this->spin -= 2;
         this->scale += -this->scale >> 4;
         if (this->spin <= 0) {
@@ -1064,20 +1078,20 @@ void func_800D5880(Unk800D5804 *this, StageShrine *stage) {
     }
 }
 
-extern EntityVtable D_800D3BD4;
+extern EntityVtable ST03_BOLT_SOURCE_VTABLE;
 
-/* the eight points of func_800D59C8's entities */
+/* the eight points the St03BoltSources hop between */
 extern VECTOR ST03_BOLT_POINTS[8];
 
-/* Constructs an entity of D_800D3BD4 for a node of a mesh scene (hidden) and where it is: nodes 5 and 6 start
- * at points 2 and 4 of ST03_BOLT_POINTS (0x58 1 and 2), the others at point 0. */
-Unk800D59C8 *func_800D59C8(Unk800D59C8 *this, MeshScene *meshScene, s32 node, Mesh *mesh, Vec3 *pos) {
+/* Constructs a St03BoltSource for a node of a mesh scene (hidden) and where it is: nodes 5 and 6 start at points 2
+ * and 4 of ST03_BOLT_POINTS (strikeDelay 1 and 2), the others at point 0. */
+St03BoltSource *St03BoltSource_init(St03BoltSource *this, MeshScene *meshScene, s32 node, Mesh *mesh, Vec3 *pos) {
     s32 x, y, z;
     s32 tx, ty, tz;
     VECTOR *point;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_800D3BD4;
+    this->entity.vtable = &ST03_BOLT_SOURCE_VTABLE;
     this->meshScene = meshScene;
     this->node = node;
     this->mesh = mesh;
@@ -1118,12 +1132,12 @@ Unk800D59C8 *func_800D59C8(Unk800D59C8 *this, MeshScene *meshScene, s32 node, Me
     return this;
 }
 
-void func_800D5E48(Unk800D59C8 *this);
-void func_800D5F2C(Unk800D59C8 *this);
-struct Unk800D7534 *func_800D7534(struct Unk800D7534 *this, VECTOR *position);
+void St03BoltSource_showIfClear(St03BoltSource *this);
+void St03BoltSource_hide(St03BoltSource *this);
+struct St03Strike *St03Strike_init(struct St03Strike *this, VECTOR *position);
 
-/* Aims the bolt at a point: its target, the point read whole before any of it is stored. */
-static inline void setTarget(Unk800D59C8 *this, VECTOR *point) {
+/* Aims the source at a point: its target, the point read whole before any of it is stored. */
+static inline void setTarget(St03BoltSource *this, VECTOR *point) {
     s32 x = point->vx;
     s32 y = point->vy;
     s32 z = point->vz;
@@ -1141,11 +1155,11 @@ static inline void setShake(s32 *angle, MersenneTwister *random, s32 shaking) {
     *angle = offset;
 }
 
-/* Unk800D59C8's tick. By state: 0 hops between ST03_BOLT_POINTS (a new target every 0x80 frames) until the lift
- * rises (liftRaised 1), 1 waits for liftRaised 3, 2 shakes roll and every third 0x20-frame step spawns an
- * Unk800D7534 (strikeDelay) until liftRaised 4; liftRaised 0 resets it. Then the mesh goes to position turned by roll
- * about z. The match depends on the hop's delta read into locals set twice (the six loads grouped). */
-void func_800D5ADC(Unk800D59C8 *this, StageShrine *stage) {
+/* St03BoltSource's tick. By state: 0 hops between ST03_BOLT_POINTS (a new target every 0x80 frames) until the
+ * scenery dims, 1 waits for the strike phase (unless the round is over), 2 shakes roll and every third 0x20-frame step
+ * spawns an St03Strike (strikeDelay) until the strikes end; the lit phase resets it. Then the mesh goes to position
+ * turned by roll about z. The match depends on the hop's delta read into locals set twice (the six loads grouped). */
+void St03BoltSource_tick(St03BoltSource *this, StageShrine *stage) {
     MersenneTwister *random = &RANDOM;
     VECTOR delta;
     s32 sign;
@@ -1155,15 +1169,15 @@ void func_800D5ADC(Unk800D59C8 *this, StageShrine *stage) {
     switch (this->state) {
     case 0:
         if (this->position.vz < 0x80) {
-            func_800D5E48(this);
+            St03BoltSource_showIfClear(this);
         } else {
-            func_800D5F2C(this);
+            St03BoltSource_hide(this);
         }
         if ((this->timer & 0x7F) == 0) {
             setTarget(this, &ST03_BOLT_POINTS[this->point++]);
             this->point &= 7;
             this->hop = 0;
-            if (stage->liftRaised == 1) {
+            if (stage->phase == ST03_PHASE_DIMMING) {
                 meshSceneShowNode(this->meshScene, this->node);
                 this->timer = 0;
                 this->state++;
@@ -1196,7 +1210,7 @@ void func_800D5ADC(Unk800D59C8 *this, StageShrine *stage) {
         }
         break;
     case 1:
-        if (stage->liftRaised == 3 && !Fight_isRoundOver(&stage->base)) {
+        if (stage->phase == ST03_PHASE_STRIKES && !Fight_isRoundOver(&stage->base)) {
             this->timer = -1;
             this->state++;
         }
@@ -1205,20 +1219,20 @@ void func_800D5ADC(Unk800D59C8 *this, StageShrine *stage) {
         setShake(&this->roll, random, this->timer < 0xB0);
         if (this->timer < 0x80 && (this->timer & 0x1F) == 0) {
             if (this->strikeDelay == 0) {
-                entityAddSibling(&this->entity, NEW_ENTITY(0x61C, func_800D7534, &this->position));
+                entityAddSibling(&this->entity, NEW_ENTITY(0x61C, St03Strike_init, &this->position));
                 soundControlPlaySound(&SOUND_CONTROL, ST03_SOUND_STRIKE, 0);
             }
             if (--this->strikeDelay < 0) {
                 this->strikeDelay = 2;
             }
         }
-        if (stage->liftRaised == 4) {
+        if (stage->phase == ST03_PHASE_AFTER) {
             this->roll = 0;
             this->state++;
         }
         /* fall through */
     default:
-        if (stage->liftRaised == 0) {
+        if (stage->phase == ST03_PHASE_LIT) {
             this->timer = 0;
             this->state = 0;
         }
@@ -1238,7 +1252,7 @@ static inline s32 vecLengthInline(VECTOR *v) {
 
 /* Shows the node once no character is within reach of position (0xC0 plus the high half of the first word of the
  * character's record); does nothing while one is. */
-void func_800D5E48(Unk800D59C8 *this) {
+void St03BoltSource_showIfClear(St03BoltSource *this) {
     Fight *stage = CURRENT_FIGHT;
     VECTOR offset;
     s32 x, y, z;
@@ -1248,7 +1262,7 @@ void func_800D5E48(Unk800D59C8 *this) {
         Fighter *fighter = Fight_getFighter(stage, side);
         s32 reach = Fighter_getParams(fighter)->height + 0xC0;
 
-        func_8007A650(fighter, (Vec3 *)&offset);
+        Fighter_getTopPosition(fighter, (Vec3 *)&offset);
         /* The match depends on reading the whole offset before subtracting (as vecSubInPlace). */
         x = offset.vx;
         y = offset.vy;
@@ -1266,8 +1280,8 @@ void func_800D5E48(Unk800D59C8 *this) {
     meshSceneShowNode(this->meshScene, this->node);
 }
 
-/* Hides the entity's node of its mesh scene. */
-void func_800D5F2C(Unk800D59C8 *this) {
+/* Hides the source's node of its mesh scene. */
+void St03BoltSource_hide(St03BoltSource *this) {
     meshSceneHideNode(this->meshScene, this->node);
 }
 
@@ -1281,18 +1295,18 @@ St03DropBlock *St03DropBlock_init(St03DropBlock *this, MeshScene *meshScene, s32
 
     entityInit(&this->entity, 0x40000);
     this->entity.vtable = &ST03_DROP_BLOCK_VTABLE;
-    /* St03Hit_init(&this->unk18, 0x80001000, &ZERO_VECTOR, 6, 0), inline (the vector read before any store) */
-    this->unk18.base.vtable = ST03_HIT_VTABLE;
-    this->unk18.damage = 0x80001000;
-    this->unk18.kind = 6;
-    this->unk18.withEffect = 0;
+    /* St03Hit_init(&this->hit, 0x80001000, &ZERO_VECTOR, 6, 0), inline (the vector read before any store) */
+    this->hit.base.vtable = ST03_HIT_VTABLE;
+    this->hit.damage = 0x80001000;
+    this->hit.kind = 6;
+    this->hit.withEffect = 0;
     vx = ZERO_VECTOR.vx;
     vy = ZERO_VECTOR.vy;
     vz = ZERO_VECTOR.vz;
-    this->unk18.knockback.vx = vx;
-    this->unk18.knockback.vy = vy;
-    this->unk18.knockback.vz = vz;
-    CollisionSphere_init(&this->part, pos, 0x70, &this->unk18);
+    this->hit.knockback.vx = vx;
+    this->hit.knockback.vy = vy;
+    this->hit.knockback.vz = vz;
+    CollisionSphere_init(&this->part, pos, 0x70, &this->hit);
     this->part.entity = &this->entity;
     this->mesh = mesh;
     this->meshScene = meshScene;
@@ -1303,16 +1317,16 @@ St03DropBlock *St03DropBlock_init(St03DropBlock *this, MeshScene *meshScene, s32
     this->home.vz = 0;
     this->riders[0] = NULL;
     this->riders[1] = NULL;
-    this->unkB4 = 0;
-    this->unkB8 = 0;
-    this->unkBC = 0;
-    this->unkC0 = 0;
-    this->unkC4 = 0;
+    this->standFrames[0] = 0;
+    this->standFrames[1] = 0;
+    this->speed = 0;
+    this->riddenFrames = 0;
+    this->waitFrames = 0;
     this->position.vx = x << 8;
     this->position.vy = y << 8;
     this->home.vx = x << 8;
     this->home.vy = y << 8;
-    this->unkC8 = mersenneTwisterGenerate(&RANDOM);
+    this->ticks = mersenneTwisterGenerate(&RANDOM);
     this->state = 0;
     return this;
 }
@@ -1352,68 +1366,69 @@ void St03DropBlock_destroy(St03DropBlock *this, s32 flags) {
     meshSetPosition256(this->mesh, &this->home);
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     unk800D5F58PartRemove(this);
-    this->unk18.base.vtable = COLLISION_OWNER_VTABLE;
+    this->hit.base.vtable = COLLISION_OWNER_VTABLE;
     entityDestroy(&this->entity, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-s32 func_800D62B4(St03DropBlock *this, StageShrine *stage);
-s32 func_800D6440(St03DropBlock *this, s32 speed);
-void func_800D6550(St03DropBlock *this, StageShrine *stage);
-void func_800D66B4(St03DropBlock *this);
-void func_800D6738(St03DropBlock *this, StageShrine *stage);
+s32 St03DropBlock_checkRiders(St03DropBlock *this, StageShrine *stage);
+s32 St03DropBlock_move(St03DropBlock *this, s32 speed);
+void St03DropBlock_stayOnGround(St03DropBlock *this, StageShrine *stage);
+void St03DropBlock_placeMesh(St03DropBlock *this);
+void St03DropBlock_updateHit(St03DropBlock *this, StageShrine *stage);
 
-/* St03DropBlock's tick, by state: 0 moves by an eighth of the way from 0x100 above position to home until 0xC0
- * passes 8; 1 moves (func_800D6738) and at 0x71C (func_800D6440) leaves the part's list, waiting 0x1E; 2
- * counts that down and shows the node again (state 0) once func_800D62B4 said 0. */
+/* St03DropBlock's tick, by state: 0 moves by an eighth of the way from 0x100 above position to home until a fighter
+ * has ridden it for 9 ticks; 1 updates the hit and falls at 0x71C (St03DropBlock_move) until it stops, then leaves
+ * the part's list, waiting 0x1E; 2 stays on the ground, counts that down and shows the node again (state 0) once no
+ * one rides it. */
 void St03DropBlock_tick(St03DropBlock *this, StageShrine *stage) {
-    s32 busy = func_800D62B4(this, stage);
+    s32 ridden = St03DropBlock_checkRiders(this, stage);
     s32 top;
 
     switch (this->state) {
     case 0:
-        this->unkBC = 0;
+        this->speed = 0;
         top = this->position.vy + 0x100;
-        func_800D6440(this, (this->home.vy - top) >> 3);
-        if (this->unkC0 >= 9) {
-            this->unkBC = 0;
+        St03DropBlock_move(this, (this->home.vy - top) >> 3);
+        if (this->riddenFrames >= 9) {
+            this->speed = 0;
             this->state++;
         }
         break;
     case 1:
-        func_800D6738(this, stage);
-        if (func_800D6440(this, 0x71C) != 0) {
+        St03DropBlock_updateHit(this, stage);
+        if (St03DropBlock_move(this, 0x71C) != 0) {
             unk800D5F58PartRemove(this);
-            this->unkB8 = 0;
-            this->unkB4 = 0;
-            this->unkC4 = 0x1E;
+            this->standFrames[1] = 0;
+            this->standFrames[0] = 0;
+            this->waitFrames = 0x1E;
             this->state++;
         }
         break;
     case 2:
-        func_800D6550(this, stage);
-        this->unkC8 = 0;
-        if (--this->unkC4 <= 0 && busy == 0) {
+        St03DropBlock_stayOnGround(this, stage);
+        this->ticks = 0;
+        if (--this->waitFrames <= 0 && ridden == 0) {
             meshSceneShowNode(this->meshScene, this->node);
             this->state = 0;
         }
         break;
     }
-    func_800D66B4(this);
-    this->unkC8++;
+    St03DropBlock_placeMesh(this);
+    this->ticks++;
 }
 
-INCLUDE_ASM("st03/nonmatchings/st03", func_800D62B4);
+INCLUDE_ASM("st03/nonmatchings/st03", St03DropBlock_checkRiders);
 
 void St03DropBlock_push(St03DropBlock *this, s32 speed);
-void func_800D6874(St03DropBlock *this);
+void St03DropBlock_spawnBurst(St03DropBlock *this);
 
-/* Moves the entity by speed (St03DropBlock_push) and stops it: at home (returns whether it was going down), at
- * 0x40000 (hides the node; returns whether it was going up), or where its point (0x40 right, 0x10 down)
- * hits something on the way (func_800D6874, ST03_SOUND_LAND; returns whether it was going up). */
-s32 func_800D6440(St03DropBlock *this, s32 speed) {
+/* Moves the block by speed (St03DropBlock_push) and stops it: at home (returns whether it was going down), at
+ * 0x40000 (hides the node; returns whether it was going up), or where its point (0x40 right, 0x10 up)
+ * hits something on the way (St03DropBlock_spawnBurst, ST03_SOUND_LAND; returns whether it was going up). */
+s32 St03DropBlock_move(St03DropBlock *this, s32 speed) {
     /* VECTORs: the frame keeps them 0x10 apart, and castMapRay reads the first three words of each */
     VECTOR from;
     VECTOR to;
@@ -1427,12 +1442,12 @@ s32 func_800D6440(St03DropBlock *this, s32 speed) {
     to.vy = (this->position.vy >> 8) - 0x10;
     if (this->position.vy < this->home.vy) {
         this->position.vy = this->home.vy;
-        this->unkBC = 0;
+        this->speed = 0;
         return speed < 0;
     }
     if (this->position.vy > 0x40000) {
         this->position.vy = 0x40000;
-        this->unkBC = 0;
+        this->speed = 0;
         if (speed < 0) {
             return 0;
         }
@@ -1440,19 +1455,19 @@ s32 func_800D6440(St03DropBlock *this, s32 speed) {
         return 1;
     }
     if (castMapRay((Vec3 *)&to, (Vec3 *)&from) != 0) {
-        this->unkBC = 0;
+        this->speed = 0;
         this->position.vy = to.vy << 8;
-        func_800D6874(this);
+        St03DropBlock_spawnBurst(this);
         soundControlPlaySound(&SOUND_CONTROL, ST03_SOUND_LAND, 0);
         return speed >= 0;
     }
     return 0;
 }
 
-/* State 2's move: drops the entity by 0xF0 (in whole units) when nothing is in the way of its point, else
- * pushes it with 0x71C (St03DropBlock_push). */
-void func_800D6550(St03DropBlock *this, StageShrine *stage) {
-    /* VECTORs, as in func_800D6440 */
+/* State 2's move: puts the block on what its point hits within 0xF0 below (in whole units), else pushes it down
+ * with 0x71C (St03DropBlock_push). */
+void St03DropBlock_stayOnGround(St03DropBlock *this, StageShrine *stage) {
+    /* VECTORs, as in St03DropBlock_move */
     VECTOR from;
     VECTOR to;
     s32 x = (this->position.vx >> 8) + 0x40;
@@ -1465,17 +1480,17 @@ void func_800D6550(St03DropBlock *this, StageShrine *stage) {
     to.vy = y + 0xF0;
     to.vz = 0;
     if (castMapRay((Vec3 *)&to, (Vec3 *)&from) != 0) {
-        this->unkBC = 0;
+        this->speed = 0;
         this->position.vy = to.vy << 8;
     } else {
         St03DropBlock_push(this, 0x71C);
     }
 }
 
-/* Pushes the entity up or down by force: its mass is 0x20000 plus the riders' weights (0x4 of their record),
- * its speed kept at 0xBC. */
+/* Pushes the block up or down by force: its mass is 0x20000 plus the riders' weights (0x4 of their record), its
+ * speed kept in speed. */
 void St03DropBlock_push(St03DropBlock *this, s32 force) {
-    /* VECTORs: the frame keeps them 0x10 apart, and func_80079C1C reads the first three words of each */
+    /* VECTORs: the frame keeps them 0x10 apart, and integrateForce reads the first three words of each */
     VECTOR move;
     VECTOR velocity;
     VECTOR push;
@@ -1488,30 +1503,30 @@ void St03DropBlock_push(St03DropBlock *this, s32 force) {
         }
     }
     velocity.vx = 0;
-    velocity.vy = this->unkBC;
+    velocity.vy = this->speed;
     velocity.vz = 0;
     push.vx = 0;
     push.vy = force;
     push.vz = 0;
-    func_80079C1C((Vec3 *)&move, (Vec3 *)&velocity, (Vec3 *)&push, mass);
-    this->unkBC = velocity.vy;
+    integrateForce((Vec3 *)&move, (Vec3 *)&velocity, (Vec3 *)&push, mass);
+    this->speed = velocity.vy;
     this->position.vy += move.vy;
 }
 
 /* Puts the mesh at position (no rotation), then tilts it about x along a sine of the tick count (64 steps of
  * 0x40, a 32nd of the sine). */
-void func_800D66B4(St03DropBlock *this) {
+void St03DropBlock_placeMesh(St03DropBlock *this) {
     Mesh *mesh = this->mesh;
 
     meshSetPosition256(mesh, &this->position);
-    matrixRotateX(&mesh->object.transform.local.m, COS_SIN_TABLE[(this->unkC8 << 6) & 0xFFF].sin >> 5);
+    matrixRotateX(&mesh->object.transform.local.m, COS_SIN_TABLE[(this->ticks << 6) & 0xFFF].sin >> 5);
 }
 
-/* State 1's move: sets the part's vector at 0x34 (0x70 above the entity) and the St03Hit's (a random x
- * below 0x1000, y -0x38E0), counts down 0xB4 and 0xB8 and puts the part back in the stage's lists by which of
- * them were running: 0x238 when neither was, 0x230 when only 0xB4 was, 0x228 when only 0xB8 was; none when
+/* State 1's hit: puts the part 0x70 below the block and gives the St03Hit a knockback (a random x below 0x1000,
+ * y -0x38E0), counts standFrames down and puts the part back in the stage's lists by which of them were running:
+ * the stage's shapes when neither was, side 0's when only side 0's was, side 1's when only side 1's was; none when
  * both were. */
-void func_800D6738(St03DropBlock *this, StageShrine *stage) {
+void St03DropBlock_updateHit(St03DropBlock *this, StageShrine *stage) {
     ListNode *node = &this->part.link;
     VECTOR v;
     s32 wait0, wait1;
@@ -1525,16 +1540,16 @@ void func_800D6738(St03DropBlock *this, StageShrine *stage) {
     v.vx = (s32)mersenneTwisterGenerate(&RANDOM) % 0x1000;
     v.vy = -0x38E0;
     v.vz = 0;
-    this->unk18.knockback.vx = v.vx;
-    this->unk18.knockback.vy = v.vy;
-    this->unk18.knockback.vz = v.vz;
-    wait0 = this->unkB4 > 0;
-    wait1 = this->unkB8 > 0;
-    if (this->unkB4 > 0) {
-        this->unkB4--;
+    this->hit.knockback.vx = v.vx;
+    this->hit.knockback.vy = v.vy;
+    this->hit.knockback.vz = v.vz;
+    wait0 = this->standFrames[0] > 0;
+    wait1 = this->standFrames[1] > 0;
+    if (this->standFrames[0] > 0) {
+        this->standFrames[0]--;
     }
-    if (this->unkB8 > 0) {
-        this->unkB8--;
+    if (this->standFrames[1] > 0) {
+        this->standFrames[1]--;
     }
     unk800D5F58PartRemove(this);
     if (!wait0 && !wait1) {
@@ -1549,7 +1564,7 @@ void func_800D6738(St03DropBlock *this, StageShrine *stage) {
 /* The block's landing burst: 8 white particles (func_8006D524_init) in a ring around its position, an eighth of a
  * turn apart, each moving outward. The match depends on the ring point read into x/y/z and then moved by vel (the
  * center loads are then not births, so sched1 hoists them as in the game). */
-void func_800D6874(St03DropBlock *this) {
+void St03DropBlock_spawnBurst(St03DropBlock *this) {
     VECTOR center;
     VECTOR pos;
     VECTOR vel;
@@ -1581,12 +1596,12 @@ void func_800D6874(St03DropBlock *this) {
     }
 }
 
-/* Constructs an entity of D_800D3B84 at pos: it moves 4 plus a 256th of how far pos is in front of z 0x1000. */
-Unk800D69C4 *func_800D69C4(Unk800D69C4 *this, Vec3 *pos) {
+/* Constructs a St03Scroller at pos: it moves 4 plus a 256th of how far pos is in front of z 0x1000. */
+St03Scroller *St03Scroller_init(St03Scroller *this, Vec3 *pos) {
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_800D3B84;
+    this->entity.vtable = &ST03_SCROLLER_VTABLE;
     /* The match depends on reading the whole position before writing it (as vecCopy). */
     x = pos->vx;
     y = pos->vy;
@@ -1594,13 +1609,13 @@ Unk800D69C4 *func_800D69C4(Unk800D69C4 *this, Vec3 *pos) {
     this->position.vx = x;
     this->position.vy = y;
     this->position.vz = z;
-    this->unk2C = ((0x1000 - pos->vz) >> 8) + 4;
+    this->speed = ((0x1000 - pos->vz) >> 8) + 4;
     return this;
 }
 
-/* Unk800D69C4's tick: copies the stage's 0xD58 and moves x left by 0x2C, wrapping from -0x300 to 0x300. */
-void func_800D6A38(Unk800D69C4 *this, StageShrine *stage) {
-    s32 x = this->position.vx - this->unk2C;
+/* St03Scroller's tick: copies the stage's brightness and moves x left by speed, wrapping from -0x300 to 0x300. */
+void St03Scroller_tick(St03Scroller *this, StageShrine *stage) {
+    s32 x = this->position.vx - this->speed;
 
     this->brightness = stage->brightness;
     this->position.vx = x;
@@ -1621,10 +1636,10 @@ static inline void st03_setTranslation(long *t, Vec3 *pos) {
     t[2] = z;
 }
 
-/* Unk800D69C4's draw, unless the continue prompt is shown: six quads 0x600 wide side by side from x -0x1200 to
+/* St03Scroller's draw, unless the continue prompt is shown: six quads 0x600 wide side by side from x -0x1200 to
  * 0x1200 around the position (u 0xA0 to 0xBF, texture page 0xB), grey by the brightness, each one drawn only where
  * the camera sees a sphere of 0x300 at its middle. Behind z 0 they are semi-transparent and one slot deeper. */
-void func_800D6A6C(Unk800D69C4 *this, Camera *camera) {
+void St03Scroller_draw(St03Scroller *this, Camera *camera) {
     MatrixWords m;
     SVECTOR corners[4];
     PolyFT4Shape shape;
@@ -1685,10 +1700,10 @@ void func_800D6A6C(Unk800D69C4 *this, Camera *camera) {
     PRIM_BUFFER_FREE = prims;
 }
 
-/* The tick of func_800D8B4C's entity: copies the stage's 0xD58 and moves x left by 0x2C; past -0x1800 it
- * wraps to the right at a new random depth (0x200 to 0x9FF), which sets the speed again. */
-void func_800D6C94(Unk800D69C4 *this, StageShrine *stage) {
-    s32 x = this->position.vx - this->unk2C;
+/* St03FastScroller's tick: copies the stage's brightness and moves x left by speed; past -0x1800 it wraps to the
+ * right at a new random depth (0x200 to 0x9FF), which sets the speed again. */
+void St03FastScroller_tick(St03Scroller *this, StageShrine *stage) {
+    s32 x = this->position.vx - this->speed;
     /* The match depends on the generator's address taken here, before the test. */
     MersenneTwister *random = &RANDOM;
 
@@ -1700,13 +1715,15 @@ void func_800D6C94(Unk800D69C4 *this, StageShrine *stage) {
         this->position.vx = x + 0x3000;
         z = (mersenneTwisterGenerate(random) & 0x7FF) + 0x200;
         this->position.vz = z;
-        this->unk2C = ((0x1000 - z) >> 8) + 4;
+        this->speed = ((0x1000 - z) >> 8) + 4;
     }
 }
 
-extern SVECTOR D_800D3A4C[4];
+extern SVECTOR ST03_FAST_SCROLLER_CORNERS[4];
 
-void func_800D6D0C(Unk800D69C4 *this, Camera *camera) {
+/* St03FastScroller's draw: one quad (ST03_FAST_SCROLLER_CORNERS) at the position (u 0x80 to 0x9F, texture page
+ * 0xB), grey by the brightness, when the camera sees a sphere of 0x400 there. */
+void St03FastScroller_draw(St03Scroller *this, Camera *camera) {
     Vec3 *pos = &this->position;
 
     if (cameraIsSphereVisible(camera, (VECTOR *)pos, 0x400)) {
@@ -1727,10 +1744,10 @@ void func_800D6D0C(Unk800D69C4 *this, Camera *camera) {
         ot = camera->ot.slots;
         depth = camera->zShift;
         setModelMatrix(&m.m);
-        shape.corners[0] = &D_800D3A4C[0];
-        shape.corners[1] = &D_800D3A4C[1];
-        shape.corners[2] = &D_800D3A4C[2];
-        shape.corners[3] = &D_800D3A4C[3];
+        shape.corners[0] = &ST03_FAST_SCROLLER_CORNERS[0];
+        shape.corners[1] = &ST03_FAST_SCROLLER_CORNERS[1];
+        shape.corners[2] = &ST03_FAST_SCROLLER_CORNERS[2];
+        shape.corners[3] = &ST03_FAST_SCROLLER_CORNERS[3];
         shape.flags = 0;
         UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv2)[1] = 0;
         UV_BYTES(shape.uv1)[1] = UV_BYTES(shape.uv3)[1] = 0x7F;
@@ -1744,7 +1761,7 @@ void func_800D6D0C(Unk800D69C4 *this, Camera *camera) {
     }
 }
 
-/* A jittering line through up to 8 points (three of them sit at 0x18 of func_800D7AC4's object, 0x14C apart):
+/* A jittering line through up to 8 points (four of them sit at 0x18 of a St03Strike, 0x14C apart):
  * St03JitterLine_layOut lays the targets out, St03JitterLine_move moves each point toward its target plus a random
  * offset, St03JitterLine_draw draws the segments between the points. */
 typedef struct St03JitterLine {
@@ -1754,10 +1771,10 @@ typedef struct St03JitterLine {
     /* 0x120 */ u32 color[8]; /* r, g, b bytes; word-aligned (lw), so not a CVECTOR */
     /* 0x140 */ s32 count;
     /* 0x144 */ s32 jitter; /* the range of the random offset */
-    /* 0x148 */ s32 unk148; /* scales the segments' width (func_800D70BC) */
+    /* 0x148 */ s32 width; /* scales the segments' width (St03JitterLine_drawSegment) */
 } St03JitterLine; /* size 0x14C */
 
-void func_800D70BC(St03JitterLine *this, Camera *camera, VECTOR *point, u32 *color, s32 unk100);
+void St03JitterLine_drawSegment(St03JitterLine *this, Camera *camera, VECTOR *point, u32 *color, s32 unk100);
 void St03JitterLine_layOut(St03JitterLine *this, VECTOR *from, VECTOR *to);
 void St03JitterLine_fadeColor(St03JitterLine *this, u32 from, u32 to);
 
@@ -1773,10 +1790,10 @@ static inline void vecCopyInline(VECTOR *dst, VECTOR *src) {
 }
 
 /* Lays the line out between from and to (St03JitterLine_layOut), gives it the color 0xFF8040 and starts every point
- * at its target, with a random 4 to 6 in each unk100 (a random mod 3, plus 4); its jitter is 0x200 and its unk148
+ * at its target, with a random 4 to 6 in each unk100 (a random mod 3, plus 4); its jitter is 0x200 and its width
  * 0x20. The match depends on the copy taking its pointers as arguments incremented after (point++, target++),
  * and on a loop that counts up: GCC then counts it down from 7 after the constant of the modulo. */
-void func_800D6E38(St03JitterLine *this, VECTOR *from, VECTOR *to) {
+void St03JitterLine_reset(St03JitterLine *this, VECTOR *from, VECTOR *to) {
     VECTOR *target;
     VECTOR *point;
     s32 *unk100;
@@ -1794,7 +1811,7 @@ void func_800D6E38(St03JitterLine *this, VECTOR *from, VECTOR *to) {
         *unk100++ = mersenneTwisterGenerate(random) % 3 + 4;
     }
     this->jitter = 0x200;
-    this->unk148 = 0x20;
+    this->width = 0x20;
 }
 
 /* Moves each point a sixteenth of the way toward its target plus a random offset in x and y (the tick passes the
@@ -1834,14 +1851,16 @@ void St03JitterLine_draw(St03JitterLine *this, Camera *camera) {
     /* The match depends on counting the segment before drawing it: the counter steps at the top of the loop. */
     while (i < segments) {
         i++;
-        func_800D70BC(this, camera, point, color, *unk100);
+        St03JitterLine_drawSegment(this, camera, point, color, *unk100);
         point++;
         unk100++;
         color++;
     }
 }
 
-INCLUDE_ASM("st03/nonmatchings/st03", func_800D70BC);
+/* Not matched yet. Draws the segment from point to the next one: a buildPolyGT4 band across it, as wide as width
+ * scales, in the two points' colors. */
+INCLUDE_ASM("st03/nonmatchings/st03", St03JitterLine_drawSegment);
 
 /* Lays the targets out evenly from from to to, one per 128 units of length (3 to 8 of them); when their count
  * changes, the points jump straight to their targets. */
@@ -1914,54 +1933,54 @@ void St03JitterLine_fadeColor(St03JitterLine *this, u32 from, u32 to) {
     }
 }
 
-/* The entity func_800D7534 constructs (virtual table D_800D3B34: func_800D7764, func_800D7AC4 and
- * func_800D8C74): four jittering lines (func_800D7AC4 draws all four), a St03Hit (virtual table
- * ST03_HIT_VTABLE) and two collision spheres that join the stage's shapes (func_800D7764). */
-typedef struct Unk800D7534 {
+/* The entity St03Strike_init constructs (virtual table ST03_STRIKE_VTABLE: St03Strike_tick, St03Strike_draw and
+ * St03Strike_destroy): four jittering lines (St03Strike_draw draws all four), a St03Hit (virtual table
+ * ST03_HIT_VTABLE) and two collision spheres that join the stage's shapes (St03Strike_tick). */
+typedef struct St03Strike {
     /* 0x000 */ Entity entity;
     /* 0x018 */ St03JitterLine lines[4];
-    /* 0x548 */ St03Hit unk548;
+    /* 0x548 */ St03Hit hit;
     /* 0x564 */ u8 unk564[4];
     /* 0x568 */ CollisionSphere spheres[2];
     /* 0x5F8 */ s32 width;    /* eased toward spread; the spheres sit width either side of position */
     /* 0x5FC */ VECTOR position;
     /* 0x60C */ s32 spread;   /* how far the lines reach either side of position */
-    /* 0x610 */ s32 level;    /* the spheres' radius, the lines' unk148 and their color */
+    /* 0x610 */ s32 level;    /* the spheres' radius, the lines' width and their color */
     /* 0x614 */ s32 state;    /* 0 while it grows, 1 once the spheres joined the stage's shapes */
     /* 0x618 */ s32 frames;
-} Unk800D7534; /* size 0x61C */
+} St03Strike; /* size 0x61C */
 
-extern EntityVtable D_800D3B34;
+extern EntityVtable ST03_STRIKE_VTABLE;
 
-/* St03JitterLine's empty constructor (func_800D8C6C), inlined. */
+/* St03JitterLine's empty constructor (St03JitterLine_init), inlined. */
 static inline St03JitterLine *St03JitterLine_initInline(St03JitterLine *this) {
     return this;
 }
 
-/* Sets the line's jitter (func_800D8C5C), inlined. */
+/* Sets the line's jitter (St03JitterLine_setJitter), inlined. */
 static inline void St03JitterLine_setJitterInline(St03JitterLine *this, s32 jitter) {
     this->jitter = jitter;
 }
 
 /* Clears the hit's knockback (ZERO_VECTOR) and puts both spheres at position, owned by the hit. The match depends on
  * owner being a parameter: its copy (this + 0x548) is made before the ZERO_VECTOR read. */
-static inline void unk800D7534InitSpheres(Unk800D7534 *this, Vec3 *position, St03Hit *owner) {
+static inline void unk800D7534InitSpheres(St03Strike *this, Vec3 *position, St03Hit *owner) {
     s32 vx, vy, vz;
 
     vx = ZERO_VECTOR.vx;
     vy = ZERO_VECTOR.vy;
     vz = ZERO_VECTOR.vz;
-    this->unk548.knockback.vx = vx;
-    this->unk548.knockback.vy = vy;
-    this->unk548.knockback.vz = vz;
+    this->hit.knockback.vx = vx;
+    this->hit.knockback.vy = vy;
+    this->hit.knockback.vz = vz;
     CollisionSphere_init(&this->spheres[0], position, 0, owner);
     CollisionSphere_init(&this->spheres[1], position, 0, owner);
 }
 
-/* Constructs an Unk800D7534 at position: its St03Hit (damage 0x40002000, kind 4, with effect) knocks 0x238C to a
+/* Constructs an St03Strike at position: its St03Hit (damage 0x40002000, kind 4, with effect) knocks 0x238C to a
  * random side and 0x4718 up, both spheres at position with radius 0 belong to it, and the four lines start as
  * points at position (jitter 0x300). */
-Unk800D7534 *func_800D7534(Unk800D7534 *this, VECTOR *position) {
+St03Strike *St03Strike_init(St03Strike *this, VECTOR *position) {
     St03JitterLine *line;
     s32 left;
     s32 x, y, z;
@@ -1971,15 +1990,15 @@ Unk800D7534 *func_800D7534(Unk800D7534 *this, VECTOR *position) {
     s32 i;
 
     entityInit(&this->entity, 0x40000);
-    this->entity.vtable = &D_800D3B34;
+    this->entity.vtable = &ST03_STRIKE_VTABLE;
     for (line = this->lines, left = 3; left != -1; left--, line++) {
         St03JitterLine_initInline(line);
     }
-    this->unk548.base.vtable = ST03_HIT_VTABLE;
-    this->unk548.damage = 0x40002000;
-    this->unk548.kind = 4;
-    this->unk548.withEffect = 1;
-    unk800D7534InitSpheres(this, (Vec3 *)position, &this->unk548);
+    this->hit.base.vtable = ST03_HIT_VTABLE;
+    this->hit.damage = 0x40002000;
+    this->hit.kind = 4;
+    this->hit.withEffect = 1;
+    unk800D7534InitSpheres(this, (Vec3 *)position, &this->hit);
     knockback.vx = 0x238C;
     knockback.vy = -0x4718;
     knockback.vz = 0;
@@ -1989,7 +2008,7 @@ Unk800D7534 *func_800D7534(Unk800D7534 *this, VECTOR *position) {
     this->spheres[0].entity = &this->entity;
     this->spheres[1].entity = &this->entity;
     this->width = 0;
-    this->unk548.knockback = knockback;
+    this->hit.knockback = knockback;
     x = position->vx;
     y = position->vy;
     z = position->vz;
@@ -2003,7 +2022,7 @@ Unk800D7534 *func_800D7534(Unk800D7534 *this, VECTOR *position) {
     vecCopyInline(&from, position);
     vecCopyInline(&to, position);
     for (i = 0; i < 2; i++) {
-        func_800D6E38(&this->lines[i], &from, &to);
+        St03JitterLine_reset(&this->lines[i], &from, &to);
         St03JitterLine_setJitterInline(&this->lines[i], 0x300);
     }
     from.vx = position->vx;
@@ -2013,14 +2032,14 @@ Unk800D7534 *func_800D7534(Unk800D7534 *this, VECTOR *position) {
     to.vy = position->vy + this->spread;
     to.vz = position->vz;
     for (i = 0; i < 2; i++) {
-        func_800D6E38(&this->lines[i + 2], &from, &to);
+        St03JitterLine_reset(&this->lines[i + 2], &from, &to);
         St03JitterLine_setJitterInline(&this->lines[i + 2], 0x300);
     }
     return this;
 }
 
 /* listRemove(&this->spheres[i].link), in the access order the game's compiler used (the match depends on it) */
-static inline void unk800D7534SphereRemove(Unk800D7534 *this, s32 i) {
+static inline void unk800D7534SphereRemove(St03Strike *this, s32 i) {
     ListNode *link = &this->spheres[i].link;
 
     this->spheres[i].link.next->prev = this->spheres[i].link.prev;
@@ -2029,14 +2048,14 @@ static inline void unk800D7534SphereRemove(Unk800D7534 *this, s32 i) {
     this->spheres[i].link.prev = link;
 }
 
-/* Unk800D7534's tick: while it grows (state 0) level rises by 2 and spread by 0xC and the lines lay out as a cross
+/* St03Strike's tick: while it grows (state 0) level rises by 2 and spread by 0xC and the lines lay out as a cross
  * of spread around position (two across, two up); past level 0x40 the spheres join the stage's shapes and level
  * jumps to 0x80. Then, while level is above 0x60, the spheres sit width either side of position, across on odd
  * frames and up on even ones, with radius level; below, they leave the lists. level falls by 3 a tick and the entity
  * deletes itself when it runs out. The lines take level and a color made of it (red and green swap halves each
  * frame) and move. The match depends on the second lay-out loop indexing lines[i + 2] while the last two loops
  * run one pointer through the four lines, and on the spheres as an array (the inline's index folds into this). */
-void func_800D7764(Unk800D7534 *this, StageShrine *stage) {
+void St03Strike_tick(St03Strike *this, StageShrine *stage) {
     VECTOR center;
     VECTOR left;
     VECTOR right;
@@ -2124,13 +2143,13 @@ void func_800D7764(Unk800D7534 *this, StageShrine *stage) {
     }
     line = this->lines;
     for (i = 0; i < 2; i++) {
-        line->unk148 = level;
+        line->width = level;
         St03JitterLine_setColor(line, color);
         St03JitterLine_move(line, stage);
         line++;
     }
     for (i = 0; i < 2; i++) {
-        line->unk148 = level;
+        line->width = level;
         St03JitterLine_setColor(line, color);
         St03JitterLine_move(line, stage);
         line++;
@@ -2144,17 +2163,17 @@ void func_800D7764(Unk800D7534 *this, StageShrine *stage) {
  * registers of the eight loads: the game has the matrix address in $a3 and the temporaries in $a2, $a1, $v1 and
  * $v0, GCC puts it in $v0. It matches with the address in a register variable pinned to $a3, which the project
  * does not allow (tools/hacks.py); the temporaries' declaration order does not give it. */
-INCLUDE_ASM("st03/nonmatchings/st03", func_800D7AC4);
+INCLUDE_ASM("st03/nonmatchings/st03", St03Strike_draw);
 
-extern EntityVtable D_800D3B0C;
+extern EntityVtable ST03_PILLAR_VTABLE;
 
-/* Constructs an Unk800D7B58 at position (the stage's tickScenery passes the stage too, unused): its St03Hit (damage
+/* Constructs an St03Pillar at position (the stage's tickScenery passes the stage too, unused): its St03Hit (damage
  * 0x40000400, kind 1, with effect) and its sphere (radius 0x60) for it; the point starts at position and drifts toward
  * a random target up to 0xFF away (half a turn of angles), life 0x40 to 0x5F, timer 0x40, ticks from position's pad.
  * The hit first knocks 0x38E0 to a random side and 0x5550 up, then 64 times the drift in x and 0x4000 up. The match
  * depends on the sine and cosine read before the target's stores and on each read of position having its own
  * locals. */
-Unk800D7B58 *func_800D7B58(Unk800D7B58 *this, StageShrine *stage, VECTOR *position) {
+St03Pillar *St03Pillar_init(St03Pillar *this, StageShrine *stage, VECTOR *position) {
     s32 vx, vy, vz;
     s32 x, y, z;
     s32 px, py, pz;
@@ -2165,27 +2184,27 @@ Unk800D7B58 *func_800D7B58(Unk800D7B58 *this, StageShrine *stage, VECTOR *positi
     s32 offsetX, offsetZ;
 
     entityInit(&this->entity, 0x40000);
-    this->entity.vtable = &D_800D3B0C;
-    /* St03Hit_init(&this->unk18, 0x40000400, &ZERO_VECTOR, 1, 1), inline (the vector read before any store) */
-    this->unk18.base.vtable = ST03_HIT_VTABLE;
-    this->unk18.damage = 0x40000400;
-    this->unk18.kind = 1;
-    this->unk18.withEffect = 1;
+    this->entity.vtable = &ST03_PILLAR_VTABLE;
+    /* St03Hit_init(&this->hit, 0x40000400, &ZERO_VECTOR, 1, 1), inline (the vector read before any store) */
+    this->hit.base.vtable = ST03_HIT_VTABLE;
+    this->hit.damage = 0x40000400;
+    this->hit.kind = 1;
+    this->hit.withEffect = 1;
     vx = ZERO_VECTOR.vx;
     vy = ZERO_VECTOR.vy;
     vz = ZERO_VECTOR.vz;
-    this->unk18.knockback.vx = vx;
-    this->unk18.knockback.vy = vy;
-    this->unk18.knockback.vz = vz;
-    CollisionSphere_init(&this->unk38, (Vec3 *)position, 0x60, &this->unk18);
+    this->hit.knockback.vx = vx;
+    this->hit.knockback.vy = vy;
+    this->hit.knockback.vz = vz;
+    CollisionSphere_init(&this->sphere, (Vec3 *)position, 0x60, &this->hit);
     knockback.vx = 0x38E0;
     knockback.vy = -0x5550;
     knockback.vz = 0;
     if (mersenneTwisterGenerate(&RANDOM) & 1) {
         knockback.vx = -knockback.vx;
     }
-    this->unk38.entity = &this->entity;
-    this->unk18.knockback = knockback;
+    this->sphere.entity = &this->entity;
+    this->hit.knockback = knockback;
     distance = (s32)mersenneTwisterGenerate(&RANDOM) % 256;
     angle = mersenneTwisterGenerate(&RANDOM) & 0x7FF;
     offsetX = (distance * COS_SIN_TABLE[angle].sin) >> 12;
@@ -2205,58 +2224,58 @@ Unk800D7B58 *func_800D7B58(Unk800D7B58 *this, StageShrine *stage, VECTOR *positi
     this->target.vx += px;
     this->target.vy += py;
     this->target.vz += pz;
-    this->unkA4 = 0;
+    this->frame = 0;
     this->life = (mersenneTwisterGenerate(&RANDOM) & 0x1F) + 0x40;
     this->height = 0;
     this->timer = 0x40;
     /* one local for the sphere's position, then the hit's knockback (the game's stack keeps its last values) */
     push = *position;
-    this->unk38.position.vx = push.vx;
-    this->unk38.position.vy = push.vy;
-    this->unk38.position.vz = push.vz;
+    this->sphere.position.vx = push.vx;
+    this->sphere.position.vy = push.vy;
+    this->sphere.position.vz = push.vz;
     push.vx = (this->target.vx - position->vx) << 6;
     push.vy = -0x4000;
     push.vz = 0;
-    this->unk18.knockback.vx = push.vx;
-    this->unk18.knockback.vy = push.vy;
-    this->unk18.knockback.vz = push.vz;
+    this->hit.knockback.vx = push.vx;
+    this->hit.knockback.vy = push.vy;
+    this->hit.knockback.vz = push.vz;
     this->ticks = position->pad;
     return this;
 }
 
-/* listRemove(&this->unk38.link), in the access order the game's compiler used (the match depends on it) */
-static inline void unk800D7B58SphereRemove(Unk800D7B58 *this) {
-    ListNode *link = &this->unk38.link;
+/* listRemove(&this->sphere.link), in the access order the game's compiler used (the match depends on it) */
+static inline void unk800D7B58SphereRemove(St03Pillar *this) {
+    ListNode *link = &this->sphere.link;
 
-    this->unk38.link.next->prev = this->unk38.link.prev;
-    link->prev->next = this->unk38.link.next;
-    this->unk38.link.next = link;
-    this->unk38.link.prev = link;
+    this->sphere.link.next->prev = this->sphere.link.prev;
+    link->prev->next = this->sphere.link.next;
+    this->sphere.link.next = link;
+    this->sphere.link.prev = link;
 }
 
-/* Unk800D7B58's tick: the point drifts a 16th of the way to its target in x and z and height a 16th of the way to
+/* St03Pillar's tick: the point drifts a 16th of the way to its target in x and z and height a 16th of the way to
  * 0x300; while height is above 0x400 the sphere is out of the lists, else it moves height above the point with radius
  * life and every eighth tick joins the stage's shapes (out of the lists the other ticks). The entity deletes itself
  * when its life or its timer runs out. */
-void func_800D7D88(Unk800D7B58 *this, StageShrine *stage) {
+void St03Pillar_tick(St03Pillar *this, StageShrine *stage) {
     VECTOR center;
     ListNode *link;
 
     this->position.vx += (this->target.vx - this->position.vx) >> 4;
     this->position.vz += (this->target.vz - this->position.vz) >> 4;
     this->height += (0x300 - this->height) >> 4;
-    this->unkA4 = mersenneTwisterGenerate(&RANDOM) & 3;
+    this->frame = mersenneTwisterGenerate(&RANDOM) & 3;
     if (this->height > 0x400) {
         unk800D7B58SphereRemove(this);
     } else {
         center = this->position;
         center.vy -= this->height;
-        this->unk38.position.vx = center.vx;
-        this->unk38.position.vy = center.vy;
-        this->unk38.position.vz = center.vz;
-        this->unk38.radius = this->life;
+        this->sphere.position.vx = center.vx;
+        this->sphere.position.vy = center.vy;
+        this->sphere.position.vz = center.vz;
+        this->sphere.radius = this->life;
         /* The match depends on link taken here: the second remove shares it and is not merged with the first. */
-        link = &this->unk38.link;
+        link = &this->sphere.link;
         this->ticks++;
         if ((this->ticks & 7) == 0) {
             Fight_addStageShape(&stage->base, link);
@@ -2270,12 +2289,13 @@ void func_800D7D88(Unk800D7B58 *this, StageShrine *stage) {
     }
 }
 
-INCLUDE_ASM("st03/nonmatchings/st03", func_800D7F20);
+INCLUDE_ASM("st03/nonmatchings/st03", St03Pillar_draw);
 
-extern EntityVtable D_800D3AE4;
+extern EntityVtable ST03_HIT_EFFECT_VTABLE;
 
-/* The stage's entity of func_800D80DC (virtual table D_800D3AE4), which keeps a fighter's handle. */
-typedef struct Unk800D80DC {
+/* The effect St03Hit_apply gives a fighter its withEffect hit (St03HitEffect_init, virtual table
+ * ST03_HIT_EFFECT_VTABLE): a flickering square that follows the fighter by its handle and fades. */
+typedef struct St03HitEffect {
     /* 0x00 */ Entity entity;
     /* 0x18 */ u32 fighterHandle; /* the fighter's (entityGetHandle) */
     /* 0x1C */ Vec3 position; /* the character's, at construction */
@@ -2284,14 +2304,14 @@ typedef struct Unk800D80DC {
     /* 0x30 */ s32 frame;      /* 0, 1, 2: the picture's row */
     /* 0x34 */ s32 angle;      /* random each tick, the square's turn about z */
     /* 0x38 */ s32 brightness; /* 0xFF at construction, fades by 4 a tick */
-} Unk800D80DC;
+} St03HitEffect;
 
-/* Constructs the stage's entity for a character: its handle, its position and a value of its record. */
-Unk800D80DC *func_800D80DC(Unk800D80DC *this, Fighter *fighter) {
+/* Constructs a St03HitEffect for a character: its handle, its position and its height. */
+St03HitEffect *St03HitEffect_init(St03HitEffect *this, Fighter *fighter) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_800D3AE4;
+    this->entity.vtable = &ST03_HIT_EFFECT_VTABLE;
     this->fighterHandle = entityGetHandle(&fighter->entity);
-    func_8007A650(fighter, &this->position);
+    Fighter_getTopPosition(fighter, &this->position);
     this->scale = Fighter_getParams(fighter)->height;
     this->frame = 0;
     this->angle = 0;
@@ -2299,16 +2319,16 @@ Unk800D80DC *func_800D80DC(Unk800D80DC *this, Fighter *fighter) {
     return this;
 }
 
-/* Follows the character: deletes itself once the character is gone or brightness has faded out (4 a frame);
- * meanwhile takes the character's position, a new random angle and steps frame through 0, 1, 2. */
-void func_800D8158(Unk800D80DC *this) {
+/* St03HitEffect's tick: follows the character; deletes itself once the character is gone or brightness has faded
+ * out (4 a frame); meanwhile takes the character's position, a new random angle and steps frame through 0, 1, 2. */
+void St03HitEffect_tick(St03HitEffect *this) {
     Fighter *fighter = (Fighter *)getEntityByHandle(this->fighterHandle);
 
     if (fighter == NULL) {
         entityDelete(&this->entity);
         return;
     }
-    func_8007A650(fighter, &this->position);
+    Fighter_getTopPosition(fighter, &this->position);
     this->angle = mersenneTwisterGenerate(&RANDOM);
     this->frame++;
     if (this->frame >= 3) {
@@ -2320,14 +2340,14 @@ void func_800D8158(Unk800D80DC *this) {
     }
 }
 
-extern SVECTOR D_800D3A88[4];
+extern SVECTOR ST03_HIT_EFFECT_CORNERS[4];
 
-/* Unk800D80DC's draw: the square of D_800D3A88 turned about z by angle and scaled by scale at the character's
- * position, with frame's 32-pixel row of the 32 by 32 picture at (0xA0, 0) of the texture page at (512, 256) and
- * the CLUT at (528, 504), semi-transparent in brightness grey. The match depends on the depth read first and the
- * ordering table after the matrix's translation, on the matrix passed through one pointer, and on the shape's fields
- * in this order with the uv bytes stored as chains. */
-void func_800D8224(Unk800D80DC *this, s32 arg) {
+/* St03HitEffect's draw: the square of ST03_HIT_EFFECT_CORNERS turned about z by angle and scaled by scale at the
+ * character's position, with frame's 32-pixel row of the 32 by 32 picture at (0xA0, 0) of the texture page at
+ * (512, 256) and the CLUT at (528, 504), semi-transparent in brightness grey. The match depends on the depth read
+ * first and the ordering table after the matrix's translation, on the matrix passed through one pointer, and on the
+ * shape's fields in this order with the uv bytes stored as chains. */
+void St03HitEffect_draw(St03HitEffect *this, s32 arg) {
     Camera *camera = (Camera *)arg;
     s32 depth = camera->zShift + 1;
     u_long *ot;
@@ -2355,10 +2375,10 @@ void func_800D8224(Unk800D80DC *this, s32 arg) {
     matrixSetRotationZ(matrix, this->angle);
     matrixScale(matrix, this->scale, this->scale, this->scale);
     setModelMatrix(matrix);
-    shape.corners[0] = &D_800D3A88[0];
-    shape.corners[1] = &D_800D3A88[1];
-    shape.corners[2] = &D_800D3A88[2];
-    shape.corners[3] = &D_800D3A88[3];
+    shape.corners[0] = &ST03_HIT_EFFECT_CORNERS[0];
+    shape.corners[1] = &ST03_HIT_EFFECT_CORNERS[1];
+    shape.corners[2] = &ST03_HIT_EFFECT_CORNERS[2];
+    shape.corners[3] = &ST03_HIT_EFFECT_CORNERS[3];
     UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0xA0;
     UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0xBF;
     shape.clut = getClut(528, 504);
@@ -2429,9 +2449,9 @@ void StageShrine_destroy(StageShrine *this, s32 flags) {
     Fight_destroy(&this->base, flags);
 }
 
-/* Returns the stage's liftRaised. */
-s32 func_800D878C(StageShrine *this) {
-    return this->liftRaised;
+/* Returns the stage's phase. */
+s32 StageShrine_getPhase(StageShrine *this) {
+    return this->phase;
 }
 
 /* St03PaletteLoad's destructor. */
@@ -2497,13 +2517,13 @@ void St03Lift_destroy(Entity *this, s32 flags) {
     }
 }
 
-/* The destructor of St03LiftPart (virtual tables ST03_LIFT_PART_VTABLE and D_800D3C74). */
+/* The destructor of St03LiftPart (virtual tables ST03_LIFT_PART_VTABLE and ST03_LIFT_PART_HIT_VTABLE). */
 void St03LiftPart_destroy(St03LiftPart *this, s32 flags) {
-    this->unk40.base.vtable = D_800D3C74;
+    this->hit.base.vtable = ST03_LIFT_PART_HIT_VTABLE;
     this->base.entity.vtable = &ST03_LIFT_PART_VTABLE.entity;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     partRemove(this);
-    this->unk40.base.vtable = COLLISION_OWNER_VTABLE;
+    this->hit.base.vtable = COLLISION_OWNER_VTABLE;
     entityDestroy(&this->base.entity, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -2518,112 +2538,112 @@ void St03MeshMover_destroy(Entity *this, s32 flags) {
     }
 }
 
-/* The destructor of the entity class of vtable D_800D3C24, which func_800D5464 installs. */
-void func_800D89E4(Entity *this, s32 flags) {
+/* St03Screen's destructor. */
+void St03Screen_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* The destructor of the entity class of vtable D_800D3BFC, which func_800D5804 installs. */
-void func_800D8A2C(Entity *this, s32 flags) {
+/* St03Spinner's destructor. */
+void St03Spinner_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* The destructor of the entity class of vtable D_800D3BD4, which func_800D59C8 installs. */
-void func_800D8A74(Entity *this, s32 flags) {
+/* St03BoltSource's destructor. */
+void St03BoltSource_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* The destructor of the entity class of vtable D_800D3B84, which func_800D69C4 installs. */
-void func_800D8ABC(Entity *this, s32 flags) {
+/* St03Scroller's destructor. */
+void St03Scroller_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* The destructor of the entity class of vtable D_800D3B5C, which StageShrine_startRound and func_800D8B4C install. */
-void func_800D8B04(Entity *this, s32 flags) {
+/* St03FastScroller's destructor. */
+void St03FastScroller_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* Constructs func_800D69C4's entity at pos with virtual table D_800D3B5C, 0x2C doubled. */
-Unk800D69C4 *func_800D8B4C(Unk800D69C4 *this, Vec3 *pos) {
+/* Constructs a St03FastScroller at pos: a St03Scroller with virtual table ST03_FAST_SCROLLER_VTABLE, speed doubled. */
+St03Scroller *St03FastScroller_init(St03Scroller *this, Vec3 *pos) {
     return st03_initFastScroller(this, pos);
 }
 
 /* St03JitterLine_layOut from point to the last point. */
-void func_800D8B8C(St03JitterLine *this, VECTOR *point) {
+void St03JitterLine_layOutFrom(St03JitterLine *this, VECTOR *point) {
     St03JitterLine_layOut(this, point, &this->point[this->count - 1]);
 }
 
 /* St03JitterLine_layOut from the last point to point. */
-void func_800D8BBC(St03JitterLine *this, VECTOR *point) {
+void St03JitterLine_layOutTo(St03JitterLine *this, VECTOR *point) {
     St03JitterLine_layOut(this, &this->point[this->count - 1], point);
 }
 
 /* St03JitterLine_fadeColor from color to the last point's color. */
-void func_800D8BEC(St03JitterLine *this, u32 color) {
+void St03JitterLine_fadeColorFrom(St03JitterLine *this, u32 color) {
     St03JitterLine_fadeColor(this, color, this->color[this->count - 1]);
 }
 
 /* St03JitterLine_fadeColor from the last point's color to color. */
-void func_800D8C24(St03JitterLine *this, u32 color) {
+void St03JitterLine_fadeColorTo(St03JitterLine *this, u32 color) {
     St03JitterLine_fadeColor(this, this->color[this->count - 1], color);
 }
 
 /* Sets the range of the points' random offset. */
-void func_800D8C5C(St03JitterLine *this, s32 jitter) {
+void St03JitterLine_setJitter(St03JitterLine *this, s32 jitter) {
     this->jitter = jitter;
 }
 
-/* Sets unk148. */
-void func_800D8C64(St03JitterLine *this, s32 unk148) {
-    this->unk148 = unk148;
+/* Sets width. */
+void St03JitterLine_setWidth(St03JitterLine *this, s32 width) {
+    this->width = width;
 }
 
 /* Returns this: an empty constructor of St03JitterLine (hypothesis: it follows its methods; nothing calls it). */
-St03JitterLine *func_800D8C6C(St03JitterLine *this) {
+St03JitterLine *St03JitterLine_init(St03JitterLine *this) {
     return this;
 }
 
-/* The destructor of Unk800D7534: its parts' (last first) and its St03Hit's, inlined. */
-void func_800D8C74(Unk800D7534 *this, s32 flags) {
+/* St03Strike's destructor: its spheres' (last first) and its St03Hit's, inlined. */
+void St03Strike_destroy(St03Strike *this, s32 flags) {
     this->spheres[1].vtable = COLLISION_SHAPE_VTABLE;
     unk800D7534SphereRemove(this, 1);
     this->spheres[0].vtable = COLLISION_SHAPE_VTABLE;
     unk800D7534SphereRemove(this, 0);
-    this->unk548.base.vtable = COLLISION_OWNER_VTABLE;
+    this->hit.base.vtable = COLLISION_OWNER_VTABLE;
     entityDestroy(&this->entity, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* Unk800D7B58's destructor: its member's and its base's inlined, then entityDestroy. */
-void func_800D8D24(Unk800D7B58 *this, s32 flags) {
-    this->unk38.vtable = COLLISION_SHAPE_VTABLE;
+/* St03Pillar's destructor: its member's and its base's inlined, then entityDestroy. */
+void St03Pillar_destroy(St03Pillar *this, s32 flags) {
+    this->sphere.vtable = COLLISION_SHAPE_VTABLE;
     unk800D7B58SphereRemove(this);
-    this->unk18.base.vtable = COLLISION_OWNER_VTABLE;
+    this->hit.base.vtable = COLLISION_OWNER_VTABLE;
     entityDestroy(&this->entity, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* The destructor of the entity class of vtable D_800D3AE4, which func_800D80DC installs. */
-void func_800D8DAC(Entity *this, s32 flags) {
+/* St03HitEffect's destructor. */
+void St03HitEffect_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -2640,17 +2660,17 @@ void func_800D8DF4(Entity *this, s32 flags) {
 
 /* the virtual tables, then the item spawner's points */
 INCLUDE_RODATA("st03/nonmatchings/st03", D_800D3ABC);
-INCLUDE_RODATA("st03/nonmatchings/st03", D_800D3AE4);
-INCLUDE_RODATA("st03/nonmatchings/st03", D_800D3B0C);
-INCLUDE_RODATA("st03/nonmatchings/st03", D_800D3B34);
-INCLUDE_RODATA("st03/nonmatchings/st03", D_800D3B5C);
-INCLUDE_RODATA("st03/nonmatchings/st03", D_800D3B84);
+INCLUDE_RODATA("st03/nonmatchings/st03", ST03_HIT_EFFECT_VTABLE);
+INCLUDE_RODATA("st03/nonmatchings/st03", ST03_PILLAR_VTABLE);
+INCLUDE_RODATA("st03/nonmatchings/st03", ST03_STRIKE_VTABLE);
+INCLUDE_RODATA("st03/nonmatchings/st03", ST03_FAST_SCROLLER_VTABLE);
+INCLUDE_RODATA("st03/nonmatchings/st03", ST03_SCROLLER_VTABLE);
 INCLUDE_RODATA("st03/nonmatchings/st03", ST03_DROP_BLOCK_VTABLE);
-INCLUDE_RODATA("st03/nonmatchings/st03", D_800D3BD4);
-INCLUDE_RODATA("st03/nonmatchings/st03", D_800D3BFC);
-INCLUDE_RODATA("st03/nonmatchings/st03", D_800D3C24);
+INCLUDE_RODATA("st03/nonmatchings/st03", ST03_BOLT_SOURCE_VTABLE);
+INCLUDE_RODATA("st03/nonmatchings/st03", ST03_SPINNER_VTABLE);
+INCLUDE_RODATA("st03/nonmatchings/st03", ST03_SCREEN_VTABLE);
 INCLUDE_RODATA("st03/nonmatchings/st03", ST03_MESH_MOVER_VTABLE);
-INCLUDE_RODATA("st03/nonmatchings/st03", D_800D3C74);
+INCLUDE_RODATA("st03/nonmatchings/st03", ST03_LIFT_PART_HIT_VTABLE);
 INCLUDE_RODATA("st03/nonmatchings/st03", ST03_LIFT_PART_VTABLE);
 INCLUDE_RODATA("st03/nonmatchings/st03", ST03_LIFT_VTABLE);
 INCLUDE_RODATA("st03/nonmatchings/st03", ST03_HIT_VTABLE);

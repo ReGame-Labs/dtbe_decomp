@@ -49,3 +49,58 @@ func_800D5EA4 st04_stepFall
 # r15 agent D
 func_800D5430 st04_stepPart
 func_800D4E6C st04_isFighterUnderPart
+
+# r2: the stage's VRAM images (read back like st04_readClut) and their rows shifted along a sine each frame
+func_800D3F04 st04_readImages
+func_800D3FC8 st04_waveImages
+# r2: the six parts at ST04_PART_NODES (homes ST04_PART_HOMES): set up, reset, stepped by state each frame
+func_800D4BE0 st04_initParts
+func_800D4DEC st04_resetPart
+func_800D4FE0 st04_tickParts
+D_800D8988 ST04_PART_NODES
+D_800D3824 ST04_PART_HOMES
+# r2: the two sides' falls at ST04_FALL_NODES: homes read from the nodes, reset, worn down by the fighters standing
+# in ST04_FALL_AREAS, stepped by state each frame
+func_800D5598 st04_initFalls
+func_800D56E4 st04_resetFall
+func_800D5770 st04_weighDownFall
+func_800D58C0 st04_tickFalls
+D_800D89A0 ST04_FALL_NODES
+D_800D89E4 ST04_FALL_AREAS
+D_800D89A8 ST04_ITEM_SPAWN_POINTS
+# St04PartDust: four quads falling from a part once a fighter is under it, before it drops (st04_tickParts)
+Unk800D5F94 St04PartDust
+D_800D3A24 ST04_PART_DUST_VTABLE
+func_800D5F94 St04PartDust_init
+func_800D613C St04PartDust_tick
+func_800D6384 St04PartDust_draw
+func_800D60E8 St04PartDust_destroy
+# St04Snowfall: 32 flakes that fall and wrap from y 0x680 to -0x1100, swaying and drifting with a random wind; layer 0
+# behind the arena (z 0x500), layer 1 in front (z -0x500)
+Unk800D6520 St04Snowfall
+D_800D39FC ST04_SNOWFALL_VTABLE
+func_800D6520 St04Snowfall_init
+func_800D66D0 St04Snowfall_tick
+func_800D6938 St04Snowfall_draw
+func_800D667C St04Snowfall_destroy
+D_800D38B0 ST04_SNOWFLAKE_CORNERS
+# St04PartImpact: made at a part's position when its fall hits the ground (sound 0x63) or a fighter
+Unk800D6A9C St04PartImpact
+D_800D39D4 ST04_PART_IMPACT_VTABLE
+func_800D6A9C St04PartImpact_init
+func_800D6BB8 St04PartImpact_tick
+func_800D6DC0 St04PartImpact_draw
+func_800D6B64 St04PartImpact_destroy
+# St04FallSplash: made where a side's fall drops below the water (st04_tickFalls, with a sound)
+Unk800D7900 St04FallSplash
+D_800D395C ST04_FALL_SPLASH_VTABLE
+func_800D7900 St04FallSplash_init
+func_800D7AB8 St04FallSplash_tick
+func_800D7CE4 St04FallSplash_draw
+func_800D7A64 St04FallSplash_destroy
+# St04PartHit: a part's StageHit and sphere, in the stage's shapes only while the part falls
+Unk800D850C St04PartHit
+D_800D38EC ST04_PART_HIT_VTABLE
+func_800D850C St04PartHit_init
+func_800D86AC St04PartHit_tick
+func_800D8618 St04PartHit_destroy

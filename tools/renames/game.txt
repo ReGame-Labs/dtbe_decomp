@@ -136,3 +136,10 @@ func_8001E3E4 gameStateGetPlayerScore
 # GameState's sides are the setup of a fight's sides (character, computer, tamer, colors, score, gauge): the type
 # was renamed Fighter -> FighterSetup in "Call GameState's sides FighterSetup". The name Fighter now belongs to the
 # battle overlay's fighter class (battle.txt), so that line can't be replayed and is gone.
+
+# SaveData.noTimeLimit: the options' third row sets it; a fight then starts with timeLeft 1 and its clock never
+# runs down (Fight_startRound, Fight_playRound), but in the bonus games
+func_8001DECC gameStateHasNoTimeLimit
+# by the side's FighterSetup.tamer (gameStatePickFighterSounds)
+D_80010304 FIGHTER_SOUNDS_TAMER_0
+D_800102D4 FIGHTER_SOUNDS_TAMER_1

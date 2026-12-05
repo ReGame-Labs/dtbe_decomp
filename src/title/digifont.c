@@ -313,19 +313,19 @@ void DigifontCache_getClutRect(DigifontCache *this, RECT *out) {
 }
 
 /* Sets where a character is drawn. */
-void func_8007AFB0(DigifontCache *this, s32 x, s32 y) {
+void DigifontCache_setCharPosition(DigifontCache *this, s32 x, s32 y) {
     this->charRect.x = x;
     this->charRect.y = y;
 }
 
 /* Sets the size a character is drawn at: charRect's w and h to w - 1 and h - 1. */
-void func_8007AFBC(DigifontCache *this, s16 w, s16 h) {
+void DigifontCache_setCharSize(DigifontCache *this, s16 w, s16 h) {
     this->charRect.w = w - 1;
     this->charRect.h = h - 1;
 }
 
 /* Sets charRect (24 by 24 at first) from rect. */
-void func_8007AFE0(DigifontCache *this, RECT *rect) {
+void DigifontCache_setCharRect(DigifontCache *this, RECT *rect) {
     this->charRect = *rect;
 }
 

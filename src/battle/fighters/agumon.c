@@ -84,7 +84,7 @@ void Agumon_throw(Fighter *this, s32 frame) {
 /* Special move 1: voice and face 1 at frame 0; at frame 13 the shot sound, face 0 and the projectile. */
 void Agumon_special1(Fighter *this, s32 frame) {
     Fighter_special1(this, frame);
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     switch (frame) {
     case 0:
         Fighter_playVoice(this, 0x77);
@@ -102,7 +102,7 @@ void Agumon_special1(Fighter *this, s32 frame) {
  * sixteenth of the horizontal velocity and all of a fall. */
 void Agumon_airSpecial1(Fighter *this, s32 frame) {
     Fighter_airSpecial1(this, frame);
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     switch (frame) {
     case 0:
         Fighter_playVoice(this, 0x77);
@@ -123,7 +123,7 @@ void Agumon_airSpecial1(Fighter *this, s32 frame) {
 }
 
 /* Spawns the special move 1's projectile 64 in front of the fighter and 0xA0 up, 96 a frame forward, calls
- * func_80079B0C(15), and puts its burst 64 further ahead. */
+ * Fighter_setSpecial1Cooldown(15), and puts its burst 64 further ahead. */
 void Agumon_spawnSpecial1Projectile(Fighter *this) {
     s32 facing = Fighter_getFacing(this);
     Vec3 position;
@@ -144,7 +144,7 @@ void Agumon_spawnSpecial1Projectile(Fighter *this) {
                                       &position, &velocity);
     }
     Fighter_addEntity(this, projectile);
-    func_80079B0C(this, 15);
+    Fighter_setSpecial1Cooldown(this, 15);
     position.vx += facing * 64;
     burst = allocEntityMemory(0x38);
     if (burst != NULL) {
@@ -170,7 +170,7 @@ void Agumon_special2(Fighter *this, s32 frame) {
     s32 modelFrame;
 
     Fighter_special2(this, frame);
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     modelFrame = modelGetFrame(this->model);
     switch (modelFrame) {
     case 3:
@@ -363,7 +363,7 @@ void AgumonSpecial1Projectile_hit(AgumonSpecial1Projectile *this, CollisionSpher
 
     if (child != NULL) {
         AgumonSpecial1Effect_init(entityOperatorNewAt(0x38, child), &this->base.position, 0x180, 0xC0,
-                                  this->base.unkBC);
+                                  this->base.vramY);
     }
     entityAddSibling(&this->base.parts.entity, child);
     Projectile_hit(&this->base, sum);
@@ -439,7 +439,7 @@ void AgumonSpecial1Projectile_draw(AgumonSpecial1Projectile *this, Camera *camer
 
     u = (this->cell << 5) & 0xFF;
     shape.u0 = (shape.u2 = u);
-    vramY = this->base.unkBC;
+    vramY = this->base.vramY;
     shape.u1 = (shape.u3 = u + 0x1F);
     prod1 = -prod1;
     shape.clut = ((vramY + 0xFC) << 6) | ((0x1D0 >> 4) & 0x3f);
@@ -558,7 +558,7 @@ void AgumonSpecial1Effect_draw(AgumonSpecial1Effect *this, Camera *camera) {
     vramY = this->vramY;
     shape.flags = 9;
     shape.clut = ((vramY + 0xFD) << 6) | ((0x1D0 >> 4) & 0x3f);
-    shape.tpage = (((((0 & 0x3) << 7) | ((1 & 0x3) << 5)) | ((vramY & 0x100) >> 4)) | ((0x1C0 & 0x3ff) >> 6)) | ((vramY & 0x200) << 2);
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
 
     packet = buildPolyFT4(&shape, packet, ot, zShift);
     matrixSetRotationZ(&m.m, angle);
@@ -571,14 +571,14 @@ typedef struct AgumonSpecial2Effect {
     /* 0x00 */ Entity entity;
     /* 0x18 */ Fighter *fighter;
     /* 0x1C */ VECTOR position; /* the character's node 2 (Fighter_getNodePosition) */
-    /* 0x2C */ s32 unk2C;  /* 0x80, down by 0x2B a tick in state 0 */
-    /* 0x30 */ s32 unk30;  /* 0x180, down by 0x40 a tick in state 1, to 0x40 */
+    /* 0x2C */ s32 gap;       /* between the two halves: 0x80, down by 0x2B a tick in state 0 */
+    /* 0x30 */ s32 size;      /* the halves' height and width: 0x180, down by 0x40 a tick in state 1, to 0x40 */
     /* 0x34 */ s32 ticks;
-    /* 0x38 */ s32 unk38;  /* up by 0x20 a tick in state 1; at 0xC0 the effect ends */
-    /* 0x3C */ s32 unk3C;  /* unk38 / 48, at most 3 */
-    /* 0x40 */ s32 state;  /* 0 until unk2C runs out, then 1 */
+    /* 0x38 */ s32 burstSize; /* the burst's half side: up by 0x20 a tick in state 1; at 0xC0 the effect ends */
+    /* 0x3C */ s32 burstCell; /* burstSize / 48, at most 3 */
+    /* 0x40 */ s32 state;     /* 0 until the gap closes, then 1 */
     /* 0x44 */ s32 unk44;
-    /* 0x48 */ s32 unk48; /* Fighter_getVramY of the character */
+    /* 0x48 */ s32 vramY;     /* Fighter_getVramY of the character */
 } AgumonSpecial2Effect;
 
 extern EntityVtable AGUMON_SPECIAL2_EFFECT_VTABLE;
@@ -589,42 +589,42 @@ AgumonSpecial2Effect *AgumonSpecial2Effect_init(AgumonSpecial2Effect *this, Figh
     this->entity.vtable = &AGUMON_SPECIAL2_EFFECT_VTABLE;
     this->fighter = fighter;
     Fighter_getNodePosition(fighter, &this->position, 2, &ZERO_VECTOR);
-    this->unk2C = 0x80;
-    this->unk30 = 0x180;
+    this->gap = 0x80;
+    this->size = 0x180;
     this->ticks = 0;
-    this->unk38 = 0;
-    this->unk3C = 0;
+    this->burstSize = 0;
+    this->burstCell = 0;
     this->state = 0;
     this->unk44 = 0;
-    this->unk48 = Fighter_getVramY(fighter);
+    this->vramY = Fighter_getVramY(fighter);
     return this;
 }
 
-/* State 0 brings unk2C down to 0, then state 1 shrinks unk30 and grows unk38 (unk3C its step) until 0xC0, when the
+/* State 0 brings gap down to 0, then state 1 shrinks size and grows burstSize (burstCell its step) until 0xC0, when the
  * effect deletes itself. While it lives it follows the character's node 2. */
 void AgumonSpecial2Effect_tick(AgumonSpecial2Effect *this) {
     switch (this->state) {
     case 0:
-        this->unk2C -= 0x2B;
-        if (this->unk2C <= 0) {
-            this->unk2C = 0;
+        this->gap -= 0x2B;
+        if (this->gap <= 0) {
+            this->gap = 0;
             this->state = 1;
         }
         break;
     case 1: {
         s32 step;
 
-        this->unk30 -= 0x40;
-        if (this->unk30 < 0x40) {
-            this->unk30 = 0x40;
+        this->size -= 0x40;
+        if (this->size < 0x40) {
+            this->size = 0x40;
         }
-        step = this->unk38 / 48;
+        step = this->burstSize / 48;
         if (step > 3) {
             step = 3;
         }
-        this->unk3C = step;
-        this->unk38 += 0x20;
-        if (this->unk38 >= 0xC0) {
+        this->burstCell = step;
+        this->burstSize += 0x20;
+        if (this->burstSize >= 0xC0) {
             entityDelete(&this->entity);
             return;
         }
@@ -635,23 +635,25 @@ void AgumonSpecial2Effect_tick(AgumonSpecial2Effect *this) {
     Fighter_getNodePosition(this->fighter, &this->position, 2, &ZERO_VECTOR);
 }
 
-void func_8008391C(AgumonSpecial2Effect *this, Camera *camera);
-void func_80083B90(AgumonSpecial2Effect *this, Camera *camera);
+void AgumonSpecial2Effect_drawHalves(AgumonSpecial2Effect *this, Camera *camera);
+void AgumonSpecial2Effect_drawBurst(AgumonSpecial2Effect *this, Camera *camera);
 
-/* Draws by its state: func_8008391C's part, and in state 1 func_80083B90's too. */
+/* Draws the two halves, and in state 1 the burst between them too. */
 void AgumonSpecial2Effect_draw(AgumonSpecial2Effect *this, Camera *camera) {
     switch (this->state) {
     case 0:
-        func_8008391C(this, camera);
+        AgumonSpecial2Effect_drawHalves(this, camera);
         break;
     case 1:
-        func_8008391C(this, camera);
-        func_80083B90(this, camera);
+        AgumonSpecial2Effect_drawHalves(this, camera);
+        AgumonSpecial2Effect_drawBurst(this, camera);
         break;
     }
 }
 
-void func_8008391C(AgumonSpecial2Effect *this, Camera *camera) {
+/* Draws two quads of side size, 160 in front of node 2, mirrored up and down with gap between them, in 3 cells of
+ * 3 ticks each (then nothing). */
+void AgumonSpecial2Effect_drawHalves(AgumonSpecial2Effect *this, Camera *camera) {
     VECTOR temp;
     VECTOR pos;
     MatrixWords m;
@@ -669,8 +671,8 @@ void func_8008391C(AgumonSpecial2Effect *this, Camera *camera) {
     s32 y;
     s32 z;
     s32 vramY;
-    u16 unk2C;
-    s16 unk30;
+    u16 gap;
+    s16 size;
     s32 prod;
     s32 vx;
 
@@ -720,15 +722,15 @@ void func_8008391C(AgumonSpecial2Effect *this, Camera *camera) {
     shape.color = 0x505050;
     shape.flags = 9;
 
-    unk2C = this->unk2C;
-    unk30 = (s16) this->unk30;
-    vramY = this->unk48;
-    prod = this->unk30 * facing;
-    corners[0].vy = (corners[1].vy = (-unk2C) - unk30);
-    corners[2].vy = (corners[3].vy = -unk2C);
+    gap = this->gap;
+    size = (s16) this->size;
+    vramY = this->vramY;
+    prod = this->size * facing;
+    corners[0].vy = (corners[1].vy = (-gap) - size);
+    corners[2].vy = (corners[3].vy = -gap);
 
     shape.clut = ((vramY + 0xFE) << 6) | ((0x1D0 >> 4) & 0x3f);
-    shape.tpage = (((((0 & 0x3) << 7) | ((1 & 0x3) << 5)) | ((vramY & 0x100) >> 4)) | ((0x1C0 & 0x3ff) >> 6)) | ((vramY & 0x200) << 2);
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
 
     vx = -((s16) prod);
     corners[0].vx = (corners[2].vx = vx);
@@ -744,7 +746,8 @@ void func_8008391C(AgumonSpecial2Effect *this, Camera *camera) {
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
 }
 
-void func_80083B90(AgumonSpecial2Effect *this, Camera *camera) {
+/* Draws the burst: a square of half side burstSize, 160 in front of node 2, in cell burstCell. */
+void AgumonSpecial2Effect_drawBurst(AgumonSpecial2Effect *this, Camera *camera) {
     VECTOR temp;
     VECTOR pos;
     MatrixWords m;
@@ -796,17 +799,17 @@ void func_80083B90(AgumonSpecial2Effect *this, Camera *camera) {
     ((u8 *) (&shape.uv3))[1] = 0x7F;
     ((u8 *) (&shape.uv2))[1] = 0x7F;
     shape.color = 0x808080;
-    size = (s16) this->unk38;
-    u = ((u8) this->unk3C << 5) & 0xFF;
+    size = (s16) this->burstSize;
+    u = ((u8) this->burstCell << 5) & 0xFF;
     corners[0].vx = (corners[2].vx = -size);
     corners[1].vx = (corners[3].vx = size);
     corners[0].vy = (corners[1].vy = -size);
     corners[2].vy = (corners[3].vy = size);
     ((u8 *) (&shape.uv0))[0] = (((u8 *) (&shape.uv2))[0] = u);
-    vramY = this->unk48;
+    vramY = this->vramY;
     ((u8 *) (&shape.uv1))[0] = (((u8 *) (&shape.uv3))[0] = u + 0x1F);
     shape.clut = ((vramY + 0xFF) << 6) | ((0x1D0 >> 4) & 0x3f);
-    shape.tpage = (((((0 & 0x3) << 7) | ((0 & 0x3) << 5)) | ((vramY & 0x100) >> 4)) | ((0x1C0 & 0x3ff) >> 6)) | ((vramY & 0x200) << 2);
+    shape.tpage = getTPage(0, 0, 0x1C0, vramY);
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, ot, zShift);
 }
 

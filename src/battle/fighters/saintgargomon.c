@@ -1,5 +1,6 @@
 /* SaintGargomon (CHARACTER_SAINTGARGOMON): the fighter createFighter builds for it, its moves, and the entities they
- * spawn: the special move 1's hitbox and the special move 3's four kinds of hitboxes and their children. */
+ * spawn: the special move 1's hitbox and the special move 3's four kinds of hitboxes (bullets, barrage, missiles,
+ * bombs) and the explosion they detonate into. */
 
 #include "common.h"
 #include <abs.h>
@@ -10,27 +11,21 @@
 #include "engine/math/sin_cos.h"
 #include "engine/sound/sound_control.h"
 
-/* Entities with a second base at 0x18: the virtual tables of that base move
- * `this` back by 0x18 to reach them. */
-typedef struct Unk800ACD74 {
-    /* 0x00 */ Entity entity;
-    /* 0x18 */ Hit unk18;
-} Unk800ACD74;
-
-/* the end of an Unk800AC470: spawns two entities and deletes it */
-void func_800AC674(Unk800AC470 *this);
-struct Unk800AD7CC *func_800AD5BC(struct Unk800AD7CC *this, Fighter *fighter, Fight *list, Vec3 *position, s32 radius,
-                                  s32 damage);
-extern VtableEntry D_8006B314[];
-extern EntityVtable D_8006B334;
-extern VtableEntry D_8006B35C[];
-extern EntityVtable D_8006B37C;
-extern VtableEntry D_8006B3A4[];
-extern EntityVtable D_8006B3C4;
-extern VtableEntry D_8006B3EC[];
-extern EntityVtable D_8006B40C;
-extern VtableEntry D_8006B434[];
-extern EntityVtable D_8006B454;
+/* the barrage hitbox's detonation: an explosion and a burst, then it deletes itself */
+void SaintGargomonSpecial3BarrageHitbox_detonate(SaintGargomonSpecial3BarrageHitbox *this);
+struct SaintGargomonExplosionHitbox *SaintGargomonExplosionHitbox_init(struct SaintGargomonExplosionHitbox *this,
+                                                                       Fighter *fighter, Fight *list, Vec3 *position,
+                                                                       s32 radius, s32 damage);
+extern VtableEntry SAINTGARGOMON_EXPLOSION_HITBOX_HIT_VTABLE[];
+extern EntityVtable SAINTGARGOMON_EXPLOSION_HITBOX_VTABLE;
+extern VtableEntry SAINTGARGOMON_SPECIAL3_MISSILE_HITBOX_HIT_VTABLE[];
+extern EntityVtable SAINTGARGOMON_SPECIAL3_MISSILE_HITBOX_VTABLE;
+extern VtableEntry SAINTGARGOMON_SPECIAL3_BOMB_HITBOX_HIT_VTABLE[];
+extern EntityVtable SAINTGARGOMON_SPECIAL3_BOMB_HITBOX_VTABLE;
+extern VtableEntry SAINTGARGOMON_SPECIAL3_BARRAGE_HITBOX_HIT_VTABLE[];
+extern EntityVtable SAINTGARGOMON_SPECIAL3_BARRAGE_HITBOX_VTABLE;
+extern VtableEntry SAINTGARGOMON_SPECIAL3_BULLET_HITBOX_HIT_VTABLE[];
+extern EntityVtable SAINTGARGOMON_SPECIAL3_BULLET_HITBOX_VTABLE;
 extern VtableEntry SAINTGARGOMON_SPECIAL1_HITBOX_HIT_VTABLE[];
 extern EntityVtable SAINTGARGOMON_SPECIAL1_HITBOX_VTABLE;
 extern EntityVtable SAINTGARGOMON_VTABLE;
@@ -38,16 +33,16 @@ extern EntityVtable SAINTGARGOMON_VTABLE;
 /* SaintGargomon's class (CHARACTER_SAINTGARGOMON): special3 keeps the handle of its sound. */
 typedef struct SaintGargomon {
     /* 0x000 */ Fighter base;
-    /* 0x4A4 */ Fighter *unk4A4;
+    /* 0x4A4 */ Fighter *heldOpponent;
     /* 0x4A8 */ u32 soundHandle; /* special3's sound (Fighter_playSound), stopped at its end */
 } SaintGargomon;
-void func_800AB830(UnkPartsEntity38 *this);
+void SaintGargomonSpecial1Hitbox_detonate(UnkPartsEntity38 *this);
 
 /* Builds SaintGargomon: a Fighter with its own vtable, 0x4A4 0. */
 SaintGargomon *SaintGargomon_init(SaintGargomon *this) {
     Fighter_init(&this->base);
     this->base.entity.vtable = &SAINTGARGOMON_VTABLE;
-    this->unk4A4 = 0;
+    this->heldOpponent = 0;
     return this;
 }
 
@@ -180,12 +175,12 @@ void SaintGargomon_special2(SaintGargomon *this, s32 frame) {
         Fighter_getOpponentPosition(&this->base, (Vec3 *)&oppPos);
         dx = ABS(pos.vx - oppPos.vx);
         dy = ABS(pos.vy - oppPos.vy);
-        if (dx > func_80079DD8(&this->base) + func_80079DD8(opponent) + 0x100 || dy > 0x80) {
+        if (dx > Fighter_getRadius(&this->base) + Fighter_getRadius(opponent) + 0x100 || dy > 0x80) {
             Fighter_stopActionClip(&this->base);
             return;
         }
         Fighter_playVoice(&this->base, 0xE0);
-        this->unk4A4 = opponent;
+        this->heldOpponent = opponent;
         matrixRotateX(local, -0xB33);
         Fighter_attachTo(opponent, &this->base, 4);
         Fighter_setClip(opponent, 0x20, 0, 0);
@@ -212,9 +207,9 @@ void SaintGargomon_special2(SaintGargomon *this, s32 frame) {
         break;
     }
     Fighter_special2(&this->base, frame);
-    func_80079AE4(&this->base);
+    Fighter_lockSteering(&this->base);
     if ((u32)(frame - 25) < 46) {
-        if (listIsAlone(&this->unk4A4->entity.link)) {
+        if (listIsAlone(&this->heldOpponent->entity.link)) {
             Fighter_stopActionClip(&this->base);
         }
     }
@@ -226,7 +221,7 @@ void SaintGargomon_spawnSpecial1Hitbox(Fighter *this, s32 velocityY);
  * until frame 8 the force brakes a sixteenth of the horizontal velocity. */
 void SaintGargomon_special1(Fighter *this, s32 frame) {
     Fighter_special1(this, frame);
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     if (frame == 0) {
         Fighter_playVoice(this, 0xDF);
     }
@@ -244,7 +239,7 @@ void SaintGargomon_special1(Fighter *this, s32 frame) {
  * fall. */
 void SaintGargomon_airSpecial1(Fighter *this, s32 frame) {
     Fighter_airSpecial1(this, frame);
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     if (frame == 0) {
         Fighter_playVoice(this, 0xDF);
         Fighter_playSound(this, 0xDB);
@@ -272,11 +267,11 @@ typedef struct SaintGargomonSpecial1Hitbox {
     /* 0xA4 */ s32 velocityPad;
     /* 0xA8 */ Vec3 target; /* the opponent's position, 0x180 to one side */
     /* 0xB4 */ s32 targetPad;
-    /* 0xB8 */ s32 unkB8;
+    /* 0xB8 */ s32 frames;
     /* 0xBC */ s32 unkBC;
     /* 0xC0 */ s16 unkC0;
     /* 0xC2 */ s16 unkC2;
-    /* 0xC4 */ s16 unkC4;
+    /* 0xC4 */ s16 detonating;
     /* 0xC6 */ s16 vramY; /* Fighter_getVramY of the owner */
 } SaintGargomonSpecial1Hitbox; /* size 0xC8 */
 
@@ -284,14 +279,15 @@ SaintGargomonSpecial1Hitbox *SaintGargomonSpecial1Hitbox_init(SaintGargomonSpeci
                                                               Fight *fight, Vec3 *position, Vec3 *velocity,
                                                               Vec3 *target);
 
-extern VECTOR D_8006B1F4;
-extern VECTOR D_8006B204;
+extern VECTOR SAINTGARGOMON_SPECIAL1_NODE18_OFFSET;
+extern VECTOR SAINTGARGOMON_SPECIAL1_NODE19_OFFSET;
 
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", D_8006B1F4);
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", D_8006B204);
+INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL1_NODE18_OFFSET);
+INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL1_NODE19_OFFSET);
 
 /* Spawns the special move 1's two hitboxes, both moving 64 forward and velocityY down: from node 18 (moved by
- * D_8006B1F4) toward 0x180 left of the opponent, and from node 19 (moved by D_8006B204) toward the opponent. */
+ * SAINTGARGOMON_SPECIAL1_NODE18_OFFSET) toward 0x180 left of the opponent, and from node 19 (moved by
+ * SAINTGARGOMON_SPECIAL1_NODE19_OFFSET) toward the opponent. */
 void SaintGargomon_spawnSpecial1Hitbox(Fighter *this, s32 velocityY) {
     Vec3 position;
     Vec3 velocity;
@@ -301,7 +297,7 @@ void SaintGargomon_spawnSpecial1Hitbox(Fighter *this, s32 velocityY) {
 
     fight = Fighter_getScene(this);
     Fighter_getOpponentPosition(this, &target);
-    Fighter_getNodePosition(this, (VECTOR *)&position, 18, &D_8006B1F4);
+    Fighter_getNodePosition(this, (VECTOR *)&position, 18, &SAINTGARGOMON_SPECIAL1_NODE18_OFFSET);
     velocity.vx = Fighter_getFacing(this) << 6;
     velocity.vy = velocityY;
     velocity.vz = 0;
@@ -311,7 +307,7 @@ void SaintGargomon_spawnSpecial1Hitbox(Fighter *this, s32 velocityY) {
         SaintGargomonSpecial1Hitbox_init(entityOperatorNewAt(0xC8, child), this, fight, &position, &velocity, &target);
     }
     Fighter_addEntity(this, child);
-    Fighter_getNodePosition(this, (VECTOR *)&position, 19, &D_8006B204);
+    Fighter_getNodePosition(this, (VECTOR *)&position, 19, &SAINTGARGOMON_SPECIAL1_NODE19_OFFSET);
     velocity.vx = Fighter_getFacing(this) << 6;
     velocity.vy = velocityY;
     velocity.vz = 0;
@@ -321,20 +317,21 @@ void SaintGargomon_spawnSpecial1Hitbox(Fighter *this, s32 velocityY) {
         SaintGargomonSpecial1Hitbox_init(entityOperatorNewAt(0xC8, child), this, fight, &position, &velocity, &target);
     }
     Fighter_addEntity(this, child);
-    func_80079B0C(this, 30);
+    Fighter_setSpecial1Cooldown(this, 30);
 }
 
-void func_800AADB0(SaintGargomon *this, s32 arg);
+void SaintGargomon_spawnSpecial3Bullets(SaintGargomon *this, s32 arg);
 void SaintGargomon_spawnSpecial3Barrage(SaintGargomon *this, s32 step);
-void func_800AAF30(SaintGargomon *this, s32 step);
-void func_800AB4EC(SaintGargomon *this, s32 step);
+void SaintGargomon_spawnSpecial3Bombs(SaintGargomon *this, s32 step);
+void SaintGargomon_spawnSpecial3Missile(SaintGargomon *this, s32 step);
 
 /* Special move 3: Fighter's; frame 0 spends a gauge bar, plays the voice and sets 10 invulnerable frames; frame 0x13
- * starts the sound, which frame 0x47 stops; in between it spawns the hitboxes: SaintGargomon_spawnSpecial3Barrage
- * every frame (after func_800AADB0 on odd frames), and func_800AAF30 and func_800AB4EC every eighth frame. */
+ * starts the sound, which frame 0x47 stops; in between it spawns the hitboxes: SaintGargomon_spawnSpecial3Barrage every
+ * frame (after SaintGargomon_spawnSpecial3Bullets on odd frames), and SaintGargomon_spawnSpecial3Bombs and
+ * SaintGargomon_spawnSpecial3Missile every eighth frame. */
 void SaintGargomon_special3(SaintGargomon *this, s32 frame) {
     Fighter_special3(&this->base, frame);
-    func_80079AE4(&this->base);
+    Fighter_lockSteering(&this->base);
     if (frame == 0) {
         Fighter_addGauge(&this->base, -0x10000);
         Fighter_playVoice(&this->base, 0xE1);
@@ -348,28 +345,28 @@ void SaintGargomon_special3(SaintGargomon *this, s32 frame) {
     }
     if (frame >= 0x13 && frame < 0x47) {
         if (frame & 1) {
-            func_800AADB0(this, frame);
+            SaintGargomon_spawnSpecial3Bullets(this, frame);
         }
         SaintGargomon_spawnSpecial3Barrage(this, frame - 0x13);
         if ((frame & 7) == 0) {
-            func_800AAF30(this, frame - 0x13);
-            func_800AB4EC(this, frame >> 3);
+            SaintGargomon_spawnSpecial3Bombs(this, frame - 0x13);
+            SaintGargomon_spawnSpecial3Missile(this, frame >> 3);
         }
     }
 }
 
-struct Unk800ABE6C *func_800ABE6C(struct Unk800ABE6C *this, Fighter *fighter, Vec3 *position, VECTOR *velocity,
-                                  Fight *list);
+struct SaintGargomonSpecial3BulletHitbox *SaintGargomonSpecial3BulletHitbox_init(
+    struct SaintGargomonSpecial3BulletHitbox *this, Fighter *fighter, Vec3 *position, VECTOR *velocity, Fight *fight);
 
-/* Spawns two Unk800ABE6C hitboxes, from node 2 and node 3 moved 0x70 up and by 1/200 of the cosine and sine of
+/* Spawns two special move 3 bullets, from node 2 and node 3 moved 0x70 up and by 1/200 of the cosine and sine of
  * frame * 0x80 along x and z, flying 128 forward. */
-void func_800AADB0(SaintGargomon *this, s32 frame) {
+void SaintGargomon_spawnSpecial3Bullets(SaintGargomon *this, s32 frame) {
     VECTOR position;
     VECTOR velocity;
     VECTOR offset;
     s32 facing;
     s32 cos, sin;
-    Fight *list;
+    Fight *fight;
     Entity *child;
 
     facing = Fighter_getFacing(&this->base);
@@ -379,45 +376,49 @@ void func_800AADB0(SaintGargomon *this, s32 frame) {
     offset.vx = cos / 200;
     offset.vy = 0x70;
     offset.vz = sin / 200;
-    list = Fighter_getScene(&this->base);
+    fight = Fighter_getScene(&this->base);
     velocity.vx = facing << 7;
     velocity.vy = 0;
     velocity.vz = 0;
     Fighter_getNodePosition(&this->base, &position, 2, &offset);
     child = allocEntityMemory(0xC0);
     if (child != NULL) {
-        func_800ABE6C(entityOperatorNewAt(0xC0, child), &this->base, (Vec3 *)&position, &velocity, list);
+        SaintGargomonSpecial3BulletHitbox_init(entityOperatorNewAt(0xC0, child), &this->base, (Vec3 *)&position,
+                                               &velocity, fight);
     }
     Fighter_addEntity(&this->base, child);
     Fighter_getNodePosition(&this->base, &position, 3, &offset);
     child = allocEntityMemory(0xC0);
     if (child != NULL) {
-        func_800ABE6C(entityOperatorNewAt(0xC0, child), &this->base, (Vec3 *)&position, &velocity, list);
+        SaintGargomonSpecial3BulletHitbox_init(entityOperatorNewAt(0xC0, child), &this->base, (Vec3 *)&position,
+                                               &velocity, fight);
     }
     Fighter_addEntity(&this->base, child);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", D_8006B214);
+INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL3_BOMB_OFFSET);
 
-/* the offset from nodes 16 and 15 where func_800AAF30 spawns its hitboxes */
-extern VECTOR D_8006B214;
+/* the offset from nodes 16 and 15 where SaintGargomon_spawnSpecial3Bombs spawns its hitboxes */
+extern VECTOR SAINTGARGOMON_SPECIAL3_BOMB_OFFSET;
 
-Unk800AD050 *func_800AD050(Unk800AD050 *this, Fighter *fighter, Vec3 *position, VECTOR *velocity, Fight *list);
+SaintGargomonSpecial3BombHitbox *SaintGargomonSpecial3BombHitbox_init(SaintGargomonSpecial3BombHitbox *this,
+                                                                      Fighter *fighter, Vec3 *position,
+                                                                      VECTOR *velocity, Fight *fight);
 
-/* Spawns two Unk800AD050 hitboxes, from node 16 and node 15 moved by D_8006B214, flying 64 and 48 forward and
- * 0x20 + 2 * step up. */
-void func_800AAF30(SaintGargomon *this, s32 step) {
+/* Spawns two special move 3 bombs, from node 16 and node 15 moved by SAINTGARGOMON_SPECIAL3_BOMB_OFFSET, flying 64 and
+ * 48 forward and 0x20 + 2 * step up. */
+void SaintGargomon_spawnSpecial3Bombs(SaintGargomon *this, s32 step) {
     VECTOR position;
     VECTOR velocity;
     VECTOR offset;
     s32 facing;
     s32 velocityY;
-    Fight *list;
+    Fight *fight;
     Entity *child;
 
     facing = Fighter_getFacing(&this->base);
-    offset = D_8006B214;
-    list = Fighter_getScene(&this->base);
+    offset = SAINTGARGOMON_SPECIAL3_BOMB_OFFSET;
+    fight = Fighter_getScene(&this->base);
     velocityY = -(step * 2 + 0x20);
     velocity.vx = facing << 6;
     velocity.vy = velocityY;
@@ -425,7 +426,8 @@ void func_800AAF30(SaintGargomon *this, s32 step) {
     Fighter_getNodePosition(&this->base, &position, 16, &offset);
     child = allocEntityMemory(0xD0);
     if (child != NULL) {
-        func_800AD050(entityOperatorNewAt(0xD0, child), &this->base, (Vec3 *)&position, &velocity, list);
+        SaintGargomonSpecial3BombHitbox_init(entityOperatorNewAt(0xD0, child), &this->base, (Vec3 *)&position,
+                                             &velocity, fight);
     }
     Fighter_addEntity(&this->base, child);
     velocity.vx = facing * 48;
@@ -434,7 +436,8 @@ void func_800AAF30(SaintGargomon *this, s32 step) {
     Fighter_getNodePosition(&this->base, &position, 15, &offset);
     child = allocEntityMemory(0xD0);
     if (child != NULL) {
-        func_800AD050(entityOperatorNewAt(0xD0, child), &this->base, (Vec3 *)&position, &velocity, list);
+        SaintGargomonSpecial3BombHitbox_init(entityOperatorNewAt(0xD0, child), &this->base, (Vec3 *)&position,
+                                             &velocity, fight);
     }
     Fighter_addEntity(&this->base, child);
 }
@@ -449,9 +452,11 @@ typedef struct SaintGargomonMuzzles {
 
 extern SaintGargomonMuzzles SAINTGARGOMON_BARRAGE_MUZZLES;
 
-Unk800AC470 *func_800AC470(Unk800AC470 *this, Fighter *owner, VECTOR *pos, VECTOR *vel, Fight *arg4);
+SaintGargomonSpecial3BarrageHitbox *SaintGargomonSpecial3BarrageHitbox_init(SaintGargomonSpecial3BarrageHitbox *this,
+                                                                            Fighter *owner, VECTOR *pos, VECTOR *vel,
+                                                                            Fight *fight);
 
-/* Special move 3's barrage, every fourth step (shot = step / 4 % 8): shots 0-2 fire an Unk800AC470 backward from
+/* Special move 3's barrage, every fourth step (shot = step / 4 % 8): shots 0-2 fire a barrage hitbox backward from
  * node 16 by muzzle `shot` and one from node 15 by its mirror, shots 0-5 fire two forward from node 4 by muzzle
  * shot + 3; each with a burst of particles and climbing 8 per shot from -16.
  * The match depends on muzzle being one variable for both groups and the forward group's climb being written from
@@ -462,12 +467,12 @@ void SaintGargomon_spawnSpecial3Barrage(SaintGargomon *this, s32 step) {
     SaintGargomonMuzzles muzzles;
     VECTOR mirrored;
     s32 facing;
-    Fight *list;
+    Fight *fight;
     Entity *child;
     s32 muzzle;
 
     facing = Fighter_getFacing(&this->base);
-    list = Fighter_getScene(&this->base);
+    fight = Fighter_getScene(&this->base);
     muzzles = SAINTGARGOMON_BARRAGE_MUZZLES;
     if ((step & 3) == 0 && ((step >> 2) & 7) < 3) {
         muzzle = (step >> 2) & 7;
@@ -477,7 +482,8 @@ void SaintGargomon_spawnSpecial3Barrage(SaintGargomon *this, s32 step) {
         Fighter_getNodePosition(&this->base, &position, 16, &muzzles.offsets[muzzle]);
         child = allocEntityMemory(0xB0);
         if (child != NULL) {
-            func_800AC470(entityOperatorNewAt(0xB0, child), &this->base, &position, &velocity, list);
+            SaintGargomonSpecial3BarrageHitbox_init(entityOperatorNewAt(0xB0, child), &this->base, &position,
+                                                    &velocity, fight);
         }
         Fighter_addEntity(&this->base, child);
         child = allocEntityMemory(0x3C);
@@ -491,7 +497,8 @@ void SaintGargomon_spawnSpecial3Barrage(SaintGargomon *this, s32 step) {
         Fighter_getNodePosition(&this->base, &position, 15, &mirrored);
         child = allocEntityMemory(0xB0);
         if (child != NULL) {
-            func_800AC470(entityOperatorNewAt(0xB0, child), &this->base, &position, &velocity, list);
+            SaintGargomonSpecial3BarrageHitbox_init(entityOperatorNewAt(0xB0, child), &this->base, &position,
+                                                    &velocity, fight);
         }
         Fighter_addEntity(&this->base, child);
         child = allocEntityMemory(0x3C);
@@ -508,7 +515,8 @@ void SaintGargomon_spawnSpecial3Barrage(SaintGargomon *this, s32 step) {
         Fighter_getNodePosition(&this->base, &position, 4, &muzzles.offsets[muzzle]);
         child = allocEntityMemory(0xB0);
         if (child != NULL) {
-            func_800AC470(entityOperatorNewAt(0xB0, child), &this->base, &position, &velocity, list);
+            SaintGargomonSpecial3BarrageHitbox_init(entityOperatorNewAt(0xB0, child), &this->base, &position,
+                                                    &velocity, fight);
         }
         Fighter_addEntity(&this->base, child);
         child = allocEntityMemory(0x3C);
@@ -522,7 +530,8 @@ void SaintGargomon_spawnSpecial3Barrage(SaintGargomon *this, s32 step) {
         Fighter_getNodePosition(&this->base, &position, 4, &mirrored);
         child = allocEntityMemory(0xB0);
         if (child != NULL) {
-            func_800AC470(entityOperatorNewAt(0xB0, child), &this->base, &position, &velocity, list);
+            SaintGargomonSpecial3BarrageHitbox_init(entityOperatorNewAt(0xB0, child), &this->base, &position,
+                                                    &velocity, fight);
         }
         Fighter_addEntity(&this->base, child);
         child = allocEntityMemory(0x3C);
@@ -533,16 +542,18 @@ void SaintGargomon_spawnSpecial3Barrage(SaintGargomon *this, s32 step) {
     }
 }
 
-Unk800ACA60 *func_800ACA60(Unk800ACA60 *this, Fighter *owner, VECTOR *pos, VECTOR *vel, Fight *arg4);
+SaintGargomonSpecial3MissileHitbox *SaintGargomonSpecial3MissileHitbox_init(SaintGargomonSpecial3MissileHitbox *this,
+                                                                            Fighter *owner, VECTOR *pos, VECTOR *vel,
+                                                                            Fight *fight);
 
-/* Spawns an Unk800ACA60 from node 18 on odd steps, else node 19, moved by 1/200 of the cosine and sine of step * 0x80,
- * flying 96 forward and 96 up. */
-void func_800AB4EC(SaintGargomon *this, s32 step) {
+/* Spawns a special move 3 missile from node 18 on odd steps, else node 19, moved by 1/200 of the cosine and sine of
+ * step * 0x80, flying 96 forward and 96 up. */
+void SaintGargomon_spawnSpecial3Missile(SaintGargomon *this, s32 step) {
     VECTOR position;
     VECTOR velocity;
     VECTOR offset;
     s32 cos, sin;
-    Fight *list;
+    Fight *fight;
     Entity *child;
 
     /* s32 locals: a constant divisor of the s16 itself would shorten the division to 16 bits */
@@ -551,7 +562,7 @@ void func_800AB4EC(SaintGargomon *this, s32 step) {
     offset.vx = cos / 200;
     offset.vy = sin / 200;
     offset.vz = 0;
-    list = Fighter_getScene(&this->base);
+    fight = Fighter_getScene(&this->base);
     velocity.vx = Fighter_getFacing(&this->base) * 96;
     velocity.vy = -96;
     velocity.vz = 0;
@@ -562,7 +573,8 @@ void func_800AB4EC(SaintGargomon *this, s32 step) {
     }
     child = allocEntityMemory(0xB0);
     if (child != NULL) {
-        func_800ACA60(entityOperatorNewAt(0xB0, child), &this->base, &position, &velocity, list);
+        SaintGargomonSpecial3MissileHitbox_init(entityOperatorNewAt(0xB0, child), &this->base, &position, &velocity,
+                                                fight);
     }
     Fighter_addEntity(&this->base, child);
 }
@@ -609,9 +621,9 @@ SaintGargomonSpecial1Hitbox *SaintGargomonSpecial1Hitbox_init(SaintGargomonSpeci
     this->target.vy = ty;
     this->target.vz = tz;
     this->unkBC = 0;
-    this->unkB8 = 0;
+    this->frames = 0;
     this->unkC2 = 0;
-    this->unkC4 = 0;
+    this->detonating = 0;
     this->vramY = Fighter_getVramY(fighter);
     return this;
 }
@@ -636,11 +648,11 @@ void SaintGargomonSpecial1Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     }
 }
 
-void func_800ABB54(SaintGargomonSpecial1Hitbox *this);
+void SaintGargomonSpecial1Hitbox_move(SaintGargomonSpecial1Hitbox *this);
 
 /* Clamps velocity to [-0x40, 0x40] on each axis, spawns a ParticleSpray with half the negated velocity and a
- * func_800AD5BC hitbox at position, then deletes itself. */
-void func_800AB830(UnkPartsEntity38 *base) {
+ * SaintGargomonExplosionHitbox_init hitbox at position, then deletes itself. */
+void SaintGargomonSpecial1Hitbox_detonate(UnkPartsEntity38 *base) {
     SaintGargomonSpecial1Hitbox *this = (SaintGargomonSpecial1Hitbox *)base;
     Vec3 vel;
     Entity *child;
@@ -675,7 +687,8 @@ void func_800AB830(UnkPartsEntity38 *base) {
     entityAddSibling(&this->parts.entity, child);
     child = allocEntityMemory(0xB0);
     if (child != NULL) {
-        func_800AD5BC(entityOperatorNewAt(0xB0, child), this->owner, this->fight, &this->position, 0x280, 0x7A81800);
+        SaintGargomonExplosionHitbox_init(entityOperatorNewAt(0xB0, child), this->owner, this->fight, &this->position,
+                                          0x280, 0x7A81800);
     }
     entityAddSibling(&this->parts.entity, child);
     if (this != NULL) {
@@ -684,20 +697,21 @@ void func_800AB830(UnkPartsEntity38 *base) {
     }
 }
 
-/* On a hit: Hit_apply with sum, then func_800AB830 (a spray and a child hitbox). */
+/* On a hit: Hit_apply with sum, then SaintGargomonSpecial1Hitbox_detonate (a spray and a child hitbox). */
 void SaintGargomonSpecial1Hitbox_hit(UnkPartsEntity38 *this, void *sum) {
     Hit_apply(&this->base, sum);
-    func_800AB830(this);
+    SaintGargomonSpecial1Hitbox_detonate(this);
 }
 
-/* Updates the special move 1's hitbox: steps position and velocity (func_800ABB54), sets the knockback from velocity,
- * copies position to the sphere, and either detonates (func_800AB830) after frame 120 or when unkC4 is 1, or spawns a
- * particle burst (ParticleBurst_init) at position and advances unkB8. */
+/* Updates the special move 1's hitbox: steps position and velocity (SaintGargomonSpecial1Hitbox_move), sets the
+ * knockback from velocity, copies position to the sphere, and either detonates (SaintGargomonSpecial1Hitbox_detonate)
+ * after frame 120 or when detonating is 1, or spawns a particle burst (ParticleBurst_init) at position and advances
+ * unkB8. */
 void SaintGargomonSpecial1Hitbox_tick(SaintGargomonSpecial1Hitbox *this) {
     VECTOR kb;
     Vec3 *pos;
 
-    func_800ABB54(this);
+    SaintGargomonSpecial1Hitbox_move(this);
     kb.vz = 0;
     kb.pad = this->velocityPad;
     kb.vx = this->velocity.vx << 2;
@@ -713,11 +727,11 @@ void SaintGargomonSpecial1Hitbox_tick(SaintGargomonSpecial1Hitbox *this) {
         this->parts.part.position.vy = y;
         this->parts.part.position.vz = z;
     }
-    if (this->unkB8 >= 121) {
-        this->unkC4 = 1;
+    if (this->frames >= 121) {
+        this->detonating = 1;
     }
-    if (this->unkC4 == 1) {
-        func_800AB830(&this->parts);
+    if (this->detonating == 1) {
+        SaintGargomonSpecial1Hitbox_detonate(&this->parts);
     } else {
         Entity *child = allocEntityMemory(0x3C);
 
@@ -725,15 +739,15 @@ void SaintGargomonSpecial1Hitbox_tick(SaintGargomonSpecial1Hitbox *this) {
             ParticleBurst_init(entityOperatorNewAt(0x3C, child), 6, pos, 0x30, 0xC0, 1, 0x808080);
         }
         entityAddSibling(&this->parts.entity, child);
-        this->unkB8++;
+        this->frames++;
     }
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/saintgargomon", func_800ABB54);
+INCLUDE_ASM("game/nonmatchings/fighters/saintgargomon", SaintGargomonSpecial1Hitbox_move);
 
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", D_8006B2B4);
+INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL1_HITBOX_CORNERS);
 
-extern SVECTOR D_8006B2B4[4];
+extern SVECTOR SAINTGARGOMON_SPECIAL1_HITBOX_CORNERS[4];
 
 static inline void setTranslationSG(long *t, VECTOR *v) {
     s32 x = v->vx;
@@ -746,7 +760,7 @@ static inline void setTranslationSG(long *t, VECTOR *v) {
 }
 
 /* Draws the special move 1's hitbox: the 64 by 64 picture at (0x80, 0x80) of the texture page at (0x180, vramY) with
- * CLUT (0x180, vramY + 0xF5) on D_8006B2B4, rotated around z along velocity at position. */
+ * CLUT (0x180, vramY + 0xF5) on SAINTGARGOMON_SPECIAL1_HITBOX_CORNERS, rotated around z along velocity at position. */
 void SaintGargomonSpecial1Hitbox_draw(SaintGargomonSpecial1Hitbox *this, Camera *camera) {
     VECTOR pos;
     MATRIX m;
@@ -764,10 +778,10 @@ void SaintGargomonSpecial1Hitbox_draw(SaintGargomonSpecial1Hitbox *this, Camera 
     setTranslationSG(m.t, &pos);
     setModelMatrix(&m);
     shape.flags = 0;
-    shape.corners[0] = &D_8006B2B4[0];
-    shape.corners[1] = &D_8006B2B4[1];
-    shape.corners[2] = &D_8006B2B4[2];
-    shape.corners[3] = &D_8006B2B4[3];
+    shape.corners[0] = &SAINTGARGOMON_SPECIAL1_HITBOX_CORNERS[0];
+    shape.corners[1] = &SAINTGARGOMON_SPECIAL1_HITBOX_CORNERS[1];
+    shape.corners[2] = &SAINTGARGOMON_SPECIAL1_HITBOX_CORNERS[2];
+    shape.corners[3] = &SAINTGARGOMON_SPECIAL1_HITBOX_CORNERS[3];
     shape.color = 0x808080;
     UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0x80;
     UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0xBF;
@@ -779,43 +793,45 @@ void SaintGargomonSpecial1Hitbox_draw(SaintGargomonSpecial1Hitbox *this, Camera 
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
 }
 
-/* The class func_800ABE6C constructs (virtual tables D_8006B454, and D_8006B434 for its base at 0x18). */
-typedef struct Unk800ABE6C {
+/* The special move 3's bullet hitbox (the _HIT_VTABLE for its Hit at 0x18). */
+typedef struct SaintGargomonSpecial3BulletHitbox {
     /* 0x00 */ Entity entity;
-    /* 0x18 */ Hit unk18;
+    /* 0x18 */ Hit hit;
     /* 0x34 */ u8 unk34[0x38 - 0x34];
-    /* 0x38 */ CollisionSphere unk38;
+    /* 0x38 */ CollisionSphere sphere;
     /* 0x80 */ Fighter *fighter;
     /* 0x84 */ Vec3 position;
     /* 0x90 */ u8 unk90[0x94 - 0x90];
-    /* 0x94 */ Vec3 reach; /* position, frames * 128 ahead (func_800AC138); the burst appears there */
+    /* 0x94 */ Vec3 reach; /* position, frames * 128 ahead (SaintGargomonSpecial3BulletHitbox_tick); the burst
+                            * appears there */
     /* 0xA0 */ u8 unkA0[0xA4 - 0xA0];
     /* 0xA4 */ Vec3 velocity;
     /* 0xB0 */ u8 unkB0[0xB4 - 0xB0];
     /* 0xB4 */ s32 frames;
     /* 0xB8 */ s16 facing; /* the character's (Fighter_getFacing) */
     /* 0xBA */ s16 vramY;  /* the character's 0x440 (Fighter_getVramY) */
-    /* 0xBC */ u16 unkBC; /* 1 once func_800AC080 made its burst */
-} Unk800ABE6C;
+    /* 0xBC */ u16 burstDone; /* 1 once SaintGargomonSpecial3BulletHitbox_hit made its burst */
+} SaintGargomonSpecial3BulletHitbox;
 
-/* Constructs Unk800ABE6C for fighter at position, moving by velocity, and adds the part at 0x38 to one of list's two
- * lists (Fighter_getSide picks which). */
-Unk800ABE6C *func_800ABE6C(Unk800ABE6C *this, Fighter *fighter, Vec3 *position, VECTOR *velocity,
-                           Fight *list) {
+/* Constructs the special move 3's bullet hitbox for fighter at position, moving by velocity, and adds the part at 0x38
+ * to one of fight's two lists (Fighter_getSide picks which). */
+SaintGargomonSpecial3BulletHitbox *SaintGargomonSpecial3BulletHitbox_init(SaintGargomonSpecial3BulletHitbox *this,
+                                                                          Fighter *fighter, Vec3 *position,
+                                                                          VECTOR *velocity, Fight *fight) {
     VECTOR v;
     s32 x, y, z;
     s32 vx, vy, vz;
 
     entityInit(&this->entity, ENTITY_KIND_FIGHTER_OBJECT);
-    Hit_init(&this->unk18, fighter, 0x7B00100, (Vec3 *)velocity, 0);
-    this->unk18.vtable = D_8006B434;
-    this->entity.vtable = &D_8006B454;
-    CollisionSphere_init(&this->unk38, position, 0x40, &this->unk18);
+    Hit_init(&this->hit, fighter, 0x7B00100, (Vec3 *)velocity, 0);
+    this->hit.vtable = SAINTGARGOMON_SPECIAL3_BULLET_HITBOX_HIT_VTABLE;
+    this->entity.vtable = &SAINTGARGOMON_SPECIAL3_BULLET_HITBOX_VTABLE;
+    CollisionSphere_init(&this->sphere, position, 0x40, &this->hit);
     v = *velocity;
     v.vx <<= 5;
     v.vy <<= 5;
     v.vz <<= 5;
-    Hit_setKnockback(&this->unk18, &v);
+    Hit_setKnockback(&this->hit, &v);
     this->fighter = fighter;
     this->facing = Fighter_getFacing(fighter);
     /* The match depends on reading each vector's three words before storing any, as vecCopy does, with
@@ -833,24 +849,23 @@ Unk800ABE6C *func_800ABE6C(Unk800ABE6C *this, Fighter *fighter, Vec3 *position, 
     this->velocity.vy = vy;
     this->velocity.vz = vz;
     this->frames = 0;
-    this->unkBC = 0;
+    this->burstDone = 0;
     this->vramY = Fighter_getVramY(fighter);
-    this->unk38.entity = &this->entity;
+    this->sphere.entity = &this->entity;
     if (Fighter_getSide(this->fighter) == 0) {
-        Fight_addSide0Shape(list, &this->unk38.link);
+        Fight_addSide0Shape(fight, &this->sphere.link);
     } else {
-        Fight_addSide1Shape(list, &this->unk38.link);
+        Fight_addSide1Shape(fight, &this->sphere.link);
     }
     return this;
 }
 
-/* The destructor of the UnkPartsEntity38 class of vtables D_8006B454 and D_8006B434, which
- * func_800ABE6C installs. */
-void func_800ABFE0(UnkPartsEntity38 *this, s32 flags) {
+/* The special move 3's bullet hitbox's destructor. */
+void SaintGargomonSpecial3BulletHitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
-    this->base.vtable = D_8006B434;
-    this->entity.vtable = &D_8006B454;
+    this->base.vtable = SAINTGARGOMON_SPECIAL3_BULLET_HITBOX_HIT_VTABLE;
+    this->entity.vtable = &SAINTGARGOMON_SPECIAL3_BULLET_HITBOX_VTABLE;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -865,32 +880,32 @@ void func_800ABFE0(UnkPartsEntity38 *this, s32 flags) {
     }
 }
 
-/* The second base's first method for func_800ABE6C's class: Hit_apply with sum; the first time (0xBC
+/* On a hit: Hit_apply with sum; the first time (burstDone
  * still 0), adds a burst of 2 (ParticleBurst_init) at its reach as a sibling and sets bit 0 of the part's flags. */
-void func_800AC080(Unk800ABE6C *this, void *sum) {
+void SaintGargomonSpecial3BulletHitbox_hit(SaintGargomonSpecial3BulletHitbox *this, void *sum) {
     Entity *child;
     s32 radius;
 
-    Hit_apply(&this->unk18, sum);
-    if (this->unkBC == 0) {
+    Hit_apply(&this->hit, sum);
+    if (this->burstDone == 0) {
         radius = this->velocity.vx >> 2;
         child = allocEntityMemory(0x3C);
         if (child != NULL) {
             ParticleBurst_init(entityOperatorNewAt(0x3C, child), 3, &this->reach, radius, 0x60, 2, 0x808080);
         }
         entityAddSibling(&this->entity, child);
-        this->unkBC = 1;
-        this->unk38.flags.bits.disabled = 1;
+        this->burstDone = 1;
+        this->sphere.flags.bits.disabled = 1;
     }
 }
 
-/* The tick of Unk800ABE6C: puts its reach and its part frames * 128 ahead of position; deletes itself when the fighter
- * is gone or its attack is idle, else after 7 frames. The match depends on a return after each of the first two
- * deletes: under the unit's -fno-cse-follow-jumps the call's block then reloads the fighter. */
-void func_800AC138(Unk800ABE6C *this) {
-    this->unk38.position.vx = this->reach.vx = this->position.vx + this->facing * (this->frames << 7);
-    this->unk38.position.vy = this->reach.vy = this->position.vy;
-    this->unk38.position.vz = this->reach.vz = this->position.vz;
+/* The special move 3's bullet hitbox's tick: puts its reach and its part frames * 128 ahead of position; deletes itself
+ * when the fighter is gone or its attack is idle, else after 7 frames. The match depends on a return after each of the
+ * first two deletes: under the unit's -fno-cse-follow-jumps the call's block then reloads the fighter. */
+void SaintGargomonSpecial3BulletHitbox_tick(SaintGargomonSpecial3BulletHitbox *this) {
+    this->sphere.position.vx = this->reach.vx = this->position.vx + this->facing * (this->frames << 7);
+    this->sphere.position.vy = this->reach.vy = this->position.vy;
+    this->sphere.position.vz = this->reach.vz = this->position.vz;
     if (this->fighter == NULL) {
         entityDelete(&this->entity);
         return;
@@ -907,18 +922,20 @@ void func_800AC138(Unk800ABE6C *this) {
 
 INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", D_8006B2D4);
 
-INCLUDE_ASM("game/nonmatchings/fighters/saintgargomon", func_800AC21C);
+INCLUDE_ASM("game/nonmatchings/fighters/saintgargomon", SaintGargomonSpecial3BulletHitbox_draw);
 
-/* Constructs an Unk800AC470 (vtables D_8006B40C and D_8006B3EC): the same as func_800ACA60. */
-Unk800AC470 *func_800AC470(Unk800AC470 *this, Fighter *owner, VECTOR *pos, VECTOR *vel, Fight *arg4) {
+/* Constructs the special move 3's barrage hitbox: the same as SaintGargomonSpecial3MissileHitbox_init. */
+SaintGargomonSpecial3BarrageHitbox *SaintGargomonSpecial3BarrageHitbox_init(SaintGargomonSpecial3BarrageHitbox *this,
+                                                                            Fighter *owner, VECTOR *pos, VECTOR *vel,
+                                                                            Fight *fight) {
     VECTOR scaled;
     s32 x, y, z;
     s32 vx, vy, vz;
 
     entityInit(&this->parts.entity, ENTITY_KIND_FIGHTER_OBJECT);
     Hit_init(&this->parts.base, owner, 0, (Vec3 *)vel, 0);
-    this->parts.base.vtable = D_8006B3EC;
-    this->parts.entity.vtable = &D_8006B40C;
+    this->parts.base.vtable = SAINTGARGOMON_SPECIAL3_BARRAGE_HITBOX_HIT_VTABLE;
+    this->parts.entity.vtable = &SAINTGARGOMON_SPECIAL3_BARRAGE_HITBOX_VTABLE;
     CollisionSphere_init(&this->parts.part, (Vec3 *)pos, 0x40, &this->parts.base);
     /* The match depends on copying vel whole, then shifting; and below, on separate locals for the copies
      * of pos and vel, frames being cleared after them. */
@@ -928,7 +945,7 @@ Unk800AC470 *func_800AC470(Unk800AC470 *this, Fighter *owner, VECTOR *pos, VECTO
     scaled.vz <<= 5;
     Hit_setKnockback(&this->parts.base, &scaled);
     this->owner = owner;
-    this->unk84 = arg4;
+    this->unk84 = fight;
     x = pos->vx;
     y = pos->vy;
     z = pos->vz;
@@ -945,20 +962,19 @@ Unk800AC470 *func_800AC470(Unk800AC470 *this, Fighter *owner, VECTOR *pos, VECTO
     this->vramY = Fighter_getVramY(owner);
     this->parts.part.entity = &this->parts.entity;
     if (Fighter_getSide(this->owner) == 0) {
-        Fight_addSide0Shape(arg4, &this->parts.part.link);
+        Fight_addSide0Shape(fight, &this->parts.part.link);
     } else {
-        Fight_addSide1Shape(arg4, &this->parts.part.link);
+        Fight_addSide1Shape(fight, &this->parts.part.link);
     }
     return this;
 }
 
-/* The destructor of the UnkPartsEntity38 class of vtables D_8006B40C and D_8006B3EC, which
- * func_800AC470 installs. */
-void func_800AC5D4(UnkPartsEntity38 *this, s32 flags) {
+/* The special move 3's barrage hitbox's destructor. */
+void SaintGargomonSpecial3BarrageHitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
-    this->base.vtable = D_8006B3EC;
-    this->entity.vtable = &D_8006B40C;
+    this->base.vtable = SAINTGARGOMON_SPECIAL3_BARRAGE_HITBOX_HIT_VTABLE;
+    this->entity.vtable = &SAINTGARGOMON_SPECIAL3_BARRAGE_HITBOX_VTABLE;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -973,15 +989,16 @@ void func_800AC5D4(UnkPartsEntity38 *this, s32 flags) {
     }
 }
 
-/* Spawns an entity of func_800AD5BC's class and one of ParticleBurst_init's at position, then deletes itself
- * (func_800ACC64 without the sound). */
-void func_800AC674(Unk800AC470 *this) {
+/* Spawns the explosion hitbox and one of ParticleBurst_init's at position, then deletes itself
+ * (SaintGargomonSpecial3MissileHitbox_detonate without the sound). */
+void SaintGargomonSpecial3BarrageHitbox_detonate(SaintGargomonSpecial3BarrageHitbox *this) {
     Entity *child;
     s32 vx;
 
     child = allocEntityMemory(0xB0);
     if (child != NULL) {
-        func_800AD5BC(entityOperatorNewAt(0xB0, child), this->owner, this->unk84, &this->position, 0x280, 0x7B00500);
+        SaintGargomonExplosionHitbox_init(entityOperatorNewAt(0xB0, child), this->owner, this->unk84, &this->position,
+                                          0x280, 0x7B00500);
     }
     entityAddSibling(&this->parts.entity, child);
     /* The match depends on reading velocity.vx before allocating the second entity. */
@@ -994,14 +1011,15 @@ void func_800AC674(Unk800AC470 *this) {
     entityDelete(&this->parts.entity);
 }
 
-/* Runs the second base (at 0x18) with arg, then the entity's own step. */
-void func_800AC778(Unk800AC470 *this, void *arg) {
-    Hit_apply(&this->parts.base, arg);
-    func_800AC674(this);
+/* On a hit: Hit_apply with sum, then detonates. */
+void SaintGargomonSpecial3BarrageHitbox_hit(SaintGargomonSpecial3BarrageHitbox *this, void *sum) {
+    Hit_apply(&this->parts.base, sum);
+    SaintGargomonSpecial3BarrageHitbox_detonate(this);
 }
 
-/* The tick of Unk800AC470 (D_8006B40C): the same as func_800ACDA4, with func_800AC674. */
-void func_800AC7A8(Unk800AC470 *this, s32 arg) {
+/* The special move 3's barrage hitbox's tick: the same as SaintGargomonSpecial3MissileHitbox_tick, with
+ * SaintGargomonSpecial3BarrageHitbox_detonate. */
+void SaintGargomonSpecial3BarrageHitbox_tick(SaintGargomonSpecial3BarrageHitbox *this, s32 arg) {
     s32 x, y, z;
 
     x = this->position.vx;
@@ -1018,7 +1036,7 @@ void func_800AC7A8(Unk800AC470 *this, s32 arg) {
     this->parts.part.position.vz = z;
     this->frames++;
     if (this->frames >= 12) {
-        func_800AC674(this);
+        SaintGargomonSpecial3BarrageHitbox_detonate(this);
     }
 }
 
@@ -1038,9 +1056,9 @@ static inline MATRIX *matrixSetTranslationVecInline(MATRIX *m, VECTOR *v) {
     return m;
 }
 
-/* Entry 0x14 of vtable D_8006B40C: the same as func_800ACE1C with a 0x60 by 0x30 picture from the next
- * texture rows and an orange-to-red trail. */
-void func_800AC820(Unk800AC470 *this, Camera *camera) {
+/* Draws the barrage hitbox: the same as SaintGargomonSpecial3MissileHitbox_draw with a 0x60 by 0x30 picture from the
+ * next texture rows and an orange-to-red trail. */
+void SaintGargomonSpecial3BarrageHitbox_draw(SaintGargomonSpecial3BarrageHitbox *this, Camera *camera) {
     VECTOR pos;
     MATRIX m;
     SVECTOR corners[4];
@@ -1099,17 +1117,19 @@ void func_800AC820(Unk800AC470 *this, Camera *camera) {
     PRIM_BUFFER_FREE = buildPolyG4(&trail, packet, ot, zShift);
 }
 
-/* Constructs an Unk800ACA60 (vtables D_8006B37C and D_8006B35C) of owner at pos, moving by vel: its parts
- * go in one of arg4's two lists, by Fighter_getSide of the owner. */
-Unk800ACA60 *func_800ACA60(Unk800ACA60 *this, Fighter *owner, VECTOR *pos, VECTOR *vel, Fight *arg4) {
+/* Constructs the special move 3's missile hitbox of owner at pos, moving by vel: its parts
+ * go in one of fight's two lists, by Fighter_getSide of the owner. */
+SaintGargomonSpecial3MissileHitbox *SaintGargomonSpecial3MissileHitbox_init(SaintGargomonSpecial3MissileHitbox *this,
+                                                                            Fighter *owner, VECTOR *pos, VECTOR *vel,
+                                                                            Fight *fight) {
     VECTOR scaled;
     s32 x, y, z;
     s32 vx, vy, vz;
 
     entityInit(&this->parts.entity, ENTITY_KIND_FIGHTER_OBJECT);
     Hit_init(&this->parts.base, owner, 0, (Vec3 *)vel, 0);
-    this->parts.base.vtable = D_8006B35C;
-    this->parts.entity.vtable = &D_8006B37C;
+    this->parts.base.vtable = SAINTGARGOMON_SPECIAL3_MISSILE_HITBOX_HIT_VTABLE;
+    this->parts.entity.vtable = &SAINTGARGOMON_SPECIAL3_MISSILE_HITBOX_VTABLE;
     CollisionSphere_init(&this->parts.part, (Vec3 *)pos, 0x40, &this->parts.base);
     /* The match depends on copying vel whole, then shifting; and below, on separate locals for the copies
      * of pos and vel, frames being cleared after them. */
@@ -1119,7 +1139,7 @@ Unk800ACA60 *func_800ACA60(Unk800ACA60 *this, Fighter *owner, VECTOR *pos, VECTO
     scaled.vz <<= 5;
     Hit_setKnockback(&this->parts.base, &scaled);
     this->owner = owner;
-    this->unk84 = arg4;
+    this->unk84 = fight;
     x = pos->vx;
     y = pos->vy;
     z = pos->vz;
@@ -1136,20 +1156,19 @@ Unk800ACA60 *func_800ACA60(Unk800ACA60 *this, Fighter *owner, VECTOR *pos, VECTO
     this->vramY = Fighter_getVramY(owner);
     this->parts.part.entity = &this->parts.entity;
     if (Fighter_getSide(this->owner) == 0) {
-        Fight_addSide0Shape(arg4, &this->parts.part.link);
+        Fight_addSide0Shape(fight, &this->parts.part.link);
     } else {
-        Fight_addSide1Shape(arg4, &this->parts.part.link);
+        Fight_addSide1Shape(fight, &this->parts.part.link);
     }
     return this;
 }
 
-/* The destructor of the UnkPartsEntity38 class of vtables D_8006B37C and D_8006B35C, which
- * func_800ACA60 installs. */
-void func_800ACBC4(UnkPartsEntity38 *this, s32 flags) {
+/* The special move 3's missile hitbox's destructor. */
+void SaintGargomonSpecial3MissileHitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
-    this->base.vtable = D_8006B35C;
-    this->entity.vtable = &D_8006B37C;
+    this->base.vtable = SAINTGARGOMON_SPECIAL3_MISSILE_HITBOX_HIT_VTABLE;
+    this->entity.vtable = &SAINTGARGOMON_SPECIAL3_MISSILE_HITBOX_VTABLE;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -1164,16 +1183,17 @@ void func_800ACBC4(UnkPartsEntity38 *this, s32 flags) {
     }
 }
 
-/* Plays sound 0x4D of the owner, spawns an entity of func_800AD5BC's class and one of ParticleBurst_init's at
+/* Plays sound 0x4D of the owner, spawns the explosion hitbox and one of ParticleBurst_init's at
  * position, then deletes itself. */
-void func_800ACC64(Unk800ACA60 *this) {
+void SaintGargomonSpecial3MissileHitbox_detonate(SaintGargomonSpecial3MissileHitbox *this) {
     Entity *child;
     s32 vx;
 
     Fighter_playSound(this->owner, 0x4D);
     child = allocEntityMemory(0xB0);
     if (child != NULL) {
-        func_800AD5BC(entityOperatorNewAt(0xB0, child), this->owner, this->unk84, &this->position, 0x280, 0x7B00500);
+        SaintGargomonExplosionHitbox_init(entityOperatorNewAt(0xB0, child), this->owner, this->unk84, &this->position,
+                                          0x280, 0x7B00500);
     }
     entityAddSibling(&this->parts.entity, child);
     /* The match depends on reading velocity.vx before allocating the second entity. */
@@ -1186,15 +1206,15 @@ void func_800ACC64(Unk800ACA60 *this) {
     entityDelete(&this->parts.entity);
 }
 
-/* Runs the second base (at 0x18) with arg, then the entity's own step. */
-void func_800ACD74(Unk800ACA60 *this, void *arg) {
-    Hit_apply(&this->parts.base, arg);
-    func_800ACC64(this);
+/* On a hit: Hit_apply with sum, then detonates. */
+void SaintGargomonSpecial3MissileHitbox_hit(SaintGargomonSpecial3MissileHitbox *this, void *sum) {
+    Hit_apply(&this->parts.base, sum);
+    SaintGargomonSpecial3MissileHitbox_detonate(this);
 }
 
-/* The tick of Unk800ACA60 (D_8006B37C): moves position by velocity, puts the part there, and after 12 frames
- * calls func_800ACC64. */
-void func_800ACDA4(Unk800ACA60 *this, s32 arg) {
+/* The special move 3's missile hitbox's tick: moves position by velocity, puts the part there, and after 12 frames
+ * calls SaintGargomonSpecial3MissileHitbox_detonate. */
+void SaintGargomonSpecial3MissileHitbox_tick(SaintGargomonSpecial3MissileHitbox *this, s32 arg) {
     s32 x, y, z;
 
     x = this->position.vx;
@@ -1211,14 +1231,14 @@ void func_800ACDA4(Unk800ACA60 *this, s32 arg) {
     this->parts.part.position.vz = z;
     this->frames++;
     if (this->frames >= 12) {
-        func_800ACC64(this);
+        SaintGargomonSpecial3MissileHitbox_detonate(this);
     }
 }
 
-/* Entry 0x14 of vtable D_8006B37C: draws the part at position, turned along its velocity (ratan2): a 0x60 square
+/* Draws the missile hitbox: the part at position, turned along its velocity (ratan2): a 0x60 square
  * textured from the owner's VRAM rows (vramY at 0xAC), then a gouraud quad (blue to black) behind it whose tip
  * flickers with frames. */
-void func_800ACE1C(Unk800ACA60 *this, Camera *camera) {
+void SaintGargomonSpecial3MissileHitbox_draw(SaintGargomonSpecial3MissileHitbox *this, Camera *camera) {
     VECTOR pos;
     MATRIX m;
     SVECTOR corners[4];
@@ -1277,18 +1297,19 @@ void func_800ACE1C(Unk800ACA60 *this, Camera *camera) {
     PRIM_BUFFER_FREE = buildPolyG4(&trail, packet, ot, zShift);
 }
 
-/* Constructs Unk800AD050 for fighter at position, moving by velocity, keeps where the character is, and adds the
- * part at 0x38 to one of list's two lists (Fighter_getSide picks which). */
-Unk800AD050 *func_800AD050(Unk800AD050 *this, Fighter *fighter, Vec3 *position, VECTOR *velocity,
-                           Fight *list) {
+/* Constructs the special move 3's bomb hitbox for fighter at position, moving by velocity, keeps where the character
+ * is, and adds the part at 0x38 to one of fight's two lists (Fighter_getSide picks which). */
+SaintGargomonSpecial3BombHitbox *SaintGargomonSpecial3BombHitbox_init(SaintGargomonSpecial3BombHitbox *this,
+                                                                      Fighter *fighter, Vec3 *position,
+                                                                      VECTOR *velocity, Fight *fight) {
     VECTOR v;
     s32 x, y, z;
     s32 vx, vy, vz;
 
     entityInit(&this->parts.entity, ENTITY_KIND_FIGHTER_OBJECT);
     Hit_init(&this->parts.base, fighter, 0, (Vec3 *)velocity, 0);
-    this->parts.base.vtable = D_8006B3A4;
-    this->parts.entity.vtable = &D_8006B3C4;
+    this->parts.base.vtable = SAINTGARGOMON_SPECIAL3_BOMB_HITBOX_HIT_VTABLE;
+    this->parts.entity.vtable = &SAINTGARGOMON_SPECIAL3_BOMB_HITBOX_VTABLE;
     CollisionSphere_init(&this->parts.part, position, 0x40, &this->parts.base);
     v = *velocity;
     v.vx <<= 5;
@@ -1296,7 +1317,7 @@ Unk800AD050 *func_800AD050(Unk800AD050 *this, Fighter *fighter, Vec3 *position, 
     v.vz <<= 5;
     Hit_setKnockback(&this->parts.base, &v);
     this->owner = fighter;
-    this->list = list;
+    this->list = fight;
     /* The match depends on reading each vector's three words before storing any, as vecCopy does, with
      * locals of its own for each vector */
     x = position->vx;
@@ -1319,20 +1340,19 @@ Unk800AD050 *func_800AD050(Unk800AD050 *this, Fighter *fighter, Vec3 *position, 
     this->vramY = Fighter_getVramY(fighter);
     this->parts.part.entity = &this->parts.entity;
     if (Fighter_getSide(this->owner) == 0) {
-        Fight_addSide0Shape(list, &this->parts.part.link);
+        Fight_addSide0Shape(fight, &this->parts.part.link);
     } else {
-        Fight_addSide1Shape(list, &this->parts.part.link);
+        Fight_addSide1Shape(fight, &this->parts.part.link);
     }
     return this;
 }
 
-/* The destructor of the UnkPartsEntity38 class of vtables D_8006B3C4 and D_8006B3A4, which
- * func_800AD050 installs. */
-void func_800AD1D0(UnkPartsEntity38 *this, s32 flags) {
+/* The special move 3's bomb hitbox's destructor. */
+void SaintGargomonSpecial3BombHitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
-    this->base.vtable = D_8006B3A4;
-    this->entity.vtable = &D_8006B3C4;
+    this->base.vtable = SAINTGARGOMON_SPECIAL3_BOMB_HITBOX_HIT_VTABLE;
+    this->entity.vtable = &SAINTGARGOMON_SPECIAL3_BOMB_HITBOX_VTABLE;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -1347,16 +1367,17 @@ void func_800AD1D0(UnkPartsEntity38 *this, s32 flags) {
     }
 }
 
-/* Plays sound 0x4D of the owner, spawns an entity of func_800AD5BC's class and one of ParticleBurst_init's at
- * position, then deletes itself (the same as func_800ACC64, for Unk800AD050). */
-void func_800AD270(Unk800AD050 *this) {
+/* Plays sound 0x4D of the owner, spawns the explosion hitbox and one of ParticleBurst_init's at
+ * position, then deletes itself (the same as SaintGargomonSpecial3MissileHitbox_detonate). */
+void SaintGargomonSpecial3BombHitbox_detonate(SaintGargomonSpecial3BombHitbox *this) {
     Entity *child;
     s32 vx;
 
     Fighter_playSound(this->owner, 0x4D);
     child = allocEntityMemory(0xB0);
     if (child != NULL) {
-        func_800AD5BC(entityOperatorNewAt(0xB0, child), this->owner, this->list, &this->position, 0x280, 0x7B00500);
+        SaintGargomonExplosionHitbox_init(entityOperatorNewAt(0xB0, child), this->owner, this->list, &this->position,
+                                          0x280, 0x7B00500);
     }
     entityAddSibling(&this->parts.entity, child);
     /* The match depends on reading velocity.vx before allocating the second entity. */
@@ -1369,15 +1390,15 @@ void func_800AD270(Unk800AD050 *this) {
     entityDelete(&this->parts.entity);
 }
 
-/* Runs the second base (at 0x18) with arg, then the entity's own step. */
-void func_800AD380(Unk800AD050 *this, void *arg) {
-    Hit_apply(&this->parts.base, arg);
-    func_800AD270(this);
+/* On a hit: Hit_apply with sum, then detonates. */
+void SaintGargomonSpecial3BombHitbox_hit(SaintGargomonSpecial3BombHitbox *this, void *sum) {
+    Hit_apply(&this->parts.base, sum);
+    SaintGargomonSpecial3BombHitbox_detonate(this);
 }
 
-/* The tick of Unk800AD050: falls (velocity += acceleration), moves, puts the part there, and bursts
- * (func_800AD270) once it is below the height its owner had when it was made. */
-void func_800AD3B0(Unk800AD050 *this) {
+/* The special move 3's bomb hitbox's tick: falls (velocity += acceleration), moves, puts the part there, and bursts
+ * (SaintGargomonSpecial3BombHitbox_detonate) once it is below the height its owner had when it was made. */
+void SaintGargomonSpecial3BombHitbox_tick(SaintGargomonSpecial3BombHitbox *this) {
     s32 vx, vy, vz;
     s32 x, y, z;
 
@@ -1404,14 +1425,14 @@ void func_800AD3B0(Unk800AD050 *this) {
     this->parts.part.position.vy = y;
     this->parts.part.position.vz = z;
     if (this->fighterPosition.vy < y) {
-        func_800AD270(this);
+        SaintGargomonSpecial3BombHitbox_detonate(this);
     }
     this->frames++;
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", D_8006B2F0);
+INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL3_BOMB_CORNERS);
 
-extern SVECTOR D_8006B2F0[4];
+extern SVECTOR SAINTGARGOMON_SPECIAL3_BOMB_CORNERS[4];
 
 static inline void setTranslationSg(long *t, VECTOR *v) {
     s32 x = v->vx;
@@ -1423,8 +1444,8 @@ static inline void setTranslationSg(long *t, VECTOR *v) {
     t[2] = z;
 }
 
-/* Draws Unk800AD050's projectile sprite rotated along its velocity vector. */
-void func_800AD450(Unk800AD050 *this, Camera *camera) {
+/* Draws the special move 3's bomb hitbox's projectile sprite rotated along its velocity vector. */
+void SaintGargomonSpecial3BombHitbox_draw(SaintGargomonSpecial3BombHitbox *this, Camera *camera) {
     VECTOR pos;
     MATRIX m;
     PolyFT4Shape shape;
@@ -1441,10 +1462,10 @@ void func_800AD450(Unk800AD050 *this, Camera *camera) {
     setTranslationSg(m.t, &pos);
     setModelMatrix(&m);
     shape.flags = 0;
-    shape.corners[0] = &D_8006B2F0[0];
-    shape.corners[1] = &D_8006B2F0[1];
-    shape.corners[2] = &D_8006B2F0[2];
-    shape.corners[3] = &D_8006B2F0[3];
+    shape.corners[0] = &SAINTGARGOMON_SPECIAL3_BOMB_CORNERS[0];
+    shape.corners[1] = &SAINTGARGOMON_SPECIAL3_BOMB_CORNERS[1];
+    shape.corners[2] = &SAINTGARGOMON_SPECIAL3_BOMB_CORNERS[2];
+    shape.corners[3] = &SAINTGARGOMON_SPECIAL3_BOMB_CORNERS[3];
     shape.color = 0x808080;
     UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0x20;
     UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0x3F;
@@ -1456,8 +1477,8 @@ void func_800AD450(Unk800AD050 *this, Camera *camera) {
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
 }
 
-/* func_800AD5BC's class with its own fields (Unk800AD5BC is the part it shares with GuilmonSpecial2Hitbox_init's). */
-typedef struct Unk800AD7CC {
+/* The explosion hitbox with its own fields (Unk800AD5BC is the view it shares with GuilmonSpecial2Hitbox_init's). */
+typedef struct SaintGargomonExplosionHitbox {
     /* 0x00 */ UnkPartsEntity38 parts;
     /* 0x80 */ Fighter *owner;
     /* 0x84 */ Vec3 position;
@@ -1466,17 +1487,19 @@ typedef struct Unk800AD7CC {
     /* 0xA8 */ s32 radius; /* the part's */
     /* 0xAC */ s16 vramY; /* the owner's 0x440 (Fighter_getVramY) */
     /* 0xAE */ s16 unkAE;
-} Unk800AD7CC;
+} SaintGargomonExplosionHitbox;
 
-/* Builds a still hitbox of radius and damage at position on the fighter's side; it lasts 8 frames (func_800AD7CC). */
-Unk800AD7CC *func_800AD5BC(Unk800AD7CC *this, Fighter *fighter, Fight *list, Vec3 *position, s32 radius, s32 damage) {
+/* Builds a still hitbox of radius and damage at position on the fighter's side; it lasts 8 frames
+ * (SaintGargomonExplosionHitbox_tick). */
+SaintGargomonExplosionHitbox *SaintGargomonExplosionHitbox_init(SaintGargomonExplosionHitbox *this, Fighter *fighter,
+                                                                Fight *list, Vec3 *position, s32 radius, s32 damage) {
     s32 x, y, z;
 
     entityInit(&this->parts.entity, ENTITY_KIND_FIGHTER_OBJECT);
     /* ZERO_VECTOR is a VECTOR; only its first three words are read here */
     Hit_init(&this->parts.base, fighter, damage, (Vec3 *)&ZERO_VECTOR, 1);
-    this->parts.base.vtable = D_8006B314;
-    this->parts.entity.vtable = &D_8006B334;
+    this->parts.base.vtable = SAINTGARGOMON_EXPLOSION_HITBOX_HIT_VTABLE;
+    this->parts.entity.vtable = &SAINTGARGOMON_EXPLOSION_HITBOX_VTABLE;
     CollisionSphere_init(&this->parts.part, position, radius, &this->parts.base);
     Hit_setKnockback(&this->parts.base, &ZERO_VECTOR);
     this->owner = fighter;
@@ -1499,13 +1522,12 @@ Unk800AD7CC *func_800AD5BC(Unk800AD7CC *this, Fighter *fighter, Fight *list, Vec
     return this;
 }
 
-/* The destructor of the UnkPartsEntity38 class of vtables D_8006B334 and D_8006B314, which
- * func_800AD5BC installs. */
-void func_800AD6F8(UnkPartsEntity38 *this, s32 flags) {
+/* The explosion hitbox's destructor. */
+void SaintGargomonExplosionHitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
-    this->base.vtable = D_8006B314;
-    this->entity.vtable = &D_8006B334;
+    this->base.vtable = SAINTGARGOMON_EXPLOSION_HITBOX_HIT_VTABLE;
+    this->entity.vtable = &SAINTGARGOMON_EXPLOSION_HITBOX_VTABLE;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -1520,15 +1542,15 @@ void func_800AD6F8(UnkPartsEntity38 *this, s32 flags) {
     }
 }
 
-/* The second base's Hit_apply with arg, then sets bit 0 of 0x44. */
-void func_800AD798(Unk800AD5BC *this, void *arg) {
-    Hit_apply(&this->unk18, arg);
+/* On a hit: Hit_apply, then disables its sphere (bit 0 of the sphere's flags at 0x44). */
+void SaintGargomonExplosionHitbox_hit(Unk800AD5BC *this, void *sum) {
+    Hit_apply(&this->unk18, sum);
     this->unk44 |= 1;
 }
 
-/* The tick of func_800AD5BC's entity: puts its part at the position, and deletes itself after 8 frames.
+/* The explosion hitbox's tick: puts its part at the position, and deletes itself after 8 frames.
  * The match depends on the unit's -fno-cse-follow-jumps (Makefile): the else block reloads 0xA4. */
-void func_800AD7CC(Unk800AD7CC *this) {
+void SaintGargomonExplosionHitbox_tick(SaintGargomonExplosionHitbox *this) {
     s32 x, y, z;
 
     x = this->position.vx;
@@ -1544,18 +1566,18 @@ void func_800AD7CC(Unk800AD7CC *this) {
     }
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/saintgargomon", func_800AD848);
+INCLUDE_ASM("game/nonmatchings/fighters/saintgargomon", SaintGargomonExplosionHitbox_draw);
 
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", D_8006B314);
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", D_8006B334);
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", D_8006B35C);
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", D_8006B37C);
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", D_8006B3A4);
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", D_8006B3C4);
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", D_8006B3EC);
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", D_8006B40C);
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", D_8006B434);
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", D_8006B454);
+INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_EXPLOSION_HITBOX_HIT_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_EXPLOSION_HITBOX_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL3_MISSILE_HITBOX_HIT_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL3_MISSILE_HITBOX_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL3_BOMB_HITBOX_HIT_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL3_BOMB_HITBOX_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL3_BARRAGE_HITBOX_HIT_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL3_BARRAGE_HITBOX_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL3_BULLET_HITBOX_HIT_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL3_BULLET_HITBOX_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL1_HITBOX_HIT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL1_HITBOX_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_VTABLE);

@@ -21,7 +21,8 @@
  * whose scenery animates the map's nodes, its CLUTs and its textures (StageMachine_tickScenery). */
 typedef struct StageMachine {
     /* 0x000 */ Fight base;
-    /* 0xD38 */ s32 scrollState; /* func_800D4BB0: 0 picks a delay, 1 waits it, 2 starts a texture scroll, 3 runs it */
+    /* 0xD38 */ s32 scrollState; /* st00_tickAnimations: 0 picks a delay, 1 waits it, 2 starts a texture scroll, 3
+                                * runs it */
     /* 0xD3C */ s32 frames; /* the scenery's frames (StageMachine_tickScenery) */
     /* 0xD40 */ s32 scrollWait;  /* the frames waited so far */
     /* 0xD44 */ s32 scrollDelay; /* 0..2: which of ST00_SCROLL_DELAYS's delays */
@@ -33,7 +34,7 @@ typedef struct StageMachine {
     /* 0xD70 */ s32 unkD70;
     /* 0xD74 */ s32 unkD74;
     /* 0xD78 */ u8 unkD78[0xD88 - 0xD78];
-    /* 0xD88 */ s32 unkD88; /* -0x100: func_800D4DC4 does not keep the fighters off the lower edges */
+    /* 0xD88 */ s32 unkD88; /* -0x100: st00_keepFightersInside does not keep the fighters off the lower edges */
     /* 0xD8C */ u8 unkD8C[0xD90 - 0xD8C];
     /* 0xD90 */ RECT clutRects[3]; /* CLUTs at (0xF0, 0x1E0), (0x300, 0xF6) (2 rows) and (0x300, 0xEA) */
     /* 0xDA8 */ RECT clutRect; /* 16 by 1 pixels at (0x300, 0xFE): a CLUT */
@@ -49,29 +50,31 @@ typedef struct StageMachine {
     /* 0xEC4 */ MeshScene *meshScene; /* the stage's meshes */
     /* 0xEC8 */ u32 angle; /* 0..0xFFF, stepped by st00_turnAngle */
     /* 0xECC */ s32 turnFrames; /* the frames st00_turnAngle has run since func_800D5A68 cleared it */
-    /* 0xED0 */ s32 unkED0; /* a random 0 or 1 for each texture scroll (func_800D4BB0, read by func_800D5E30) */
+    /* 0xED0 */ s32 unkED0; /* a random 0 or 1 for each texture scroll (st00_tickAnimations, read by func_800D5E30) */
     /* 0xED4 */ u8 unkED4[0xEF4 - 0xED4];
-    /* 0xEF4 */ s16 unkEF4; /* which of CLUT entries 8 and 9 glow (st00_loadPulsingClut) */
+    /* 0xEF4 */ s16 unkEF4; /* which of CLUT entries 8 and 9 glow (st00_loadPulsingClut); St00MoverHitbox pushes by
+                            * it times 0x80 in x */
     /* 0xEF6 */ u8 unkEF6[0xEF8 - 0xEF6];
-    /* 0xEF8 */ s32 unkEF8; /* set once func_800D5A34 counts four; stops the scroll delays */
+    /* 0xEF8 */ s32 allReleased; /* set once st00_countReleased counts four; stops the scroll delays */
     /* 0xEFC */ s32 unkEFC;
     /* 0xF00 */ s32 unkF00;
-    /* 0xF04 */ s16 unkF04;
+    /* 0xF04 */ s16 lastReleased; /* the falling object func_800D5E30 released last: one more (mod 4) each time */
     /* 0xF06 */ u8 unkF06[0xF08 - 0xF06];
     /* The four falling objects (st00_resetFallingObject resets one, func_800D70E4 drops it): */
     /* 0xF08 */ s32 unkF08[4];
-    /* 0xF18 */ s32 unkF18[4];
-    /* 0xF28 */ s16 unkF28[4];
+    /* 0xF18 */ s32 rollDirection[4]; /* from ST00_ROLL_DIRECTIONS: 0 rolls towards -x, 1 towards +x (func_800D70E4) */
+    /* 0xF28 */ s16 rollAngle[4];     /* turned by 0x20 a step as it rolls, the other way for direction 1 */
     /* 0xF30 */ VECTOR position[4];
-    /* 0xF70 */ VECTOR force[4];    /* func_80079C1C's force: gravity 0x71C, cleared after each step */
-    /* 0xFB0 */ VECTOR velocity[4]; /* func_80079C1C's velocity, cleared on landing */
+    /* 0xF70 */ VECTOR force[4];    /* integrateForce's force: gravity 0x71C, cleared after each step */
+    /* 0xFB0 */ VECTOR velocity[4]; /* integrateForce's velocity, cleared on landing */
     /* 0xFF0 */ s32 unkFF0[4];
     /* 0x1000 */ s32 groundFrames[4]; /* the frames on the ground, up to 10 */
-    /* 0x1010 */ s32 inAir[4];        /* set while func_80072FE0 finds no ground under it */
-    /* 0x1020 */ u32 unk1020[4]; /* func_800D5A34 counts the non-zero ones */
+    /* 0x1010 */ s32 inAir[4];        /* set while testMapRay finds no ground under it */
+    /* 0x1020 */ u32 releaseState[4]; /* 0 until func_800D5E30 releases the object (1), 3 later in the release;
+                                     * st00_countReleased counts the non-zero ones */
     /* 0x1030 */ s32 unk1030;
-    /* 0x1034 */ s32 unk1034[4]; /* func_800D59CC fills them with (r + i) & 3 */
-    /* 0x1044 */ s32 unk1044;
+    /* 0x1034 */ s32 directionOrder[4]; /* the ST00_ROLL_DIRECTIONS entry of each release in turn: (r + i) & 3 */
+    /* 0x1044 */ s32 releaseCount;      /* the releases since st00_pickDirectionOrder: directionOrder's index */
     /* 0x1048 */ s16 unk1048;
     /* 0x104A */ u8 unk104A[0x104C - 0x104A];
     /* 0x104C */ s32 scrolling; /* set while func_800D5E30 scrolls the texture, cleared by it at the end */
@@ -83,9 +86,9 @@ typedef struct StageMachine {
     /* 0x10C0 */ s32 continueShown; /* Fight_isContinueShown: the group is not drawn, the scenery stops */
 } StageMachine;
 
-void func_800D9B9C(void *this);
+void St00FallingObjectHitbox_track(void *this);
 St00GroupDrawer *St00GroupDrawer_init(St00GroupDrawer *this, Fight *owner, MeshScene *meshScene, s32 arg3);
-void func_800D4BB0(StageMachine *this);
+void st00_tickAnimations(StageMachine *this);
 
 /* the virtual tables the functions below install, and the data they read */
 extern EntityVtable ST00_SLIDING_SPRITES_VTABLE;
@@ -94,7 +97,7 @@ extern EntityVtable ST00_COLOR_QUAD_VTABLE;
 extern EntityVtable ST00_SIGNAL_QUADS_VTABLE;
 extern EntityVtable ST00_LANDING_BURST_VTABLE;
 extern EntityVtable ST00_GLOW_QUAD_VTABLE;
-extern EntityVtable D_800D3A14;
+extern EntityVtable ST00_PULSE_STRIP_VTABLE;
 extern EntityVtable ST00_BACKDROP_GRID_VTABLE;
 extern EntityVtable ST00_GROUP_DRAWER_VTABLE;
 extern VtableEntry STAGE_HIT_VTABLE[];
@@ -147,7 +150,7 @@ void StageMachine_destroy(StageMachine *this, s32 flags) {
 }
 
 /* the spawn points of the stage's item spawner (createItemSpawner), in its .data */
-extern u8 ST00_ITEM_SPAWN_POINTS[];
+extern ItemSpawnPoint ST00_ITEM_SPAWN_POINTS[];
 
 /* Clears the stage's state for a new round (the turn, the four falling objects back at (-0xC80, -0xA40, 0)) and
  * creates its item spawner. */
@@ -159,7 +162,7 @@ void st00_resetRound(StageMachine *this) {
     this->scrollWait = 0;
     this->scrollDelay = 0;
     this->scrolling = 0;
-    this->unkEF8 = 0;
+    this->allReleased = 0;
     this->unk1050 = 0;
     this->unkD68 = 0;
     this->unkEFC = 0;
@@ -171,15 +174,15 @@ void st00_resetRound(StageMachine *this) {
     this->unk1058 = 0;
     this->unk1054 = 0;
     this->angle = 0;
-    this->unkF04 = 0;
+    this->lastReleased = 0;
     for (i = 0; i < 4; i++) {
-        this->unk1020[i] = 0;
-        this->unkF18[i] = 0;
+        this->releaseState[i] = 0;
+        this->rollDirection[i] = 0;
         this->position[i].vx = -0xC80;
         this->position[i].vy = -0xA40;
         this->position[i].vz = 0;
         this->position[i].pad = 0;
-        this->unkF28[i] = 0;
+        this->rollAngle[i] = 0;
         this->groundFrames[i] = 0;
         this->inAir[i] = 0;
         this->unkFF0[i] = 0;
@@ -278,8 +281,8 @@ INCLUDE_ASM("st00/nonmatchings/st00", func_800D468C);
 
 INCLUDE_ASM("st00/nonmatchings/st00", func_800D47C8);
 
-/* One frame of the scenery: Fight_tickScenery; while the continue prompt is not shown and (func_8006F144 is false
- * or the round is over), runs the animations (func_800D4BB0) and counts the frame. */
+/* One frame of the scenery: Fight_tickScenery; while the continue prompt is not shown and (Fight_isPlayHeld is false
+ * or the round is over), runs the animations (st00_tickAnimations) and counts the frame. */
 void StageMachine_tickScenery(StageMachine *this) {
     Fight_tickScenery(&this->base);
     if (Fight_isContinueShown(&this->base)) {
@@ -287,10 +290,10 @@ void StageMachine_tickScenery(StageMachine *this) {
         return;
     }
     this->continueShown = 0;
-    if (func_8006F144(&this->base) && !Fight_isRoundOver(&this->base)) {
+    if (Fight_isPlayHeld(&this->base) && !Fight_isRoundOver(&this->base)) {
         return;
     }
-    func_800D4BB0(this);
+    st00_tickAnimations(this);
     this->frames++;
 }
 
@@ -313,7 +316,7 @@ void st00_createGroupDrawer(StageMachine *this) {
     }
 }
 
-void func_800D4DC4(StageMachine *this);
+void st00_keepFightersInside(StageMachine *this);
 void func_800D5154(StageMachine *this);
 void func_800D55B4(StageMachine *this);
 void func_800D5A68(StageMachine *this);
@@ -321,7 +324,7 @@ void func_800D5E30(StageMachine *this);
 void func_800D6534(StageMachine *this);
 void func_800D6D74(StageMachine *this);
 void func_800D76FC(StageMachine *this);
-s32 func_800D5A34(StageMachine *this);
+s32 st00_countReleased(StageMachine *this);
 
 /* x's magnitude, x evaluated twice: the match depends on it (the game draws a second random number for the
  * result, and tests the negative case first). */
@@ -336,9 +339,10 @@ static inline void st00_rollThree(Fight *fight, s32 *roll) {
 /* The frames the scenery waits before each of the three texture scrolls (scrollDelay picks one). */
 extern s32 ST00_SCROLL_DELAYS[3];
 
-/* The scenery's animations, one frame: waits a random one of ST00_SCROLL_DELAYS, then runs the texture scroll
- * (func_800D5E30) until it clears scrolling; then the node animations, the pushes and the CLUTs. */
-void func_800D4BB0(StageMachine *this) {
+/* The scenery's animations, one frame: waits a random one of ST00_SCROLL_DELAYS (none once all four falling objects
+ * are released), then runs the texture scroll (func_800D5E30) until it clears scrolling; then the node animations,
+ * the pushes and the CLUTs. */
+void st00_tickAnimations(StageMachine *this) {
     switch (this->scrollState) {
     case 0:
         this->scrollState = 1;
@@ -346,7 +350,7 @@ void func_800D4BB0(StageMachine *this) {
         this->scrollWait = 0;
         break;
     case 1:
-        if (this->unkEF8 != 0) {
+        if (this->allReleased != 0) {
             break;
         }
         if (++this->scrollWait < ST00_SCROLL_DELAYS[this->scrollDelay]) {
@@ -375,9 +379,9 @@ void func_800D4BB0(StageMachine *this) {
     func_800D6D74(this);
     func_800D76FC(this);
     func_800D6534(this);
-    func_800D4DC4(this);
-    if (func_800D5A34(this) >= 4 && this->unkEF8 == 0) {
-        this->unkEF8 = 1;
+    st00_keepFightersInside(this);
+    if (st00_countReleased(this) >= 4 && this->allReleased == 0) {
+        this->allReleased = 1;
     }
     st00_loadCluts(this);
     func_800D5154(this);
@@ -399,7 +403,7 @@ static inline s32 st00_canEvolve(Fighter *fighter) {
 /* Keeps both fighters inside the arena, by the character's height: no lower than -0xC00 (stopping it), x within
  * 0xB8C below -0xA00, raised to -0xA00 beyond 0xA8C between -0xA00 and -0x980, x within 0xA80 less its height
  * above that, and for the characters that cannot evolve, x within 0xA80 less its height anywhere. */
-void func_800D4DC4(StageMachine *this) {
+void st00_keepFightersInside(StageMachine *this) {
     s32 side;
 
     for (side = 0; side < 2; side++) {
@@ -460,27 +464,27 @@ INCLUDE_ASM("st00/nonmatchings/st00", func_800D5154);
 
 INCLUDE_ASM("st00/nonmatchings/st00", func_800D55B4);
 
-/* Fills 0x1034 with four consecutive values (mod 4) from a random start, clears 0x1044 and 0x1030, and
- * sets 0x1048 to a random bit. */
-void func_800D59CC(StageMachine *this) {
+/* Starts a new order of roll directions: four consecutive ST00_ROLL_DIRECTIONS entries (mod 4) from a random one,
+ * no release counted yet; clears 0x1030 and sets 0x1048 to a random bit. */
+void st00_pickDirectionOrder(StageMachine *this) {
     u16 value = Fight_random(&this->base) & 3;
     s32 i;
 
     for (i = 0; i < 4; i++) {
-        this->unk1034[i] = value++ & 3;
+        this->directionOrder[i] = value++ & 3;
     }
-    this->unk1044 = 0;
+    this->releaseCount = 0;
     this->unk1030 = 0;
     this->unk1048 = Fight_random(&this->base) & 1;
 }
 
-/* Returns how many of the four words at 0x1020 are set. */
-s32 func_800D5A34(StageMachine *this) {
+/* Returns how many of the four falling objects have been released. */
+s32 st00_countReleased(StageMachine *this) {
     s32 count = 0;
     s32 i;
 
     for (i = 0; i < 4; i++) {
-        if (this->unk1020[i] != 0) {
+        if (this->releaseState[i] != 0) {
             count++;
         }
     }
@@ -516,7 +520,7 @@ void st00_resetFallingObject(StageMachine *this, s32 index) {
     this->unkF08[index] = 0;
     clearVector(&this->force[index]);
     clearVector(&this->velocity[index]);
-    this->unkF28[index] = 0;
+    this->rollAngle[index] = 0;
     this->groundFrames[index] = 0;
     this->inAir[index] = 0;
     this->position[index].vx = -0xC80;
@@ -672,7 +676,7 @@ void St00BackdropGrid_draw(St00BackdropGrid *this, Camera *camera) {
 }
 
 /* A row of four textured quads (5 by 2 vertices, 0x600 to each side at depth -0x300) whose colour pulses red with
- * the sine of phase (func_800D7F88). */
+ * the sine of phase (St00PulseStrip_tick). */
 typedef struct St00PulseStrip {
     /* 0x00 */ Entity entity;
     /* 0x18 */ Fight *owner;
@@ -683,12 +687,12 @@ typedef struct St00PulseStrip {
 } St00PulseStrip; /* size 0x74 */
 
 /* Constructs the strip of owner: vertex (row, column) at (column * 0x300 - 0x600, row * 0x100, -0x300). */
-St00PulseStrip *func_800D7E90(St00PulseStrip *this, Fight *owner) {
+St00PulseStrip *St00PulseStrip_init(St00PulseStrip *this, Fight *owner) {
     s32 row;
     s32 column;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_800D3A14;
+    this->entity.vtable = &ST00_PULSE_STRIP_VTABLE;
     this->owner = owner;
     for (row = 0; row < 2; row++) {
         for (column = 0; column < 5; column++) {
@@ -702,9 +706,9 @@ St00PulseStrip *func_800D7E90(St00PulseStrip *this, Fight *owner) {
     return this;
 }
 
-/* The destructor of the entity class of vtable D_800D3A14, which func_800D7E90 installs. */
-void func_800D7F34(Entity *this, s32 flags) {
-    this->vtable = &D_800D3A14;
+/* St00PulseStrip's destructor. */
+void St00PulseStrip_destroy(Entity *this, s32 flags) {
+    this->vtable = &ST00_PULSE_STRIP_VTABLE;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -720,7 +724,7 @@ static inline s32 sineOf(s32 angle) {
 /* The strip's tick: its red follows the sine of the phase, a level of 0 to 0xFF around 0x80, and green and blue a
  * quarter of it; then the phase steps by 8. The match depends on the phase stepped after the color is stored: the
  * game reads it again for the step. */
-void func_800D7F88(St00PulseStrip *this) {
+void St00PulseStrip_tick(St00PulseStrip *this) {
     u32 level = ((sineOf(this->phase) >> 6) - 0x80) & 0xFF;
     u32 quarter = level >> 2;
 
@@ -728,7 +732,7 @@ void func_800D7F88(St00PulseStrip *this) {
     this->phase += 8;
 }
 
-INCLUDE_ASM("st00/nonmatchings/st00", func_800D7FDC);
+INCLUDE_ASM("st00/nonmatchings/st00", St00PulseStrip_draw);
 
 /* A screen-wide translucent tile and a 1024-wide quad of the owner, from height -0xA8E to -0x68E, that glow
  * while the stage's angle turns (St00GlowQuad_tick). */
@@ -1341,41 +1345,44 @@ void StageHit_apply(StageHit *this, CollisionSphere *part) {
     part->hitKnockback.vz = z;
 }
 
-/* The entity class func_800D99F0 constructs (virtual table D_800D3A8C): an
- * StageHit part at 0x44 and a CollisionSphere member at 0x5C. */
-typedef struct Unk800D99F0 {
+/* The hit sphere of one falling object (virtual table ST00_FALLING_OBJECT_HITBOX_VTABLE; StageMachine_startRound
+ * makes one per object): St00FallingObjectHitbox_track keeps it on the object while it is released and in the air,
+ * out of the stage's shapes otherwise, and sparks at the fighters near it when it touches. */
+typedef struct St00FallingObjectHitbox {
     /* 0x00 */ Entity entity;
-    /* 0x18 */ Fight *list;
-    /* 0x1C */ u32 unk1C;
-    /* 0x20 */ Vec3 position;
+    /* 0x18 */ Fight *owner; /* the StageMachine */
+    /* 0x1C */ u32 index;    /* the falling object's */
+    /* 0x20 */ Vec3 position; /* the object's, copied each tick */
     /* 0x2C */ u8 unk2C[0x30 - 0x2C];
     /* 0x30 */ Vec3 velocity;
     /* 0x3C */ u8 unk3C[0x40 - 0x3C];
-    /* 0x40 */ s32 unk40;
-    /* 0x44 */ StageHit unk44;
+    /* 0x40 */ s32 detached; /* set while part is out of the stage's shapes */
+    /* 0x44 */ StageHit hit;
     /* 0x58 */ u8 unk58[0x5C - 0x58];
-    /* 0x5C */ CollisionSphere unk5C;
-} Unk800D99F0;
+    /* 0x5C */ CollisionSphere part;
+} St00FallingObjectHitbox;
 
-extern EntityVtable D_800D3A8C;
+extern EntityVtable ST00_FALLING_OBJECT_HITBOX_VTABLE;
 
 
-/* Constructs Unk800D99F0 at position and adds its member to list; its part's vector is the velocity
- * scaled and lifted as HolydramonSpecial1Hitbox_init does it. */
-Unk800D99F0 *func_800D99F0(Unk800D99F0 *this, Fight *list, Vec3 *position, u16 arg) {
+/* Constructs the hit sphere of falling object index at its position (radius 0x80, disabled) and adds it to the
+ * owner's stage shapes; its hit's knockback is the velocity scaled and lifted as HolydramonSpecial1Hitbox_init does
+ * it. */
+St00FallingObjectHitbox *St00FallingObjectHitbox_init(St00FallingObjectHitbox *this, Fight *owner, Vec3 *position,
+                                                      u16 index) {
     VECTOR velocity;
     VECTOR v;
     s32 x, y, z;
 
     entityInit(&this->entity, 0x40000);
-    this->entity.vtable = &D_800D3A8C;
-    StageHit_init(&this->unk44, 0x80002800);
-    CollisionSphere_init(&this->unk5C, position, 0x80, &this->unk44);
-    this->list = list;
-    this->unk1C = arg;
-    Fight_addStageShape(list, &this->unk5C.link);
-    this->unk40 = 0;
-    this->unk5C.flags.bits.disabled = 1;
+    this->entity.vtable = &ST00_FALLING_OBJECT_HITBOX_VTABLE;
+    StageHit_init(&this->hit, 0x80002800);
+    CollisionSphere_init(&this->part, position, 0x80, &this->hit);
+    this->owner = owner;
+    this->index = index;
+    Fight_addStageShape(owner, &this->part.link);
+    this->detached = 0;
+    this->part.flags.bits.disabled = 1;
     /* The match depends on velocity and v being whole VECTORs on the stack (v = velocity copies its pad
      * word) and on copying the position before the velocity */
     velocity.vx = 0x20;
@@ -1385,9 +1392,9 @@ Unk800D99F0 *func_800D99F0(Unk800D99F0 *this, Fight *list, Vec3 *position, u16 a
     v.vx <<= 5;
     v.vy -= 0x3000;
     v.vz <<= 5;
-    this->unk44.knockback.vx = v.vx;
-    this->unk44.knockback.vy = v.vy;
-    this->unk44.knockback.vz = v.vz;
+    this->hit.knockback.vx = v.vx;
+    this->hit.knockback.vy = v.vy;
+    this->hit.knockback.vz = v.vz;
     x = position->vx;
     y = position->vy;
     z = position->vz;
@@ -1400,64 +1407,66 @@ Unk800D99F0 *func_800D99F0(Unk800D99F0 *this, Fight *list, Vec3 *position, u16 a
     return this;
 }
 
-/* Unk800D99F0's destructor: its member's and its part's inlined, then entityDestroy. */
-void func_800D9B08(Unk800D99F0 *this, s32 flags) {
+/* St00FallingObjectHitbox's destructor: its part's and its hit's inlined, then entityDestroy. */
+void St00FallingObjectHitbox_destroy(St00FallingObjectHitbox *this, s32 flags) {
     ListNode *link;
 
-    this->entity.vtable = &D_800D3A8C;
-    this->unk5C.vtable = COLLISION_SHAPE_VTABLE;
-    /* listRemove(&this->unk5C.node) written out: the match depends on this
+    this->entity.vtable = &ST00_FALLING_OBJECT_HITBOX_VTABLE;
+    this->part.vtable = COLLISION_SHAPE_VTABLE;
+    /* listRemove(&this->part.node) written out: the match depends on this
      * access order (soundControlDestroy's) */
-    link = &this->unk5C.link;
-    this->unk5C.link.next->prev = this->unk5C.link.prev;
-    link->prev->next = this->unk5C.link.next;
-    this->unk5C.link.next = link;
-    this->unk5C.link.prev = link;
-    this->unk44.vtable = COLLISION_OWNER_VTABLE;
+    link = &this->part.link;
+    this->part.link.next->prev = this->part.link.prev;
+    link->prev->next = this->part.link.next;
+    this->part.link.next = link;
+    this->part.link.prev = link;
+    this->hit.vtable = COLLISION_OWNER_VTABLE;
     entityDestroy(&this->entity, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-INCLUDE_ASM("st00/nonmatchings/st00", func_800D9B9C);
+INCLUDE_ASM("st00/nonmatchings/st00", St00FallingObjectHitbox_track);
 
-/* The first method of the entity class of virtual table D_800D3A8C: func_800D9B9C. */
-void func_800D9DBC(void *this) {
-    func_800D9B9C(this);
+/* St00FallingObjectHitbox's tick: St00FallingObjectHitbox_track. */
+void St00FallingObjectHitbox_tick(void *this) {
+    St00FallingObjectHitbox_track(this);
 }
 
-/* The entity class func_800D9DDC constructs (virtual table D_800D3A64): an
- * StageHit part at 0x3C and a CollisionSphere member at 0x54. */
-typedef struct Unk800D9DDC {
+/* The hit sphere of the stage's mover (virtual table ST00_MOVER_HITBOX_VTABLE; StageMachine_startRound makes it):
+ * St00MoverHitbox_tick keeps it 0x100 below the point at the stage's 0xEE4, which func_800D5E30 moves, enables it
+ * while that runs and 0xEF4 is set (pushing by 0xEF4 * 0x80 in x), and sparks at the fighters near it when it
+ * touches. */
+typedef struct St00MoverHitbox {
     /* 0x00 */ Entity entity;
-    /* 0x18 */ Fight *list;
+    /* 0x18 */ Fight *owner; /* the StageMachine */
     /* 0x1C */ Vec3 position;
     /* 0x28 */ u8 unk28[0x2C - 0x28];
     /* 0x2C */ Vec3 velocity;
     /* 0x38 */ u8 unk38[0x3C - 0x38];
-    /* 0x3C */ StageHit unk3C;
+    /* 0x3C */ StageHit hit;
     /* 0x50 */ u8 unk50[0x54 - 0x50];
-    /* 0x54 */ CollisionSphere unk54;
-} Unk800D9DDC;
+    /* 0x54 */ CollisionSphere part;
+} St00MoverHitbox;
 
-extern EntityVtable D_800D3A64;
+extern EntityVtable ST00_MOVER_HITBOX_VTABLE;
 
-/* Constructs Unk800D9DDC at position and adds its member to list: func_800D99F0's
- * twin, with its part's vector at four times the velocity. */
-Unk800D9DDC *func_800D9DDC(Unk800D9DDC *this, Fight *list, Vec3 *position) {
+/* Constructs the mover's hit sphere at position and adds it to the owner's stage shapes: the twin of
+ * St00FallingObjectHitbox_init, with its hit's knockback at four times the velocity. */
+St00MoverHitbox *St00MoverHitbox_init(St00MoverHitbox *this, Fight *owner, Vec3 *position) {
     VECTOR velocity;
     VECTOR v;
     s32 x, y, z;
 
     entityInit(&this->entity, 0x40000);
-    this->entity.vtable = &D_800D3A64;
-    StageHit_init(&this->unk3C, 0x80002800);
-    CollisionSphere_init(&this->unk54, position, 0x80, &this->unk3C);
-    this->list = list;
-    Fight_addStageShape(list, &this->unk54.link);
-    this->unk54.flags.bits.disabled = 1;
-    /* The match depends on the same velocity, v copy and order as in func_800D99F0 */
+    this->entity.vtable = &ST00_MOVER_HITBOX_VTABLE;
+    StageHit_init(&this->hit, 0x80002800);
+    CollisionSphere_init(&this->part, position, 0x80, &this->hit);
+    this->owner = owner;
+    Fight_addStageShape(owner, &this->part.link);
+    this->part.flags.bits.disabled = 1;
+    /* The match depends on the same velocity, v copy and order as in St00FallingObjectHitbox_init */
     velocity.vx = 0x20;
     velocity.vy = 0;
     velocity.vz = 0;
@@ -1465,9 +1474,9 @@ Unk800D9DDC *func_800D9DDC(Unk800D9DDC *this, Fight *list, Vec3 *position) {
     v.vx <<= 2;
     v.vy <<= 2;
     v.vz <<= 2;
-    this->unk3C.knockback.vx = v.vx;
-    this->unk3C.knockback.vy = v.vy;
-    this->unk3C.knockback.vz = v.vz;
+    this->hit.knockback.vx = v.vx;
+    this->hit.knockback.vy = v.vy;
+    this->hit.knockback.vz = v.vz;
     x = position->vx;
     y = position->vy;
     z = position->vz;
@@ -1480,27 +1489,27 @@ Unk800D9DDC *func_800D9DDC(Unk800D9DDC *this, Fight *list, Vec3 *position) {
     return this;
 }
 
-/* Unk800D9DDC's destructor: its member's and its part's inlined, then entityDestroy. */
-void func_800D9EDC(Unk800D9DDC *this, s32 flags) {
+/* St00MoverHitbox's destructor: its part's and its hit's inlined, then entityDestroy. */
+void St00MoverHitbox_destroy(St00MoverHitbox *this, s32 flags) {
     ListNode *link;
 
-    this->entity.vtable = &D_800D3A64;
-    this->unk54.vtable = COLLISION_SHAPE_VTABLE;
-    /* listRemove(&this->unk54.node) written out: the match depends on this
+    this->entity.vtable = &ST00_MOVER_HITBOX_VTABLE;
+    this->part.vtable = COLLISION_SHAPE_VTABLE;
+    /* listRemove(&this->part.node) written out: the match depends on this
      * access order (soundControlDestroy's) */
-    link = &this->unk54.link;
-    this->unk54.link.next->prev = this->unk54.link.prev;
-    link->prev->next = this->unk54.link.next;
-    this->unk54.link.next = link;
-    this->unk54.link.prev = link;
-    this->unk3C.vtable = COLLISION_OWNER_VTABLE;
+    link = &this->part.link;
+    this->part.link.next->prev = this->part.link.prev;
+    link->prev->next = this->part.link.next;
+    this->part.link.next = link;
+    this->part.link.prev = link;
+    this->hit.vtable = COLLISION_OWNER_VTABLE;
     entityDestroy(&this->entity, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-INCLUDE_ASM("st00/nonmatchings/st00", func_800D9F70);
+INCLUDE_ASM("st00/nonmatchings/st00", St00MoverHitbox_tick);
 
 /* Returns whether the stage's 0x1050 is set. */
 s32 func_800DA140(StageMachine *this) {
@@ -1539,10 +1548,10 @@ INCLUDE_RODATA("st00/nonmatchings/st00", ST00_COLOR_QUAD_VTABLE);
 INCLUDE_RODATA("st00/nonmatchings/st00", ST00_SIGNAL_QUADS_VTABLE);
 INCLUDE_RODATA("st00/nonmatchings/st00", ST00_LANDING_BURST_VTABLE);
 INCLUDE_RODATA("st00/nonmatchings/st00", ST00_GLOW_QUAD_VTABLE);
-INCLUDE_RODATA("st00/nonmatchings/st00", D_800D3A14);
+INCLUDE_RODATA("st00/nonmatchings/st00", ST00_PULSE_STRIP_VTABLE);
 INCLUDE_RODATA("st00/nonmatchings/st00", ST00_BACKDROP_GRID_VTABLE);
-INCLUDE_RODATA("st00/nonmatchings/st00", D_800D3A64);
-INCLUDE_RODATA("st00/nonmatchings/st00", D_800D3A8C);
+INCLUDE_RODATA("st00/nonmatchings/st00", ST00_MOVER_HITBOX_VTABLE);
+INCLUDE_RODATA("st00/nonmatchings/st00", ST00_FALLING_OBJECT_HITBOX_VTABLE);
 INCLUDE_RODATA("st00/nonmatchings/st00", ST00_GROUP_DRAWER_VTABLE);
 INCLUDE_RODATA("st00/nonmatchings/st00", STAGE_HIT_VTABLE);
 INCLUDE_RODATA("st00/nonmatchings/st00", STAGE_MACHINE_VTABLE);

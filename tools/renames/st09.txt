@@ -73,3 +73,24 @@ func_800D42EC st09_keepFightersInside
 # r24 agent B
 func_800D476C st09_resetJewels
 D_800D3824 ST09_KIND_NODES
+
+# r2: St09Jewel: the jewels of the hunt ("Jewelry hunting", the cells of jewelCounts): a mesh of a kind's node that
+# grows in, turns about y, and on a throw within 0x80 leaves a BonusLandingMark and scores 100/500/200 by kind
+Unk800D5BA0_getLocalMatrix St09Jewel_getLocalMatrix
+Unk800D5BA0 St09Jewel
+D_800D399C ST09_JEWEL_VTABLE
+func_800D5BA0 St09Jewel_init
+func_800D5EB8 St09Jewel_tick
+func_800D5DDC St09Jewel_destroy
+func_800D6110 St09Jewel_testHit
+func_800D636C St09Jewel_setLocalMatrix
+func_800D49A0 st09_spawnJewel
+# r2: St09Rings: 24 octagonal bands (eight textured quads between the octagons of its two tables) that slide and fade
+Unk800D572C St09Rings
+D_800D39C4 ST09_RINGS_VTABLE
+func_800D572C St09Rings_init
+func_800D5828 St09Rings_tick
+func_800D5998 St09Rings_draw
+func_800D57D4 St09Rings_destroy
+D_800D6744 ST09_RING_TOP_POINTS
+D_800D6784 ST09_RING_BOTTOM_POINTS

@@ -79,8 +79,9 @@ void Tailmon_dashAttack(Fighter *this, s32 frame) {
 }
 
 /* Throw: Fighter's; at frame 0 the opponent is held (14) flinching, both fighters stop and the opponent takes a hit;
- * parts are set to 12; at frame 14, if on the ground and func_80079E50 finds a target, hits the opponent forward and
- * down, else stops; every 4 frames spawns a hit spark and sound 0; when the clip is done, clears the attack parts. */
+ * parts are set to 12; at frame 14, if on the ground and Fighter_findOpponentInCone finds a target, hits the opponent
+ * forward and down, else stops; every 4 frames spawns a hit spark and sound 0; when the clip is done, clears the attack
+ * parts. */
 void Tailmon_throw(Fighter *this, s32 frame) {
     Fighter *opponent;
 
@@ -104,7 +105,7 @@ void Tailmon_throw(Fighter *this, s32 frame) {
         Fighter *target;
         Vec3 velocity;
 
-        target = func_80079E50(this, &AXIS_Z, 0x40000, 0x2AA);
+        target = Fighter_findOpponentInCone(this, &AXIS_Z, 0x40000, 0x2AA);
         if (Fighter_isOnGround(this) && target != NULL) {
             velocity.vx = (s16)Fighter_getFacing(this) * 10920;
             velocity.vy = -0x38E0;
@@ -119,7 +120,7 @@ void Tailmon_throw(Fighter *this, s32 frame) {
         HitSpark *spark;
         Vec3 pos;
 
-        func_8007A650(opponent, &pos);
+        Fighter_getTopPosition(opponent, &pos);
         pos.vz -= 0x80;
         spark = allocEntityMemory(sizeof(HitSpark));
         if (spark != NULL) {
@@ -138,7 +139,8 @@ void Tailmon_spawnSpecial1Effect(Fighter *this);
 void Tailmon_spawnSpecial2Effect(Fighter *this);
 s32 Fighter_isInvulnerable(Fighter *this);
 
-/* Special move 1: frame 0 its clip, the effect and the voice; frame 5 the hitbox and func_80079B0C(0x19). */
+/* Special move 1: frame 0 its clip, the effect and the voice; frame 5 the hitbox and
+ * Fighter_setSpecial1Cooldown(0x19). */
 void Tailmon_special1(Fighter *this, s32 frame) {
     switch (frame) {
     case 0:
@@ -148,7 +150,7 @@ void Tailmon_special1(Fighter *this, s32 frame) {
         break;
     case 5:
         Tailmon_spawnSpecial1Hitbox(this);
-        func_80079B0C(this, 0x19);
+        Fighter_setSpecial1Cooldown(this, 0x19);
         break;
     }
 }
@@ -164,14 +166,14 @@ void Tailmon_special2(Fighter *this, s32 frame) {
     Vec3 point;
 
     opponent = Fighter_getOpponent(this);
-    func_80079AE4(this);
+    Fighter_lockSteering(this);
     facing = Fighter_getFacing(this);
     if (frame == 0) {
         Fighter_playActionClip(this, FIGHTER_CLIP_DASH, 0, 0, -1);
         Fighter_playSound(this, 7);
         this->velocity.vx = 0;
         ((Tailmon *)this)->unk4A4 = 0;
-        func_80079B14(this, 0x19);
+        Fighter_setSpecial2Cooldown(this, 0x19);
     }
 
     {
@@ -192,7 +194,7 @@ void Tailmon_special2(Fighter *this, s32 frame) {
                         Fighter_playActionClip(this, FIGHTER_CLIP_SPECIAL2, 0, 0, -1);
                         Fighter_takeHit(opponent, 1, (Vec3 *)&ZERO_VECTOR, 0);
                         ((Tailmon *)this)->unk4A4 = 1;
-                        func_80079B14(this, 0x2A);
+                        Fighter_setSpecial2Cooldown(this, 0x2A);
                         Fighter_playVoice(this, 0xF6);
                         this->velocity.vx = 0;
                     }
@@ -208,7 +210,7 @@ void Tailmon_special2(Fighter *this, s32 frame) {
                             opponent->force.vx = fx;
                             opponent->force.vy = fy;
                             opponent->force.vz = 0;
-                            func_8007A650(opponent, &point);
+                            Fighter_getTopPosition(opponent, &point);
                         }
                         force.vx = -(Fighter_getFacing(this) * 0xE38);
                         force.vy = -0x238C;
@@ -220,7 +222,7 @@ void Tailmon_special2(Fighter *this, s32 frame) {
                         this->velocityPad = 0;
                     }
                     entityAddSibling(&this->entity, createHitSpark((Entity *)opponent, &this->velocity, 0x60));
-                    func_80079B14(this, 0x19);
+                    Fighter_setSpecial2Cooldown(this, 0x19);
                     Fighter_stopActionClip(this);
                     return;
                 }
@@ -291,7 +293,8 @@ void Tailmon_special2(Fighter *this, s32 frame) {
 }
 
 /* Special move 1 in the air: frame 0 its clip, the effect and the voice; frame 5 a push back by 0x3000, the hitbox and
- * func_80079B0C(0x19); until frame 14 the force brakes a sixteenth of the horizontal velocity and all of a fall. */
+ * Fighter_setSpecial1Cooldown(0x19); until frame 14 the force brakes a sixteenth of the horizontal velocity and all of
+ * a fall. */
 void Tailmon_airSpecial1(Fighter *this, s32 frame) {
     switch (frame) {
     case 0:
@@ -302,7 +305,7 @@ void Tailmon_airSpecial1(Fighter *this, s32 frame) {
     case 5:
         this->force.vx -= Fighter_getFacing(this) * 0x3000;
         Tailmon_spawnSpecial1Hitbox(this);
-        func_80079B0C(this, 0x19);
+        Fighter_setSpecial1Cooldown(this, 0x19);
         break;
     }
     if (frame < 14) {
@@ -334,7 +337,8 @@ void Tailmon_spawnSpecial2Effect(Fighter *this) {
     Fighter_addEntity(this, child);
 }
 
-/* Spawns the special move 1's hitbox 0xB0 above the fighter, flying 48 a frame forward, then func_80079B0C(40). */
+/* Spawns the special move 1's hitbox 0xB0 above the fighter, flying 48 a frame forward, then
+ * Fighter_setSpecial1Cooldown(40). */
 void Tailmon_spawnSpecial1Hitbox(Fighter *this) {
     Fight *fight;
     Vec3 position;
@@ -352,7 +356,7 @@ void Tailmon_spawnSpecial1Hitbox(Fighter *this) {
         TailmonSpecial1Hitbox_init(entityOperatorNewAt(0x160, child), this, &position, &velocity, fight);
     }
     Fighter_addEntity(this, child);
-    func_80079B0C(this, 40);
+    Fighter_setSpecial1Cooldown(this, 40);
 }
 
 /* Spawns the special move 1's effect at the fighter's point 9, moved by D_800D345C. */
@@ -601,7 +605,8 @@ void TailmonSpecial1Hitbox_hit(TailmonSpecial1Hitbox *this, CollisionSphere *sum
     } else {
         child = allocEntityMemory(0x3C);
         if (child != NULL) {
-            ParticleBurst_init(entityOperatorNewAt(0x3C, child), 3, (Vec3 *)&this->trails[0], this->speed >> 1, 0x60, 6, 0x808080);
+            ParticleBurst_init(entityOperatorNewAt(0x3C, child), 3, (Vec3 *)&this->trails[0], this->speed >> 1, 0x60, 6,
+                               0x808080);
         }
         entityAddSibling(&this->entity, child);
     }

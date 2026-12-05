@@ -1,6 +1,6 @@
 /* Omegamon (CHARACTER_OMEGAMON): the fighter createFighter builds for it, its moves (a throw that carries the
  * opponent on a node), and the entities they spawn: the special move 1's projectile and flashes, the special move
- * 2's hitbox, and the special move 3's two hitboxes. */
+ * 2's hitbox, and the special move 3's two hitbox chains. */
 
 #include "common.h"
 #include "battle/game_classes.h"
@@ -13,33 +13,34 @@
 struct OmegamonSpecial1Projectile *OmegamonSpecial1Projectile_init(struct OmegamonSpecial1Projectile *this,
                                                                    Fighter *owner, Fight *fight, VECTOR *pos,
                                                                    VECTOR *vel);
-Entity *OmegamonSpecial2Hitbox_init(Entity *this, Fighter *owner, Fight *fight, Vec3 *pos, s32 side, s32 arg5);
-struct Unk800A0054 *func_800A0054(struct Unk800A0054 *this, Fighter *owner, Fight *fight, Vec3 *pos,
-                                  Vec3 *vel, s32 index);
-struct Unk800A0830 *func_800A0830(struct Unk800A0830 *this, Fighter *owner, Fight *fight, Vec3 *pos,
-                                  Vec3 *vel, s32 index);
-Unk8009F248 *func_8009F248(Unk8009F248 *this, Fighter *owner);
-Unk8009F248 *func_8009F4D4(Unk8009F248 *this, Fighter *owner);
-extern VECTOR D_8006A43C;
-extern VECTOR D_8006A44C[2];
-extern VECTOR D_8006A46C[2];
-extern EntityVtable D_8006A48C;
-extern EntityVtable D_8006A4B4;
+Entity *OmegamonSpecial2Hitbox_init(Entity *this, Fighter *owner, Fight *fight, Vec3 *pos, s32 facing, s32 arg5);
+struct OmegamonSpecial3FirstHitbox *OmegamonSpecial3FirstHitbox_init(struct OmegamonSpecial3FirstHitbox *this,
+                                                                     Fighter *owner, Fight *fight, Vec3 *pos, Vec3 *vel,
+                                                                     s32 index);
+struct OmegamonSpecial3SecondHitbox *OmegamonSpecial3SecondHitbox_init(struct OmegamonSpecial3SecondHitbox *this,
+                                                                       Fighter *owner, Fight *fight, Vec3 *pos,
+                                                                       Vec3 *vel, s32 index);
+OmegamonSpecial1Flash *OmegamonSpecial1Flash_init(OmegamonSpecial1Flash *this, Fighter *owner);
+OmegamonSpecial1Flash *OmegamonSpecial1GrowingFlash_init(OmegamonSpecial1Flash *this, Fighter *owner);
+extern VECTOR OMEGAMON_SPECIAL1_PROJECTILE_OFFSET;
+extern VECTOR OMEGAMON_SPECIAL1_FLASH_MOTION[2];
+extern VECTOR OMEGAMON_SPECIAL1_GROWING_FLASH_MOTION[2];
+extern EntityVtable OMEGAMON_SPECIAL3_SECOND_HITBOX_VTABLE;
+extern EntityVtable OMEGAMON_SPECIAL3_FIRST_HITBOX_VTABLE;
 extern EntityVtable OMEGAMON_SPECIAL2_HITBOX_VTABLE;
-extern EntityVtable D_8006A504;
-extern EntityVtable D_8006A52C;
-extern EntityVtable D_8006A554;
+extern EntityVtable OMEGAMON_SPECIAL1_GROWING_FLASH_VTABLE;
+extern EntityVtable OMEGAMON_SPECIAL1_FLASH_VTABLE;
+extern EntityVtable OMEGAMON_SPECIAL1_TRAIL_PARTICLE_VTABLE;
 extern EntityVtable OMEGAMON_VTABLE;
-extern SpriteAnimRow D_8006A6EC;
-extern SpriteAnimRow D_8006A700;
+extern SpriteAnimRow OMEGAMON_SPECIAL1_FLASH_SPRITE;
+extern SpriteAnimRow OMEGAMON_SPECIAL1_GROWING_FLASH_SPRITE;
 
-/* Omegamon's class (CHARACTER_OMEGAMON): func_8009E744 and func_8009E814 clear 0x4A8 and 0x4AC before they launch
- * the special move 3's hitboxes. */
+/* Omegamon's class (CHARACTER_OMEGAMON). */
 typedef struct Omegamon {
     /* 0x000 */ Fighter base;
     /* 0x4A4 */ Fighter *heldOpponent; /* the opponent, carried by the throw from frame 7 */
-    /* 0x4A8 */ s32 unk4A8;
-    /* 0x4AC */ s32 unk4AC;
+    /* 0x4A8 */ s32 special3FirstHit;  /* a first-chain link was touched: every link's part stays disabled */
+    /* 0x4AC */ s32 special3SecondHit; /* a second-chain link struck a fighter */
 } Omegamon;
 
 /* Builds Omegamon: a Fighter with its own vtable. */
@@ -88,14 +89,14 @@ void Omegamon_attack2(Fighter *this, s32 frame) {
         this->attackParts = 0;
     }
     if (frame > lunge[3]) {
-        func_80079AF8(this);
+        Fighter_setCancelable(this);
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", D_8006A3D4);
+INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_ATTACK3_TRAIL_POINTS);
 
 /* Two trail nodes used by Omegamon_attack3. */
-extern TrailPoint D_8006A3D4[];
+extern TrailPoint OMEGAMON_ATTACK3_TRAIL_POINTS[];
 
 /* Third attack: lunges on frame 0, lands two hits on frames 3 and 14 (halving the base damage from attacks[1], with
  * knockback flag 0x40000000 on the second hit), and spawns a 2-node Trail on frame 10. */
@@ -133,7 +134,7 @@ void Omegamon_attack3(Fighter *this, s32 frame) {
     if (frame == 10) {
         trail = allocEntityMemory(0x690);
         if (trail != NULL) {
-            Trail_init(entityOperatorNewAt(0x690, trail), this, D_8006A3D4, 2, 12, 7);
+            Trail_init(entityOperatorNewAt(0x690, trail), this, OMEGAMON_ATTACK3_TRAIL_POINTS, 2, 12, 7);
         }
         Fighter_addEntity(this, trail);
     }
@@ -211,8 +212,8 @@ void Omegamon_throw(Omegamon *this, s32 frame) {
 }
 
 void Omegamon_spawnSpecial1Projectile(Fighter *this);
-void func_8009E424(Fighter *this);
-void func_8009E480(Fighter *this);
+void Omegamon_spawnSpecial1Flash(Fighter *this);
+void Omegamon_spawnSpecial1GrowingFlash(Fighter *this);
 
 /* Special move 1: Fighter's; the voice at frame 0, the flash at frame 8, the second flash and the projectile at frame
  * 9. */
@@ -222,10 +223,10 @@ void Omegamon_special1(Fighter *this, s32 frame) {
         Fighter_playVoice(this, 0xC3);
     }
     if (frame == 8) {
-        func_8009E424(this);
+        Omegamon_spawnSpecial1Flash(this);
     }
     if (frame == 9) {
-        func_8009E480(this);
+        Omegamon_spawnSpecial1GrowingFlash(this);
         Omegamon_spawnSpecial1Projectile(this);
     }
 }
@@ -238,10 +239,10 @@ void Omegamon_airSpecial1(Fighter *this, s32 frame) {
         Fighter_playVoice(this, 0xC3);
     }
     if (frame == 8) {
-        func_8009E424(this);
+        Omegamon_spawnSpecial1Flash(this);
     }
     if (frame == 9) {
-        func_8009E480(this);
+        Omegamon_spawnSpecial1GrowingFlash(this);
         Omegamon_spawnSpecial1Projectile(this);
     }
     if (frame < 10) {
@@ -252,16 +253,17 @@ void Omegamon_airSpecial1(Fighter *this, s32 frame) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", D_8006A43C);
+INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_SPECIAL1_PROJECTILE_OFFSET);
 
-/* Fires the special move 1's projectile from node 4 moved by D_8006A43C, 192 a frame forward, with its sound. */
+/* Fires the special move 1's projectile from node 4 moved by OMEGAMON_SPECIAL1_PROJECTILE_OFFSET, 192 a frame forward,
+ * with its sound. */
 void Omegamon_spawnSpecial1Projectile(Fighter *this) {
     VECTOR pos;
     VECTOR vel;
     Fight *fight;
     Entity *child;
 
-    Fighter_getNodePosition(this, &pos, 4, &D_8006A43C);
+    Fighter_getNodePosition(this, &pos, 4, &OMEGAMON_SPECIAL1_PROJECTILE_OFFSET);
     vel.vx = Fighter_getFacing(this) * 192;
     vel.vy = 0;
     vel.vz = 0;
@@ -274,37 +276,37 @@ void Omegamon_spawnSpecial1Projectile(Fighter *this) {
     Fighter_playSound(this, 0xBE);
 }
 
-/* Creates an entity of func_8009F248's class (0x5C bytes) with g++'s new, and hands it to Fighter_addEntity. */
-void func_8009E424(Fighter *this) {
+/* Creates the special move 1's flash (0x5C bytes) with g++'s new, and hands it to Fighter_addEntity. */
+void Omegamon_spawnSpecial1Flash(Fighter *this) {
     Entity *child = allocEntityMemory(0x5C);
 
     if (child != NULL) {
-        func_8009F248(entityOperatorNewAt(0x5C, child), this);
+        OmegamonSpecial1Flash_init(entityOperatorNewAt(0x5C, child), this);
     }
     Fighter_addEntity(this, child);
 }
 
-/* Creates an entity of func_8009F4D4's class (0x5C bytes) with g++'s new, and hands it to Fighter_addEntity. */
-void func_8009E480(Fighter *this) {
+/* Creates the special move 1's growing flash (0x5C bytes) with g++'s new, and hands it to Fighter_addEntity. */
+void Omegamon_spawnSpecial1GrowingFlash(Fighter *this) {
     Entity *child = allocEntityMemory(0x5C);
 
     if (child != NULL) {
-        func_8009F4D4(entityOperatorNewAt(0x5C, child), this);
+        OmegamonSpecial1GrowingFlash_init(entityOperatorNewAt(0x5C, child), this);
     }
     Fighter_addEntity(this, child);
 }
 
 void Omegamon_spawnSpecial2Hitbox(Fighter *this, s32 arg);
 
-/* Special move 2: Fighter's; frame 0 the voice and func_80079B14(0x2A), the hitboxes at frames 7 and 17, a push
- * forward at frame 22, and from frame 23 a force of half the velocity against it. */
+/* Special move 2: Fighter_special2; frame 0 the voice and Fighter_setSpecial2Cooldown(0x2A), the hitboxes at frames 7
+ * and 17, a push forward at frame 22, and from frame 23 a force of half the velocity against it. */
 void Omegamon_special2(Omegamon *this, s32 frame) {
     s64 push;
 
     Fighter_special2(&this->base, frame);
     if (frame == 0) {
         Fighter_playVoice(&this->base, 0xC4);
-        func_80079B14(&this->base, 0x2A);
+        Fighter_setSpecial2Cooldown(&this->base, 0x2A);
     }
     if (frame == 7) {
         Omegamon_spawnSpecial2Hitbox(&this->base, 0);
@@ -324,26 +326,26 @@ void Omegamon_special2(Omegamon *this, s32 frame) {
 /* Spawns the special move 2's hitbox 0x180 in front of the fighter and 0x133 up, toward its facing, with arg and its
  * sound. */
 void Omegamon_spawnSpecial2Hitbox(Fighter *this, s32 arg) {
-    s32 side;
+    s32 facing;
     Vec3 pos;
     Fight *fight;
     Entity *child;
 
-    side = Fighter_getFacing(this);
+    facing = Fighter_getFacing(this);
     Fighter_getPosition(this, &pos);
-    pos.vx += side * 0x180;
+    pos.vx += facing * 0x180;
     pos.vy -= 0x133;
     fight = Fighter_getScene(this);
     child = allocEntityMemory(0xC0);
     if (child != NULL) {
-        OmegamonSpecial2Hitbox_init(entityOperatorNewAt(0xC0, child), this, fight, &pos, side, arg);
+        OmegamonSpecial2Hitbox_init(entityOperatorNewAt(0xC0, child), this, fight, &pos, facing, arg);
     }
     Fighter_addEntity(this, child);
     Fighter_playSound(this, 0xBF);
 }
 
-void func_8009E744(Omegamon *this);
-void func_8009E814(Omegamon *this);
+void Omegamon_spawnSpecial3FirstHitbox(Omegamon *this);
+void Omegamon_spawnSpecial3SecondHitbox(Omegamon *this);
 
 /* Special move 3: Fighter's; at frame 0 12 invulnerable frames, Fighter_addGauge(-0x10000) and the voice; the first
  * hitbox at frame 18, the second at frame 38. */
@@ -355,60 +357,60 @@ void Omegamon_special3(Omegamon *this, s32 frame) {
         Fighter_playVoice(&this->base, 0xC5);
     }
     if (frame == 18) {
-        func_8009E744(this);
+        Omegamon_spawnSpecial3FirstHitbox(this);
     }
     if (frame == 38) {
-        func_8009E814(this);
+        Omegamon_spawnSpecial3SecondHitbox(this);
     }
 }
 
-/* Clears 0x4A8 and creates an entity of func_800A0054's class (0xD8 bytes) 0x120 in front of the
- * character, moving 128 a frame toward Fighter_getFacing's side; hands it to Fighter_addEntity and plays
+/* Clears special3FirstHit and creates the special move 3's first hitbox (0xD8 bytes) 0x120 in front of the
+ * character, moving 128 a frame toward Fighter_getFacing's facing; hands it to Fighter_addEntity and plays
  * sound 0xC0. */
-void func_8009E744(Omegamon *this) {
-    s32 side;
+void Omegamon_spawnSpecial3FirstHitbox(Omegamon *this) {
+    s32 facing;
     Vec3 pos;
     Vec3 vel;
     Fight *fight;
     Entity *child;
 
-    this->unk4A8 = 0;
-    side = Fighter_getFacing(&this->base);
+    this->special3FirstHit = 0;
+    facing = Fighter_getFacing(&this->base);
     Fighter_getPosition(&this->base, &pos);
-    vel.vx = side * 128;
+    vel.vx = facing * 128;
     vel.vy = 0;
     vel.vz = 0;
-    pos.vx += side * 0x120;
+    pos.vx += facing * 0x120;
     fight = Fighter_getScene(&this->base);
     child = allocEntityMemory(0xD8);
     if (child != NULL) {
-        func_800A0054(entityOperatorNewAt(0xD8, child), &this->base, fight, &pos, &vel, 0);
+        OmegamonSpecial3FirstHitbox_init(entityOperatorNewAt(0xD8, child), &this->base, fight, &pos, &vel, 0);
     }
     Fighter_addEntity(&this->base, child);
     Fighter_playSound(&this->base, 0xC0);
 }
 
-/* As func_8009E744 with 0x4AC, func_800A0830's class (0xD4 bytes), 0x180 in front and 0x180 up,
- * moving 160 a frame. */
-void func_8009E814(Omegamon *this) {
-    s32 side;
+/* As Omegamon_spawnSpecial3FirstHitbox with special3SecondHit, the special move 3's second hitbox (0xD4 bytes), 0x180
+ * in front and 0x180 up, moving 160 a frame. */
+void Omegamon_spawnSpecial3SecondHitbox(Omegamon *this) {
+    s32 facing;
     Vec3 pos;
     Vec3 vel;
     Fight *fight;
     Entity *child;
 
-    this->unk4AC = 0;
-    side = Fighter_getFacing(&this->base);
+    this->special3SecondHit = 0;
+    facing = Fighter_getFacing(&this->base);
     Fighter_getPosition(&this->base, &pos);
-    vel.vx = side * 160;
+    vel.vx = facing * 160;
     vel.vy = 0;
     vel.vz = 0;
-    pos.vx += side * 0x180;
+    pos.vx += facing * 0x180;
     pos.vy -= 0x180;
     fight = Fighter_getScene(&this->base);
     child = allocEntityMemory(0xD4);
     if (child != NULL) {
-        func_800A0830(entityOperatorNewAt(0xD4, child), &this->base, fight, &pos, &vel, 0);
+        OmegamonSpecial3SecondHitbox_init(entityOperatorNewAt(0xD4, child), &this->base, fight, &pos, &vel, 0);
     }
     Fighter_addEntity(&this->base, child);
     Fighter_playSound(&this->base, 0xC0);
@@ -453,7 +455,7 @@ OmegamonSpecial1Projectile *OmegamonSpecial1Projectile_init(OmegamonSpecial1Proj
     return this;
 }
 
-void func_8009EF64(OmegamonSpecial1Projectile *this);
+void OmegamonSpecial1Projectile_spawnTrailParticle(OmegamonSpecial1Projectile *this);
 
 /* The special move 1 projectile's frame: puffs a trail particle, moves by its velocity (the tail's x an eighth as
  * fast) and carries its hit part along, 0x80 wider than its radius; once it has gone its range or hit, it slows to
@@ -461,7 +463,7 @@ void func_8009EF64(OmegamonSpecial1Projectile *this);
 void OmegamonSpecial1Projectile_tick(OmegamonSpecial1Projectile *this) {
     s32 x, y, z;
 
-    func_8009EF64(this);
+    OmegamonSpecial1Projectile_spawnTrailParticle(this);
     if (++this->animFrame >= 3) {
         this->animFrame = 0;
     }
@@ -507,11 +509,11 @@ void OmegamonSpecial1Projectile_hit(OmegamonSpecial1Projectile *this, CollisionS
 
 INCLUDE_ASM("game/nonmatchings/fighters/omegamon", OmegamonSpecial1Projectile_draw);
 
-Entity *func_8009F014(Entity *this, s32 arg1, VECTOR *pos, VECTOR *vel);
+Entity *OmegamonSpecial1TrailParticle_init(Entity *this, s32 owner, VECTOR *pos, VECTOR *vel);
 
-/* Spawns func_8009F014's entity (0x58 bytes) at the projectile's position as a sibling, moving back at a 16th
- * of its x speed and up by 13 to 20 (a random of the owner's Fight). */
-void func_8009EF64(OmegamonSpecial1Projectile *this) {
+/* Spawns the special move 1's trail particle (0x58 bytes) at the projectile's position as a sibling, moving back at a
+ * 16th of its x speed and up by 13 to 20 (a random of the owner's Fight). */
+void OmegamonSpecial1Projectile_spawnTrailParticle(OmegamonSpecial1Projectile *this) {
     VECTOR velocity;
     Entity *child;
 
@@ -525,22 +527,24 @@ void func_8009EF64(OmegamonSpecial1Projectile *this) {
     velocity.vx = -this->base.velocity.vx >> 4;
     child = allocEntityMemory(0x58);
     if (child != NULL) {
-        func_8009F014(entityOperatorNewAt(0x58, child), (s32)this->owner, (VECTOR *)&this->base.position, &velocity);
+        OmegamonSpecial1TrailParticle_init(entityOperatorNewAt(0x58, child), (s32)this->owner,
+                                           (VECTOR *)&this->base.position, &velocity);
     }
     entityAddSibling(&this->base.parts.entity, child);
 }
 
-/* Constructs an entity of D_8006A554: Particle_initById with entry 9 of PARTICLE_ANIMS, 0x19 and 0x802020. */
-Entity *func_8009F014(Entity *this, s32 arg1, VECTOR *pos, VECTOR *vel) {
+/* Constructs the special move 1's trail particle: Particle_initById with entry 9 of PARTICLE_ANIMS, 0x19 and 0x802020.
+ */
+Entity *OmegamonSpecial1TrailParticle_init(Entity *this, s32 owner, VECTOR *pos, VECTOR *vel) {
     Particle_initById((Particle *)this, 9, pos, vel, 0x19, 0x802020, 0);
-    this->vtable = &D_8006A554;
+    this->vtable = &OMEGAMON_SPECIAL1_TRAIL_PARTICLE_VTABLE;
     return this;
 }
 
-/* The tick of D_8006A554's entity: eleven times moves it by its velocity and fades its blue (200 - 16 a step, red
- * and green a quarter of it), then deletes it.
- * The match depends on the unit's -fno-cse-follow-jumps (Makefile): the else block reloads unk54. */
-void func_8009F064(Particle *this, s32 arg) {
+/* The special move 1's trail particle's tick: eleven times moves it by its velocity and fades its blue (200 - 16 a
+ * step, red and green a quarter of it), then deletes it. The match depends on the unit's -fno-cse-follow-jumps
+ * (Makefile): the else block reloads unk54. */
+void OmegamonSpecial1TrailParticle_tick(Particle *this, s32 arg) {
     if (this->age >= 11) {
         entityDelete(&this->entity);
     } else {
@@ -563,11 +567,11 @@ void func_8009F064(Particle *this, s32 arg) {
     }
 }
 
-/* Entry 0x14 of a Particle vtable: draws the sprite in the camera as a square of side 2 * size around its position,
+/* Draws the trail particle: the sprite in the camera as a square of side 2 * size around its position,
  * with buildPolyFT4.
  * The match depends on the view matrix in a local and on the whole body in a do { } while (0) block opened before
  * the GTE load (without either, this and the scratchpad base swap $a2/$a3, or ot is read before the load). */
-void func_8009F120(Particle *this, s32 arg) {
+void OmegamonSpecial1TrailParticle_draw(Particle *this, s32 arg) {
     Camera *camera = (Camera *)arg;
     MATRIX *view = SCRATCH_VIEW_MATRIX;
     VECTOR p;
@@ -595,29 +599,29 @@ void func_8009F120(Particle *this, s32 arg) {
     } while (0);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", D_8006A44C);
+INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_SPECIAL1_FLASH_MOTION);
 
-/* Constructs an Unk8009F248 (vtable D_8006A52C) of owner with the sprite frame D_8006A6EC, at the owner's point 4
- * moved by D_8006A44C[1] and moving by D_8006A44C[0]. */
-Unk8009F248 *func_8009F248(Unk8009F248 *this, Fighter *owner) {
+/* Constructs the special move 1's flash of owner with the sprite frame OMEGAMON_SPECIAL1_FLASH_SPRITE, at the owner's
+ * point 4 moved by OMEGAMON_SPECIAL1_FLASH_MOTION[1] and moving by OMEGAMON_SPECIAL1_FLASH_MOTION[0]. */
+OmegamonSpecial1Flash *OmegamonSpecial1Flash_init(OmegamonSpecial1Flash *this, Fighter *owner) {
     s32 flags = Fighter_getVramY(owner);
     /* The match depends on frame, read into a local before entityInit. */
-    SpriteAnimRow *frame = &D_8006A6EC;
+    SpriteAnimRow *frame = &OMEGAMON_SPECIAL1_FLASH_SPRITE;
     VECTOR pos;
 
     entityInit(&this->base.entity, 0);
     spriteAnimInit(&this->base.sprite, frame, flags);
-    this->base.entity.vtable = &D_8006A52C;
+    this->base.entity.vtable = &OMEGAMON_SPECIAL1_FLASH_VTABLE;
     this->owner = owner;
-    Fighter_getNodePosition(owner, &pos, 4, &D_8006A44C[1]);
-    Particle_setMotion(&this->base, &pos, &D_8006A44C[0], 0x133, 0x808080);
+    Fighter_getNodePosition(owner, &pos, 4, &OMEGAMON_SPECIAL1_FLASH_MOTION[1]);
+    Particle_setMotion(&this->base, &pos, &OMEGAMON_SPECIAL1_FLASH_MOTION[0], 0x133, 0x808080);
     this->base.sprite.size = 0x133;
     return this;
 }
 
-/* The tick of D_8006A52C's entity: five times fades its grey by 32 from 150, then deletes it.
+/* The special move 1's flash's tick: five times fades its grey by 32 from 150, then deletes it.
  * The match depends on the unit's -fno-cse-follow-jumps (Makefile): the else block reloads unk54. */
-void func_8009F30C(Unk8009F248 *this, s32 arg) {
+void OmegamonSpecial1Flash_tick(OmegamonSpecial1Flash *this, s32 arg) {
     if (this->base.age >= 5) {
         entityDelete(&this->base.entity);
     } else {
@@ -628,9 +632,9 @@ void func_8009F30C(Unk8009F248 *this, s32 arg) {
     }
 }
 
-/* Entry 0x14 of vtable D_8006A52C: draws the sprite in the camera as a square of side 2 * size around pos, mirrored by
+/* Draws the flash: the sprite in the camera as a square of side 2 * size around pos, mirrored by
  * the owner's side (Fighter_getFacing), one OT slot further, with buildPolyFT4. */
-void func_8009F394(Unk8009F248 *this, Camera *camera) {
+void OmegamonSpecial1Flash_draw(OmegamonSpecial1Flash *this, Camera *camera) {
     VECTOR pos;
     SVECTOR corners[4];
     PolyFT4Shape shape;
@@ -654,31 +658,32 @@ void func_8009F394(Unk8009F248 *this, Camera *camera) {
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, ot, camera->zShift + 1);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", D_8006A46C);
+INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_SPECIAL1_GROWING_FLASH_MOTION);
 
-/* Constructs an Unk8009F248 (vtable D_8006A504) of owner with the sprite frame D_8006A700, at the owner's point 4
- * moved by D_8006A46C[1] and moving by D_8006A46C[0]. */
-Unk8009F248 *func_8009F4D4(Unk8009F248 *this, Fighter *owner) {
+/* Constructs the special move 1's growing flash (an OmegamonSpecial1Flash) of owner with the sprite frame
+ * OMEGAMON_SPECIAL1_GROWING_FLASH_SPRITE, at the owner's point 4 moved by OMEGAMON_SPECIAL1_GROWING_FLASH_MOTION[1] and
+ * moving by OMEGAMON_SPECIAL1_GROWING_FLASH_MOTION[0]. */
+OmegamonSpecial1Flash *OmegamonSpecial1GrowingFlash_init(OmegamonSpecial1Flash *this, Fighter *owner) {
     s32 flags = Fighter_getVramY(owner);
     /* The match depends on frame, read into a local before entityInit. */
-    SpriteAnimRow *frame = &D_8006A700;
+    SpriteAnimRow *frame = &OMEGAMON_SPECIAL1_GROWING_FLASH_SPRITE;
     VECTOR pos;
 
     entityInit(&this->base.entity, 0);
     spriteAnimInit(&this->base.sprite, frame, flags);
-    this->base.entity.vtable = &D_8006A504;
+    this->base.entity.vtable = &OMEGAMON_SPECIAL1_GROWING_FLASH_VTABLE;
     this->owner = owner;
-    Fighter_getNodePosition(owner, &pos, 4, &D_8006A46C[1]);
-    Particle_setMotion(&this->base, &pos, &D_8006A46C[0], 0x80, 0x808080);
+    Fighter_getNodePosition(owner, &pos, 4, &OMEGAMON_SPECIAL1_GROWING_FLASH_MOTION[1]);
+    Particle_setMotion(&this->base, &pos, &OMEGAMON_SPECIAL1_GROWING_FLASH_MOTION[0], 0x80, 0x808080);
     this->base.sprite.size = 0x33;
     return this;
 }
 
-/* The tick of D_8006A504's entity: five times fades its grey by 32 from 180 and grows it by 25, then deletes
+/* The special move 1's growing flash's tick: five times fades its grey by 32 from 180 and grows it by 25, then deletes
  * it.
  * The match depends on the unit's -fno-cse-follow-jumps (Makefile): the else block reloads unk54.
  * It also depends on growing the size before counting the step. */
-void func_8009F598(Unk8009F248 *this, s32 arg) {
+void OmegamonSpecial1GrowingFlash_tick(OmegamonSpecial1Flash *this, s32 arg) {
     if (this->base.age >= 5) {
         entityDelete(&this->base.entity);
     } else {
@@ -690,9 +695,9 @@ void func_8009F598(Unk8009F248 *this, s32 arg) {
     }
 }
 
-/* Entry 0x14 of vtable D_8006A504: draws the sprite in the camera as a square of side 2 * size around pos, mirrored by
+/* Draws the growing flash: the sprite in the camera as a square of side 2 * size around pos, mirrored by
  * the owner's side (Fighter_getFacing), one OT slot further, with buildPolyFT4. */
-void func_8009F62C(Unk8009F248 *this, Camera *camera) {
+void OmegamonSpecial1GrowingFlash_draw(OmegamonSpecial1Flash *this, Camera *camera) {
     VECTOR pos;
     SVECTOR corners[4];
     PolyFT4Shape shape;
@@ -848,9 +853,9 @@ void OmegamonSpecial2Hitbox_tick(OmegamonSpecial2Hitbox *this) {
 
 INCLUDE_ASM("game/nonmatchings/fighters/omegamon", OmegamonSpecial2Hitbox_draw);
 
-/* The class func_800A0054 constructs (0xD8 bytes, virtual table D_8006A4B4): parts for an owner at pos,
+/* A link of the special move 3's first chain (0xD8 bytes): parts for an owner at pos,
  * moving at vel, with two random words. */
-typedef struct Unk800A0054 {
+typedef struct OmegamonSpecial3FirstHitbox {
     /* 0x00 */ UnkPartsEntity3C parts;
     /* 0x84 */ Fighter *owner;
     /* 0x88 */ Fight *fight; /* the part goes into one of its two lists (Fighter_getSide picks which) */
@@ -859,26 +864,27 @@ typedef struct Unk800A0054 {
     /* 0x9C */ VECTOR start; /* the next link copies its four words */
     /* 0xAC */ Vec3 velocity;
     /* 0xB8 */ s32 unkB8;
-    /* 0xBC */ s32 index; /* its place in the chain (func_800A0680 spawns the next one below 15) */
+    /* 0xBC */ s32 index; /* its place in the chain (OmegamonSpecial3FirstHitbox_spawnNext spawns the next one below
+                           * 15) */
     /* 0xC0 */ s32 unkC0; /* random, 0 to 3 */
     /* 0xC4 */ s32 unkC4; /* random, 0 to 0x7F */
-    /* 0xC8 */ s32 unkC8;
+    /* 0xC8 */ s32 riseSpeed;
     /* 0xCC */ s32 rise; /* how far the tick has moved position.vy up */
-    /* 0xD0 */ s32 unkD0;
+    /* 0xD0 */ s32 frames;
     /* 0xD4 */ s16 vramY; /* the owner's 0x440 (Fighter_getVramY) */
-} Unk800A0054;
+} OmegamonSpecial3FirstHitbox;
 
-/* Constructs link index of the Unk800A0054 chain for owner at pos, moving at vel, and adds its part to one of fight's
+/* Constructs link index of the first chain for owner at pos, moving at vel, and adds its part to one of fight's
  * two lists (Fighter_getSide picks which). */
-Unk800A0054 *func_800A0054(Unk800A0054 *this, Fighter *owner, Fight *fight, Vec3 *pos, Vec3 *vel,
-                           s32 index) {
+OmegamonSpecial3FirstHitbox *OmegamonSpecial3FirstHitbox_init(OmegamonSpecial3FirstHitbox *this, Fighter *owner,
+                                                              Fight *fight, Vec3 *pos, Vec3 *vel, s32 index) {
     VECTOR v;
     s32 x, y, z;
     s32 sx, sy, sz;
     s32 vx, vy, vz;
 
     entityInit(&this->parts.entity, ENTITY_KIND_FIGHTER_OBJECT);
-    this->parts.entity.vtable = &D_8006A4B4;
+    this->parts.entity.vtable = &OMEGAMON_SPECIAL3_FIRST_HITBOX_VTABLE;
     TrackedHit_init(&this->parts.unk18, owner, 0x6B07000, vel, 3);
     CollisionSphere_init(&this->parts.part, pos, 0x40, &this->parts.unk18);
     v.vx = Fighter_getFacing(owner) * 1820;
@@ -912,9 +918,9 @@ Unk800A0054 *func_800A0054(Unk800A0054 *this, Fighter *owner, Fight *fight, Vec3
     this->index = index;
     this->unkC0 = mersenneTwisterGenerate(&fight->random) & 3;
     this->unkC4 = mersenneTwisterGenerate(&fight->random) & 0x7F;
-    this->unkC8 = 300;
+    this->riseSpeed = 300;
     this->rise = 0;
-    this->unkD0 = 0;
+    this->frames = 0;
     this->vramY = Fighter_getVramY(owner);
     if (Fighter_getSide(owner) == 0) {
         Fight_addSide0Shape(fight, &this->parts.part.link);
@@ -924,11 +930,11 @@ Unk800A0054 *func_800A0054(Unk800A0054 *this, Fighter *owner, Fight *fight, Vec3
     return this;
 }
 
-/* The destructor of the UnkPartsEntity3C class of vtable D_8006A4B4, which func_800A0054 installs. */
-void func_800A0214(UnkPartsEntity3C *this, s32 flags) {
+/* The special move 3's first hitbox's destructor. */
+void OmegamonSpecial3FirstHitbox_destroy(UnkPartsEntity3C *this, s32 flags) {
     ListNode *node;
 
-    this->entity.vtable = &D_8006A4B4;
+    this->entity.vtable = &OMEGAMON_SPECIAL3_FIRST_HITBOX_VTABLE;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -943,8 +949,8 @@ void func_800A0214(UnkPartsEntity3C *this, s32 flags) {
     }
 }
 
-void func_800A0680(Unk800A0054 *this);
-void func_800A0774(Unk800A0054 *this);
+void OmegamonSpecial3FirstHitbox_spawnNext(OmegamonSpecial3FirstHitbox *this);
+void OmegamonSpecial3FirstHitbox_spawnParticle(OmegamonSpecial3FirstHitbox *this);
 
 /* Hands parent a new SpinParticle (0x58 bytes, frame 0, size 0x80) at pos, moving at vel. The match depends on this
  * being an inline: its copies of both pointers stay in saved registers across allocEntityMemory. */
@@ -952,29 +958,30 @@ static inline void spawnSpinParticle(Entity *parent, VECTOR *pos, VECTOR *vel) {
     Entity *child = allocEntityMemory(0x58);
 
     if (child != NULL) {
-        func_8006D574_init(entityOperatorNewAt(0x58, child), pos, vel, 0x80, 0);
+        SpinParticle_initGreyInline(entityOperatorNewAt(0x58, child), pos, vel, 0x80, 0);
     }
     entityAddSibling(parent, child);
 }
 
-/* The tick of Unk800A0054: on frame 0 sprays a particle and (below index 15) spawns the next link; rises and falls
- * under gravity (-100 a frame) once unkC8 != 0 or from frame 23, deleting itself when rise reaches 0. When touched it
- * sets the owner's 0x4A8 and spawns a spinning particle; while 0x4A8 is set the part stays disabled. */
-void func_800A02A8(Unk800A0054 *this) {
+/* The special move 3's first hitbox's tick: on frame 0 sprays a particle and (below index 15) spawns the next link;
+ * rises and falls under gravity (-100 a frame) once riseSpeed != 0 or from frame 23, deleting itself when rise reaches
+ * 0. When touched it sets the owner's special3FirstHit and spawns a spinning particle; while it is set the part stays
+ * disabled. */
+void OmegamonSpecial3FirstHitbox_tick(OmegamonSpecial3FirstHitbox *this) {
     VECTOR vel;
     VECTOR *pos;
     s32 touched;
 
-    if (this->unkD0 == 0) {
-        func_800A0774(this);
+    if (this->frames == 0) {
+        OmegamonSpecial3FirstHitbox_spawnParticle(this);
     }
-    if (this->unkD0 == 0 && this->index < 15) {
-        func_800A0680(this);
+    if (this->frames == 0 && this->index < 15) {
+        OmegamonSpecial3FirstHitbox_spawnNext(this);
     }
-    if (this->unkC8 != 0 || this->unkD0 >= 23) {
-        s32 step = this->unkC8;
+    if (this->riseSpeed != 0 || this->frames >= 23) {
+        s32 step = this->riseSpeed;
 
-        this->unkC8 = step - 100;
+        this->riseSpeed = step - 100;
         this->rise += step;
         this->position.vy -= step;
     }
@@ -987,40 +994,41 @@ void func_800A02A8(Unk800A0054 *this) {
     this->parts.part.position = this->position;
     if (touched) {
         this->parts.part.flags.bits.touched = 0;
-        ((Omegamon *)this->owner)->unk4A8 = 1;
+        ((Omegamon *)this->owner)->special3FirstHit = 1;
         vel.vx = this->velocity.vx >> 4;
         vel.vy = this->velocity.vy >> 4;
         vel.vz = this->velocity.vz >> 4;
         spawnSpinParticle(&this->parts.entity, pos, &vel);
     }
-    if (((Omegamon *)this->owner)->unk4A8 != 0) {
+    if (((Omegamon *)this->owner)->special3FirstHit != 0) {
         this->parts.part.flags.bits.disabled = 1;
     } else {
         this->parts.part.flags.bits.disabled = 0;
     }
-    this->unkD0++;
+    this->frames++;
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/omegamon", func_800A04BC);
+INCLUDE_ASM("game/nonmatchings/fighters/omegamon", OmegamonSpecial3FirstHitbox_draw);
 
-/* Hands parent the next link of its chain (func_800A0054) at position, moved up to 31 forward at random, moving by
- * velocity. The match depends on the random step being in the inline: the copies of both pointers are then made
- * before its calls (spawnNextLink's shape). */
-static inline void spawnNextParticleLink(Unk800A0054 *parent, VECTOR *position, Vec3 *velocity) {
+/* Hands parent the next link of its chain (OmegamonSpecial3FirstHitbox_init) at position, moved up to 31 forward at
+ * random, moving by velocity. The match depends on the random step being in the inline: the copies of both pointers are
+ * then made before its calls (spawnNextLink's shape). */
+static inline void spawnNextParticleLink(OmegamonSpecial3FirstHitbox *parent, VECTOR *position, Vec3 *velocity) {
     s32 facing = Fighter_getFacing(parent->owner);
     Entity *child;
 
     position->vx += (mersenneTwisterGenerate(&parent->fight->random) & 0x1F) * facing;
     child = allocEntityMemory(0xD8);
     if (child != NULL) {
-        func_800A0054(entityOperatorNewAt(0xD8, child), parent->owner, parent->fight, (Vec3 *)position, velocity,
+        OmegamonSpecial3FirstHitbox_init(entityOperatorNewAt(0xD8, child), parent->owner, parent->fight,
+                                         (Vec3 *)position, velocity,
                       parent->index + 1);
     }
     entityAddSibling(&parent->parts.entity, child);
 }
 
 /* Spawns the next link of the chain one velocity step ahead of start. */
-void func_800A0680(Unk800A0054 *this) {
+void OmegamonSpecial3FirstHitbox_spawnNext(OmegamonSpecial3FirstHitbox *this) {
     VECTOR position;
 
     position = this->start;
@@ -1043,7 +1051,7 @@ static inline void spawnOneParticle(Entity *parent, Vec3 *position, Vec3 *veloci
 }
 
 /* Sprays one particle where it started rising (position.vy + rise), drifting up by 20. */
-void func_800A0774(Unk800A0054 *this) {
+void OmegamonSpecial3FirstHitbox_spawnParticle(OmegamonSpecial3FirstHitbox *this) {
     Vec3 position;
     Vec3 velocity;
 
@@ -1055,9 +1063,9 @@ void func_800A0774(Unk800A0054 *this) {
     spawnOneParticle(&this->parts.entity, &position, &velocity);
 }
 
-/* The class func_800A0830 constructs (0xD4 bytes, virtual table D_8006A48C): parts for an owner at pos,
+/* A link of the special move 3's second chain (0xD4 bytes): parts for an owner at pos,
  * moving at vel, with the owner's facing. */
-typedef struct Unk800A0830 {
+typedef struct OmegamonSpecial3SecondHitbox {
     /* 0x00 */ UnkPartsEntity3C parts;
     /* 0x84 */ Fighter *owner;
     /* 0x88 */ Fight *fight; /* the part goes into one of its two lists (Fighter_getSide picks which) */
@@ -1066,25 +1074,25 @@ typedef struct Unk800A0830 {
     /* 0xA8 */ s32 unkA8;
     /* 0xAC */ Vec3 velocity;
     /* 0xB8 */ s32 unkB8;
-    /* 0xBC */ s32 index; /* its place in the chain (func_800A0D94); only link 0 can hit */
+    /* 0xBC */ s32 index; /* its place in the chain (OmegamonSpecial3SecondHitbox_spawnNext); only link 0 can hit */
     /* 0xC0 */ s32 facing; /* the owner's (Fighter_getFacing) */
     /* 0xC4 */ s32 unkC4;
     /* 0xC8 */ s32 unkC8;
-    /* 0xCC */ s32 unkCC;
+    /* 0xCC */ s32 frames;
     /* 0xD0 */ s16 vramY; /* the owner's 0x440 (Fighter_getVramY) */
-} Unk800A0830;
+} OmegamonSpecial3SecondHitbox;
 
-/* Constructs link index of the Unk800A0830 chain for owner at pos, moving at vel (links past 0 disable the part), and
+/* Constructs link index of the second chain for owner at pos, moving at vel (links past 0 disable the part), and
  * adds its part to one of fight's two lists (Fighter_getSide picks which). */
-Unk800A0830 *func_800A0830(Unk800A0830 *this, Fighter *owner, Fight *fight, Vec3 *pos, Vec3 *vel,
-                           s32 index) {
+OmegamonSpecial3SecondHitbox *OmegamonSpecial3SecondHitbox_init(OmegamonSpecial3SecondHitbox *this, Fighter *owner,
+                                                                Fight *fight, Vec3 *pos, Vec3 *vel, s32 index) {
     VECTOR v;
     s32 x, y, z;
     s32 sx, sy, sz;
     s32 vx, vy, vz;
 
     entityInit(&this->parts.entity, ENTITY_KIND_FIGHTER_OBJECT);
-    this->parts.entity.vtable = &D_8006A48C;
+    this->parts.entity.vtable = &OMEGAMON_SPECIAL3_SECOND_HITBOX_VTABLE;
     TrackedHit_init(&this->parts.unk18, owner, 0x45B07000, (Vec3 *)&ZERO_VECTOR, 3);
     CollisionSphere_init(&this->parts.part, pos, 0x200, &this->parts.unk18);
     v.vx = Fighter_getFacing(owner) * 0x5550;
@@ -1122,7 +1130,7 @@ Unk800A0830 *func_800A0830(Unk800A0830 *this, Fighter *owner, Fight *fight, Vec3
     this->vramY = Fighter_getVramY(owner);
     this->unkC4 = 0;
     this->unkC8 = 0x280;
-    this->unkCC = 0;
+    this->frames = 0;
     if (Fighter_getSide(owner) == 0) {
         Fight_addSide0Shape(fight, &this->parts.part.link);
     } else {
@@ -1131,11 +1139,11 @@ Unk800A0830 *func_800A0830(Unk800A0830 *this, Fighter *owner, Fight *fight, Vec3
     return this;
 }
 
-/* The destructor of the UnkPartsEntity3C class of vtable D_8006A48C, which func_800A0830 installs. */
-void func_800A09F0(UnkPartsEntity3C *this, s32 flags) {
+/* The special move 3's second hitbox's destructor. */
+void OmegamonSpecial3SecondHitbox_destroy(UnkPartsEntity3C *this, s32 flags) {
     ListNode *node;
 
-    this->entity.vtable = &D_8006A48C;
+    this->entity.vtable = &OMEGAMON_SPECIAL3_SECOND_HITBOX_VTABLE;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -1150,15 +1158,15 @@ void func_800A09F0(UnkPartsEntity3C *this, s32 flags) {
     }
 }
 
-void func_800A0D94(Unk800A0830 *this);
+void OmegamonSpecial3SecondHitbox_spawnNext(OmegamonSpecial3SecondHitbox *this);
 
 /* A chain link's tick: on frame 1 the links below 10 spawn the next one; links past 0 last 10 ticks, link 0 27 while
- * its start (and part) moves a third of the velocity a tick. Once its part touched, it sets the owner's 0x4AC and
- * disables the part when TrackedHit_hitFighter finds a fighter struck. */
-void func_800A0A84(Unk800A0830 *this) {
-    if (this->unkCC != 0) {
-        if (this->unkCC == 1 && this->index < 10) {
-            func_800A0D94(this);
+ * its start (and part) moves a third of the velocity a tick. Once its part touched, it sets the owner's
+ * special3SecondHit and disables the part when TrackedHit_hitFighter finds a fighter struck. */
+void OmegamonSpecial3SecondHitbox_tick(OmegamonSpecial3SecondHitbox *this) {
+    if (this->frames != 0) {
+        if (this->frames == 1 && this->index < 10) {
+            OmegamonSpecial3SecondHitbox_spawnNext(this);
         }
         this->unkC4++;
         if (this->index != 0) {
@@ -1182,28 +1190,31 @@ void func_800A0A84(Unk800A0830 *this) {
         this->parts.part.flags.bits.touched = 0;
         if (TrackedHit_hitFighter(&this->parts.unk18)) {
             this->parts.part.flags.bits.disabled = 1;
-            ((Omegamon *)this->owner)->unk4AC = 1;
+            ((Omegamon *)this->owner)->special3SecondHit = 1;
         }
     }
-    this->unkCC++;
+    this->frames++;
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/omegamon", func_800A0BD0);
+INCLUDE_ASM("game/nonmatchings/fighters/omegamon", OmegamonSpecial3SecondHitbox_draw);
 
-/* Hands parent the next link of its chain (func_800A0830) at position, moving by velocity. The match depends on this
- * being an inline: its copies of both pointers stay in saved registers across the allocation (spawnOneParticle). */
-static inline void spawnNextLink(Unk800A0830 *parent, VECTOR *position, Vec3 *velocity) {
+/* Hands parent the next link of its chain (OmegamonSpecial3SecondHitbox_init) at position, moving by velocity. The
+ * match depends on this being an inline: its copies of both pointers stay in saved registers across the allocation
+ * (spawnOneParticle). */
+static inline void spawnNextLink(OmegamonSpecial3SecondHitbox *parent, VECTOR *position, Vec3 *velocity) {
     Entity *child = allocEntityMemory(0xD4);
 
     if (child != NULL) {
-        func_800A0830(entityOperatorNewAt(0xD4, child), parent->owner, parent->fight, (Vec3 *)position, velocity,
+        OmegamonSpecial3SecondHitbox_init(entityOperatorNewAt(0xD4, child), parent->owner, parent->fight,
+                                          (Vec3 *)position, velocity,
                       parent->index + 1);
     }
     entityAddSibling(&parent->parts.entity, child);
 }
 
-/* Spawns the next link of the chain one velocity step ahead (func_800A0A84 calls it for links below 10). */
-void func_800A0D94(Unk800A0830 *this) {
+/* Spawns the next link of the chain one velocity step ahead (OmegamonSpecial3SecondHitbox_tick calls it for links below
+ * 10). */
+void OmegamonSpecial3SecondHitbox_spawnNext(OmegamonSpecial3SecondHitbox *this) {
     VECTOR position;
 
     position = this->position;
@@ -1235,7 +1246,7 @@ void OmegamonSpecial1Projectile_destroy(UnkPartsEntity38 *this, s32 flags) {
 
 /* A copy of the destructor of the entity class of vtable PARTICLE_VTABLE, which Particle_init,
  * Particle_initById and Particle_initStill install: game has 15 identical ones. */
-void func_800A0EF8(Entity *this, s32 flags) {
+void OmegamonSpecial1TrailParticle_destroy(Entity *this, s32 flags) {
     this->vtable = &PARTICLE_VTABLE;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
@@ -1245,7 +1256,7 @@ void func_800A0EF8(Entity *this, s32 flags) {
 
 /* A copy of the destructor of the entity class of vtable PARTICLE_VTABLE, which Particle_init,
  * Particle_initById and Particle_initStill install: game has 15 identical ones. */
-void func_800A0F4C(Entity *this, s32 flags) {
+void OmegamonSpecial1Flash_destroy(Entity *this, s32 flags) {
     this->vtable = &PARTICLE_VTABLE;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
@@ -1255,7 +1266,7 @@ void func_800A0F4C(Entity *this, s32 flags) {
 
 /* A copy of the destructor of the entity class of vtable PARTICLE_VTABLE, which Particle_init,
  * Particle_initById and Particle_initStill install: game has 15 identical ones. */
-void func_800A0FA0(Entity *this, s32 flags) {
+void OmegamonSpecial1GrowingFlash_destroy(Entity *this, s32 flags) {
     this->vtable = &PARTICLE_VTABLE;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
@@ -1263,14 +1274,14 @@ void func_800A0FA0(Entity *this, s32 flags) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", D_8006A48C);
-INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", D_8006A4B4);
+INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_SPECIAL3_SECOND_HITBOX_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_SPECIAL3_FIRST_HITBOX_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_SPECIAL2_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", D_8006A504);
-INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", D_8006A52C);
-INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", D_8006A554);
+INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_SPECIAL1_GROWING_FLASH_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_SPECIAL1_FLASH_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_SPECIAL1_TRAIL_PARTICLE_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_SPECIAL1_PROJECTILE_HIT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_SPECIAL1_PROJECTILE_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", D_8006A6EC);
-INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", D_8006A700);
+INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_SPECIAL1_FLASH_SPRITE);
+INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_SPECIAL1_GROWING_FLASH_SPRITE);

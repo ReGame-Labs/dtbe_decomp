@@ -1,6 +1,6 @@
 /* Sakuyamon (CHARACTER_SAKUYAMON): the fighter createFighter builds for it, its moves, and the entities they spawn:
  * the attacks' trails, the special move 1's controller and its four hitboxes, the special move 2's hitbox, the
- * special move 3's effect, and the intro's hitbox. */
+ * special move 3's effect and the ball it leaves (a hitbox). */
 
 #include "common.h"
 #include <abs.h>
@@ -13,83 +13,86 @@
 #include "engine/sound/sound_control.h"
 
 void Sakuyamon_spawnTrail(Fighter *this, s32 arg);
-struct Unk800A6EB8;
-void func_800A7290(struct Unk800A6EB8 *this, Camera *camera);
-void func_800A7458(struct Unk800A6EB8 *this, Camera *camera);
+struct SakuyamonSpecial1Trail;
+void SakuyamonSpecial1Trail_drawHead(struct SakuyamonSpecial1Trail *this, Camera *camera);
+void SakuyamonSpecial1Trail_drawTail(struct SakuyamonSpecial1Trail *this, Camera *camera);
 void SakuyamonSpecial3Effect_drawDisc(Entity *this, s32 arg);
-void func_800A8F80(Entity *this, s32 arg);
-extern VtableEntry D_8006AF2C[];
-extern EntityVtable D_8006AF4C;
-extern VtableEntry D_8006AFC4[];
-extern EntityVtable D_8006AFE4;
-extern EntityVtable D_8006B00C;
-extern EntityVtable D_8006B03C;
-extern EntityVtable D_8006AF74;
-extern EntityVtable D_8006AF9C;
+void SakuyamonSpecial3Effect_drawCylinders(Entity *this, s32 arg);
+extern VtableEntry SAKUYAMON_SPECIAL2_HITBOX_HIT_VTABLE[];
+extern EntityVtable SAKUYAMON_SPECIAL2_HITBOX_VTABLE;
+extern VtableEntry SAKUYAMON_SPECIAL1_HITBOX_HIT_VTABLE[];
+extern EntityVtable SAKUYAMON_SPECIAL1_HITBOX_VTABLE;
+extern EntityVtable SAKUYAMON_SPECIAL1_COMPUTER_CONTROLLER_VTABLE;
+extern EntityVtable SAKUYAMON_SPECIAL1_CONTROLLER_VTABLE;
+extern EntityVtable SAKUYAMON_SPECIAL1_EFFECT_VTABLE;
+extern EntityVtable SAKUYAMON_SPECIAL1_TRAIL_VTABLE;
 
-/* Sakuyamon's class (CHARACTER_SAKUYAMON): special1 keeps the handles of its four hitboxes (func_800A5B98). */
+/* Sakuyamon's class (CHARACTER_SAKUYAMON): special1 keeps the handles of its controller and four hitboxes. */
 typedef struct Sakuyamon {
     /* 0x000 */ Fighter base;
-    /* 0x4A4 */ s32 unk4A4;
-    /* 0x4A8 */ s32 childHandles[4]; /* entity handles from func_800A5B98 */
-    /* 0x4B8 */ s32 unk4B8;
-    /* 0x4BC */ s32 unk4BC;
+    /* 0x4A4 */ s32 controllerHandle;
+    /* 0x4A8 */ s32 hitboxHandles[4]; /* entity handles from Sakuyamon_spawnSpecial1Hitbox */
+    /* 0x4B8 */ s32 special2HitboxHandle;
+    /* 0x4BC */ s32 special3EffectSpawned;
 } Sakuyamon;
 
-/* The entity class of func_800A6220 (virtual table D_8006B03C), which func_800AA0B4's derives from. */
-typedef struct Unk800A6220 {
+/* The special move 1's controller (SAKUYAMON_SPECIAL1_CONTROLLER_VTABLE), steered by the d-pad; the computer's
+ * controller derives from it. */
+typedef struct SakuyamonSpecial1Controller {
     /* 0x00 */ Entity entity;
     /* 0x18 */ Fighter *fighter;
     /* 0x1C */ InputHistory *input; /* the character's (Fighter_getInput) */
     /* 0x20 */ Vec3 position;      /* the character's, at construction */
     /* 0x2C */ u8 unk2C[0x30 - 0x2C];
     /* 0x30 */ VECTOR direction; /* 96 the way the character faces at first; eases to the getDirection one */
-} Unk800A6220;
+} SakuyamonSpecial1Controller;
 
-/* The virtual table of func_800A6220's class (D_8006B03C) and of its derived one (D_8006B00C). */
-typedef struct Unk800A6220Vtable {
+/* The virtual table of the special move 1's controller and of the computer's. */
+typedef struct SakuyamonSpecial1ControllerVtable {
     /* 0x00 */ EntityVtable entity;
-    /* 0x20 */ VtableEntry getDirection; /* (Unk800A6220 *, VECTOR *out): the computer's is func_800A6550 */
-} Unk800A6220Vtable;
+    /* 0x20 */ VtableEntry getDirection; /* (SakuyamonSpecial1Controller *, VECTOR *out): the computer's is
+                                          * SakuyamonSpecial1ComputerController_getDirection */
+} SakuyamonSpecial1ControllerVtable;
 
-Unk800A6220 *func_800A6220(Unk800A6220 *this, Fighter *fighter);
+SakuyamonSpecial1Controller *SakuyamonSpecial1Controller_init(SakuyamonSpecial1Controller *this, Fighter *fighter);
 
 extern EntityVtable SAKUYAMON_VTABLE;
 
-/* The classes of D_8006AF2C and D_8006AE8C (virtual tables of their base at
- * 0x18), whose methods func_800A7F88 and func_800A9944 are. */
-typedef struct Unk800A7F88 {
+/* The special move 2's hitbox (SakuyamonSpecial2Hitbox_init): a Hit at 0x18 and a sphere that grows at the hand, then
+ * sweeps along the throw. */
+typedef struct SakuyamonSpecial2Hitbox {
     /* 0x00 */ Entity entity;
-    /* 0x18 */ Hit unk18;
+    /* 0x18 */ Hit hit;
     /* 0x34 */ s32 unk34;
     /* 0x38 */ CollisionSphere part;
     /* 0x80 */ s32 fighterHandle;
-    /* 0x84 */ Vec3 start; /* func_800A7FEC puts the part at start + unk94 * unkB0 / 4 (its asm) */
+    /* 0x84 */ Vec3 start; /* SakuyamonSpecial2Hitbox_sweep puts the part at start + unk94 * frames / 4 (its asm) */
     /* 0x90 */ s32 startPad;
     /* 0x94 */ Vec3 unk94; /* the part's centre at first */
     /* 0xA0 */ s32 unk94Pad;
-    /* 0xA4 */ s32 unkA4;
-    /* 0xA8 */ s32 unkA8;
-    /* 0xAC */ s32 unkAC;
-    /* 0xB0 */ s32 unkB0;
+    /* 0xA4 */ s32 animFrame;
+    /* 0xA8 */ s32 size;
+    /* 0xAC */ s32 state;
+    /* 0xB0 */ s32 frames;
     /* 0xB4 */ s32 vramY; /* Fighter_getVramY of the fighter */
-} Unk800A7F88;
+} SakuyamonSpecial2Hitbox;
 
-void func_800A7FEC(Unk800A7F88 *this);
-void func_800A8150(Unk800A7F88 *this, s32 arg);
+void SakuyamonSpecial2Hitbox_sweep(SakuyamonSpecial2Hitbox *this);
+void SakuyamonSpecial2Hitbox_spawnEffects(SakuyamonSpecial2Hitbox *this, s32 arg);
 
-extern VtableEntry D_8006AE8C[];
-extern EntityVtable D_8006AEAC;
+extern VtableEntry SAKUYAMON_SPECIAL3_HITBOX_HIT_VTABLE[];
+extern EntityVtable SAKUYAMON_SPECIAL3_HITBOX_VTABLE;
 
 typedef struct SakuyamonSpecial3Effect {
     /* 0x00 */ Entity entity;
     /* 0x18 */ Fighter *fighter;
-    /* 0x1C */ VECTOR position; /* the character's node 19 (offset D_8006B198), while state is below 3 */
-    /* 0x2C */ s32 unk2C;
-    /* 0x30 */ s32 unk30;
+    /* 0x1C */ VECTOR position; /* the character's node 19 (offset SAKUYAMON_SPECIAL3_NODE_OFFSET), while state is
+                                 * below 3 */
+    /* 0x2C */ s32 radius;
+    /* 0x30 */ s32 height;
     /* 0x34 */ s32 unk34;
-    /* 0x38 */ s32 unk38;   /* + 0x20 a frame */
-    /* 0x3C */ s32 unk3C;   /* 0 to 5, a step a frame */
+    /* 0x38 */ s32 angle;   /* + 0x20 a frame */
+    /* 0x3C */ s32 animFrame;   /* 0 to 5, a step a frame */
     /* 0x40 */ s32 state;   /* 0 to 3 (SakuyamonSpecial3Effect_tick) */
     /* 0x44 */ s32 frames;
     /* 0x48 */ s32 vramY; /* Fighter_getVramY of the character */
@@ -108,17 +111,17 @@ extern TrailPoint D_8006B1AC[];
 Sakuyamon *Sakuyamon_init(Sakuyamon *this) {
     Fighter_init(&this->base);
     this->base.entity.vtable = &SAKUYAMON_VTABLE;
-    this->unk4B8 = 0;
-    this->unk4A4 = 0;
-    this->childHandles[0] = this->childHandles[1] = this->childHandles[2] = this->childHandles[3] = 0;
-    this->unk4BC = 0;
+    this->special2HitboxHandle = 0;
+    this->controllerHandle = 0;
+    this->hitboxHandles[0] = this->hitboxHandles[1] = this->hitboxHandles[2] = this->hitboxHandles[3] = 0;
+    this->special3EffectSpawned = 0;
     return this;
 }
 
-/* Ends a move: func_80079B0C(20) while 0x4A4 is set. */
+/* Ends a move: Fighter_setSpecial1Cooldown(20) while the special move 1's controller's handle is set. */
 void Sakuyamon_endMove(Sakuyamon *this) {
-    if (this->unk4A4 != 0) {
-        func_80079B0C(&this->base, 20);
+    if (this->controllerHandle != 0) {
+        Fighter_setSpecial1Cooldown(&this->base, 20);
     }
 }
 
@@ -180,11 +183,11 @@ void Sakuyamon_spawnTrail(Fighter *this, s32 length) {
     Fighter_addEntity(this, child);
 }
 
-Fighter *func_800A58C8(Fighter *this);
+Fighter *Sakuyamon_getOpponentInThrowReach(Fighter *this);
 
-/* Throw: Fighter's, with the fighter braking to a stop. Frame 0 holds the opponent; frame 1 stops it and hits it up;
- * at frame 18, if the fighter is on the ground and func_800A58C8 finds the opponent, it is stopped and hit
- * forward and down, else the clip stops. Each hit has a spark. */
+/* Throw: Fighter's, with the fighter braking to a stop. Frame 0 holds the opponent; frame 1 stops it and hits it up; at
+ * frame 18, if the fighter is on the ground and Sakuyamon_getOpponentInThrowReach finds the opponent, it is stopped and
+ * hit forward and down, else the clip stops. Each hit has a spark. */
 void Sakuyamon_throw(Fighter *this, s32 frame) {
     Fighter *opponent;
     Vec3 vel;
@@ -212,7 +215,7 @@ void Sakuyamon_throw(Fighter *this, s32 frame) {
         Fighter_spawnHitSpark(this, 0x100);
         break;
     case 18:
-        if (Fighter_isOnGround(this) && func_800A58C8(this) != NULL) {
+        if (Fighter_isOnGround(this) && Sakuyamon_getOpponentInThrowReach(this) != NULL) {
             opponent->velocity.vx = 0;
             opponent->velocity.vy = 0;
             opponent->velocity.vz = 0;
@@ -237,29 +240,29 @@ extern VECTOR D_8006AB8C;
 
 INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006AB8C);
 
-/* func_80079E50 with D_8006AB8C, 0x100000 (0x400 squared: Fighter_getOpponentInReach passes a squared distance) and
- * 0x2AA; Sakuyamon_throw tests it at frame 18. */
-Fighter *func_800A58C8(Fighter *this) {
-    return func_80079E50(this, &D_8006AB8C, 0x100000, 0x2AA);
+/* Fighter_findOpponentInCone with D_8006AB8C, 0x100000 (0x400 squared: Fighter_getOpponentInReach passes a squared
+ * distance) and 0x2AA; Sakuyamon_throw tests it at frame 18. */
+Fighter *Sakuyamon_getOpponentInThrowReach(Fighter *this) {
+    return Fighter_findOpponentInCone(this, &D_8006AB8C, 0x100000, 0x2AA);
 }
 
-/* Sakuyamon_special1's four corners (+-0x200, +-0x200), passed in pairs to func_800A5B98. One array: the game
- * derives the second address from the first (a1 + 0x10, a1 - 0x30). */
-extern VECTOR D_8006AB9C[4];
+/* Sakuyamon_special1's four corners (+-0x200, +-0x200), passed in pairs to Sakuyamon_spawnSpecial1Hitbox. One array:
+ * the game derives the second address from the first (a1 + 0x10, a1 - 0x30). */
+extern VECTOR SAKUYAMON_SPECIAL1_CORNERS[4];
 
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006AB9C);
+INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL1_CORNERS);
 INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006ABAC);
 INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006ABBC);
 INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006ABCC);
 
-void func_800A5AD0(Sakuyamon *this);
-s32 func_800A5B98(Sakuyamon *this, VECTOR *from, VECTOR *to);
+void Sakuyamon_spawnSpecial1Controller(Sakuyamon *this);
+s32 Sakuyamon_spawnSpecial1Hitbox(Sakuyamon *this, VECTOR *from, VECTOR *to);
 
-/* Special move 1: frame 0 the voice and clip 22, frame 15 the controller (func_800A5AD0), frames 16, 21, 26 and 31 keep
- * the handle of a hitbox for a pair of corners (func_800A5B98); the force brakes half the horizontal velocity. From
- * frame 34 it clears the handles of dead hitboxes and ends with Fighter_stopActionClip, unless button 0x40 is up, the
- * fighter is on the ground, one hitbox lives, Fight_isRoundOver does not hold and either func_800777BC holds or the
- * gauge is positive. */
+/* Special move 1: frame 0 the voice and clip 22, frame 15 the controller (Sakuyamon_spawnSpecial1Controller), frames
+ * 16, 21, 26 and 31 keep the handle of a hitbox for a pair of corners (Sakuyamon_spawnSpecial1Hitbox); the force brakes
+ * half the horizontal velocity. From frame 34 it clears the handles of dead hitboxes and ends with
+ * Fighter_stopActionClip, unless button 0x40 is up, the fighter is on the ground, one hitbox lives, Fight_isRoundOver
+ * does not hold and either Fighter_isSingleForm holds or the gauge is positive. */
 void Sakuyamon_special1(Sakuyamon *this, s32 frame) {
     switch (frame) {
     case 0:
@@ -267,19 +270,23 @@ void Sakuyamon_special1(Sakuyamon *this, s32 frame) {
         Fighter_playActionClip(&this->base, FIGHTER_CLIP_SPECIAL1, 0, 0, 32);
         break;
     case 15:
-        func_800A5AD0(this);
+        Sakuyamon_spawnSpecial1Controller(this);
         break;
     case 16:
-        this->childHandles[0] = func_800A5B98(this, &D_8006AB9C[0], &D_8006AB9C[1]);
+        this->hitboxHandles[0] = Sakuyamon_spawnSpecial1Hitbox(this, &SAKUYAMON_SPECIAL1_CORNERS[0],
+                                                               &SAKUYAMON_SPECIAL1_CORNERS[1]);
         break;
     case 21:
-        this->childHandles[1] = func_800A5B98(this, &D_8006AB9C[1], &D_8006AB9C[0]);
+        this->hitboxHandles[1] = Sakuyamon_spawnSpecial1Hitbox(this, &SAKUYAMON_SPECIAL1_CORNERS[1],
+                                                               &SAKUYAMON_SPECIAL1_CORNERS[0]);
         break;
     case 26:
-        this->childHandles[2] = func_800A5B98(this, &D_8006AB9C[2], &D_8006AB9C[1]);
+        this->hitboxHandles[2] = Sakuyamon_spawnSpecial1Hitbox(this, &SAKUYAMON_SPECIAL1_CORNERS[2],
+                                                               &SAKUYAMON_SPECIAL1_CORNERS[1]);
         break;
     case 31:
-        this->childHandles[3] = func_800A5B98(this, &D_8006AB9C[3], &D_8006AB9C[0]);
+        this->hitboxHandles[3] = Sakuyamon_spawnSpecial1Hitbox(this, &SAKUYAMON_SPECIAL1_CORNERS[3],
+                                                               &SAKUYAMON_SPECIAL1_CORNERS[0]);
         break;
     }
     this->base.force.vx -= this->base.velocity.vx >> 1;
@@ -289,14 +296,14 @@ void Sakuyamon_special1(Sakuyamon *this, s32 frame) {
             s32 i;
 
             for (i = 0; i < 4; i++) {
-                if (getEntityByHandle(this->childHandles[i]) != NULL) {
+                if (getEntityByHandle(this->hitboxHandles[i]) != NULL) {
                     alive++;
                 } else {
-                    this->childHandles[i] = 0;
+                    this->hitboxHandles[i] = 0;
                 }
             }
             if (alive != 0 && !Fight_isRoundOver(Fighter_getScene(&this->base))
-                && (func_800777BC(&this->base) || func_8007758C(&this->base)->gauge > 0)) {
+                && (Fighter_isSingleForm(&this->base) || Fighter_getBattleSide(&this->base)->gauge > 0)) {
                 return;
             }
         }
@@ -304,122 +311,124 @@ void Sakuyamon_special1(Sakuyamon *this, s32 frame) {
     }
 }
 
-/* func_800AA0B4's body: the constructor of the class of vtable D_8006B00C, derived from func_800A6220's, which
- * g++ inlined into func_800A5AD0. */
-static inline Unk800A6220 *constructUnk800AA0B4(Unk800A6220 *this, Fighter *fighter) {
-    func_800A6220(this, fighter);
-    this->entity.vtable = &D_8006B00C;
+/* The special move 1's computer controller's constructor, derived from the player's, which g++ inlined into
+ * Sakuyamon_spawnSpecial1Controller. */
+static inline SakuyamonSpecial1Controller *constructComputerController(SakuyamonSpecial1Controller *this,
+                                                                       Fighter *fighter) {
+    SakuyamonSpecial1Controller_init(this, fighter);
+    this->entity.vtable = &SAKUYAMON_SPECIAL1_COMPUTER_CONTROLLER_VTABLE;
     return this;
 }
 
-/* Creates the entity of func_800A6220's class, or of its derived class (D_8006B00C) when Fighter_isComputer, hands it
- * to Fighter_addEntity and keeps its handle at 0x4A4, when it was allocated. */
-void func_800A5AD0(Sakuyamon *this) {
+/* Creates the special move 1's controller, the computer's when Fighter_isComputer, hands it to Fighter_addEntity and
+ * keeps its handle in controllerHandle, when it was allocated. */
+void Sakuyamon_spawnSpecial1Controller(Sakuyamon *this) {
     Entity *entity;
 
     if (Fighter_isComputer(&this->base) == 0) {
-        entity = NEW_ENTITY(0x40, func_800A6220, &this->base);
+        entity = NEW_ENTITY(0x40, SakuyamonSpecial1Controller_init, &this->base);
     } else {
-        entity = NEW_ENTITY(0x40, constructUnk800AA0B4, &this->base);
+        entity = NEW_ENTITY(0x40, constructComputerController, &this->base);
     }
     if (entity != NULL) {
         Fighter_addEntity(&this->base, entity);
-        this->unk4A4 = entityGetHandle(entity);
+        this->controllerHandle = entityGetHandle(entity);
     }
 }
 
-UnkPartsEntity38 *func_800A65F8(UnkPartsEntity38 *this, Fighter *fighter, s32 handle, VECTOR *from, VECTOR to);
-/* The entity func_800A65F8 builds (0xD8 bytes, an UnkPartsEntity38 at its start). */
-typedef struct Unk800A65F8 {
+UnkPartsEntity38 *SakuyamonSpecial1Hitbox_init(UnkPartsEntity38 *this, Fighter *fighter, s32 handle, VECTOR *from,
+                                               VECTOR to);
+/* The entity SakuyamonSpecial1Hitbox_init builds (0xD8 bytes, an UnkPartsEntity38 at its start). */
+typedef struct SakuyamonSpecial1Hitbox {
     /* 0x00 */ UnkPartsEntity38 base;
     /* 0x80 */ Fighter *fighter;
     /* 0x84 */ s32 handle;
-    /* 0x88 */ VECTOR offset;   /* from: turned about axis around the Unk800A6220 (func_800A6AB0) */
+    /* 0x88 */ VECTOR offset;   /* from: turned about axis around the SakuyamonSpecial1Controller
+                                 * (SakuyamonSpecial1Hitbox_orbit) */
     /* 0x98 */ VECTOR axis;     /* to, normalized */
     /* 0xA8 */ s32 angle;       /* 0 at first; +0x40 a frame */
-    /* 0xAC */ s32 unkAC;       /* 12 at first */
-    /* 0xB0 */ VECTOR position; /* func_8007A650 of the fighter at first; the sphere's centre */
-    /* 0xC0 */ s32 unkC0; /* -4 to 4: one step a frame toward the side the sphere moves */
-    /* 0xC4 */ s32 unkC4; /* half unkC0's size, or 2 to 7 by the frame count once that is 2 */
-    /* 0xC8 */ s32 unkC8; /* 0 at first; func_800A6BE4 keeps it within the distance back to the fighter; the
-                           * sphere's radius is twice it */
-    /* 0xCC */ s32 unkCC; /* 4 less a frame once the Unk800A6220 is gone; deleted at 0 */
+    /* 0xAC */ s32 hitsLeft;       /* 12 at first */
+    /* 0xB0 */ VECTOR position; /* the fighter's top (Fighter_getTopPosition) at first; the sphere's centre */
+    /* 0xC0 */ s32 tilt;        /* -4 to 4: one step a frame toward the side the sphere moves */
+    /* 0xC4 */ s32 animFrame;   /* half tilt's size, or 2 to 7 by the frame count once that is 2 */
+    /* 0xC8 */ s32 size;        /* 0 at first, eases to 100; the sphere's radius is twice it */
+    /* 0xCC */ s32 brightness;  /* 0x80; 4 less a frame once the controller is gone; deleted at 0 */
     /* 0xD0 */ s32 frames;
     /* 0xD4 */ s32 vramY;       /* Fighter_getVramY of the fighter */
-} Unk800A65F8;
+} SakuyamonSpecial1Hitbox;
 
-/* A point of an Unk800A6EB8. */
-typedef struct Unk800A6EB8Point {
+/* A point of the special move 1's trail. */
+typedef struct SakuyamonSpecial1TrailPoint {
     /* 0x00 */ Vec3 position;
     /* 0x0C */ s32 unkC;
-    /* 0x10 */ s32 unk10; /* the point's index & 7 at first */
-    /* 0x14 */ s32 unk14;
-} Unk800A6EB8Point;
+    /* 0x10 */ s32 animFrame; /* the point's index & 7 at first */
+    /* 0x14 */ s32 size;
+} SakuyamonSpecial1TrailPoint;
 
-/* The entity of vtable D_8006AF9C (func_800A6EB8, 0xC8 bytes): six points, all at an Unk800A65F8's position at
- * first. */
-typedef struct Unk800A6EB8 {
+/* The special move 1's trail (0xC8 bytes): six points, all at its hitbox's position at first. */
+typedef struct SakuyamonSpecial1Trail {
     /* 0x00 */ Entity entity;
-    /* 0x18 */ s32 handle; /* the Unk800A65F8's */
-    /* 0x1C */ s32 unk1C;  /* 0x80 at first; the Unk800A7694s copy it every tick */
-    /* 0x20 */ s32 unk20;
-    /* 0x24 */ s32 vramY;  /* the Unk800A65F8's, 0 without one */
+    /* 0x18 */ s32 handle; /* the special move 1's hitbox's */
+    /* 0x1C */ s32 brightness;  /* the hitbox's, copied every tick; its effects copy it */
+    /* 0x20 */ s32 frames;
+    /* 0x24 */ s32 vramY;  /* the hitbox's, 0 without one */
     /* 0x28 */ VECTOR unk28;
-    /* 0x38 */ Unk800A6EB8Point points[6];
-} Unk800A6EB8;
+    /* 0x38 */ SakuyamonSpecial1TrailPoint points[6];
+} SakuyamonSpecial1Trail;
 
-/* The entity of vtable D_8006AF74 (func_800A7694, 0x78 bytes), two per Unk800A6EB8: one on each side. */
-typedef struct Unk800A7694 {
+/* The special move 1's effect (0x78 bytes), two per trail: one on each side. */
+typedef struct SakuyamonSpecial1Effect {
     /* 0x00 */ Entity entity;
-    /* 0x18 */ s32 handle;        /* the Unk800A6EB8's: the tick deletes the entity once it is gone */
+    /* 0x18 */ s32 handle;        /* the special move 1's trail's: the tick deletes the effect once it is gone */
     /* 0x1C */ MatrixWords unk1C; /* the tick's rotation and scale */
     /* 0x3C */ MatrixWords unk3C; /* unk1C times a rotation moved 0x40 along y */
     /* 0x5C */ s32 side;          /* 0 or 1: the pair of the parent's points it follows, the rotations' signs */
-    /* 0x60 */ s32 unk60;         /* the parent's unk1C, copied every tick */
-    /* 0x64 */ s32 unk64;         /* frames & 3 */
+    /* 0x60 */ s32 brightness;         /* the trail's, copied every tick */
+    /* 0x64 */ s32 animFrame;         /* frames & 3 */
     /* 0x68 */ s32 unk68;
     /* 0x6C */ s32 unk6C;
     /* 0x70 */ s32 frames;
     /* 0x74 */ s32 vramY;         /* the parent's, 0 without one */
-} Unk800A7694;
+} SakuyamonSpecial1Effect;
 
-Unk800A6EB8 *func_800A6EB8(Unk800A6EB8 *this, s32 handle);
-Unk800A7694 *func_800A7694(Unk800A7694 *this, s32 handle, s32 side);
+SakuyamonSpecial1Trail *SakuyamonSpecial1Trail_init(SakuyamonSpecial1Trail *this, s32 handle);
+SakuyamonSpecial1Effect *SakuyamonSpecial1Effect_init(SakuyamonSpecial1Effect *this, s32 handle, s32 side);
 
-/* Builds the entities for a pair of corners while the entity at 0x4A4 is alive: func_800A65F8's (0xD8 bytes),
- * then func_800A6EB8's (0xC8) on its handle and func_800A7694's two (0x78, 0 and 1) on that one's handle, each
- * handed to Fighter_addEntity; plays sound 0xD1. Returns the first one's handle, or 0. */
-s32 func_800A5B98(Sakuyamon *this, VECTOR *from, VECTOR *to) {
-    Entity *parts;
+/* Builds the entities for a pair of corners while the controller is alive: the special move 1's hitbox (0xD8 bytes),
+ * its trail (0xC8) and the trail's two effects (0x78, sides 0 and 1), each handed to Fighter_addEntity; plays sound
+ * 0xD1. Returns the hitbox's handle, or 0. */
+s32 Sakuyamon_spawnSpecial1Hitbox(Sakuyamon *this, VECTOR *from, VECTOR *to) {
+    Entity *hitbox;
     s32 handle;
 
-    if (getEntityByHandle(this->unk4A4) == NULL) {
+    if (getEntityByHandle(this->controllerHandle) == NULL) {
         return 0;
     }
-    handle = this->unk4A4;
-    parts = NEW_ENTITY(0xD8, func_800A65F8, &this->base, handle, from, *to);
-    if (parts != NULL) {
-        Entity *entity;
+    handle = this->controllerHandle;
+    hitbox = NEW_ENTITY(0xD8, SakuyamonSpecial1Hitbox_init, &this->base, handle, from, *to);
+    if (hitbox != NULL) {
+        Entity *trail;
 
-        Fighter_addEntity(&this->base, parts);
-        entity = NEW_ENTITY(0xC8, func_800A6EB8, entityGetHandle(parts));
-        if (entity != NULL) {
-            Fighter_addEntity(&this->base, entity);
-            Fighter_addEntity(&this->base, NEW_ENTITY(0x78, func_800A7694, entityGetHandle(entity), 0));
-            Fighter_addEntity(&this->base, NEW_ENTITY(0x78, func_800A7694, entityGetHandle(entity), 1));
+        Fighter_addEntity(&this->base, hitbox);
+        trail = NEW_ENTITY(0xC8, SakuyamonSpecial1Trail_init, entityGetHandle(hitbox));
+        if (trail != NULL) {
+            Fighter_addEntity(&this->base, trail);
+            Fighter_addEntity(&this->base, NEW_ENTITY(0x78, SakuyamonSpecial1Effect_init, entityGetHandle(trail), 0));
+            Fighter_addEntity(&this->base, NEW_ENTITY(0x78, SakuyamonSpecial1Effect_init, entityGetHandle(trail), 1));
         }
         Fighter_playSound(&this->base, 0xD1);
-        return entityGetHandle(parts);
+        return entityGetHandle(hitbox);
     }
     return 0;
 }
 
-void func_800A5F94(Sakuyamon *this);
-void func_800A605C(Sakuyamon *this, Vec3 *velocity);
+void Sakuyamon_spawnSpecial2Hitbox(Sakuyamon *this);
+void Sakuyamon_throwSpecial2Hitbox(Sakuyamon *this, Vec3 *velocity);
 
 /* Special move 2: Fighter's; leaving the ground before frame 16 stops the clip. The voice at frame 0, the hitbox at
- * frame 3 (func_800A5F94), thrown forward and up by 128 at frame 16 (func_800A605C); at frame 20 a stop, a hop of
- * 0x3FFC times the mass (16.16) and dust both ways. The force brakes to a quarter of the horizontal velocity. */
+ * frame 3 (Sakuyamon_spawnSpecial2Hitbox), thrown forward and up by 128 at frame 16 (Sakuyamon_throwSpecial2Hitbox); at
+ * frame 20 a stop, a hop of 0x3FFC times the mass (16.16) and dust both ways. The force brakes to a quarter of the
+ * horizontal velocity. */
 void Sakuyamon_special2(Sakuyamon *this, s32 frame) {
     Vec3 velocity;
 
@@ -433,13 +442,13 @@ void Sakuyamon_special2(Sakuyamon *this, s32 frame) {
         Fighter_playVoice(&this->base, 0xD9);
         break;
     case 3:
-        func_800A5F94(this);
+        Sakuyamon_spawnSpecial2Hitbox(this);
         break;
     case 16:
         velocity.vx = Fighter_getFacing(&this->base) * 128;
         velocity.vy = -128;
         velocity.vz = 0;
-        func_800A605C(this, &velocity);
+        Sakuyamon_throwSpecial2Hitbox(this, &velocity);
         break;
     case 20:
         this->base.velocity.vx = 0;
@@ -454,9 +463,9 @@ void Sakuyamon_special2(Sakuyamon *this, s32 frame) {
     this->base.force.vx = -this->base.velocity.vx >> 2;
 }
 
-/* Special move 2 in the air: Fighter's; the voice at frame 0, the hitbox at frame 4 (func_800A5F94), thrown forward and
- * down by 128 at frame 16 (func_800A605C). The force brakes to a quarter of the horizontal velocity, and stops a fall
- * with a lift of 0x71C times the mass (16.16). */
+/* Special move 2 in the air: Fighter's; the voice at frame 0, the hitbox at frame 4 (Sakuyamon_spawnSpecial2Hitbox),
+ * thrown forward and down by 128 at frame 16 (Sakuyamon_throwSpecial2Hitbox). The force brakes to a quarter of the
+ * horizontal velocity, and stops a fall with a lift of 0x71C times the mass (16.16). */
 void Sakuyamon_airSpecial2(Sakuyamon *this, s32 frame) {
     Vec3 velocity;
 
@@ -466,13 +475,13 @@ void Sakuyamon_airSpecial2(Sakuyamon *this, s32 frame) {
         Fighter_playVoice(&this->base, 0xD9);
         break;
     case 4:
-        func_800A5F94(this);
+        Sakuyamon_spawnSpecial2Hitbox(this);
         break;
     case 16:
         velocity.vx = Fighter_getFacing(&this->base) * 128;
         velocity.vy = 128;
         velocity.vz = 0;
-        func_800A605C(this, &velocity);
+        Sakuyamon_throwSpecial2Hitbox(this, &velocity);
         break;
     }
     this->base.force.vx = -this->base.velocity.vx >> 2;
@@ -484,11 +493,12 @@ void Sakuyamon_airSpecial2(Sakuyamon *this, s32 frame) {
     }
 }
 
-Unk800A7F88 *func_800A7C90(Unk800A7F88 *this, Fighter *fighter, VECTOR *point, Vec3 *position);
+SakuyamonSpecial2Hitbox *SakuyamonSpecial2Hitbox_init(SakuyamonSpecial2Hitbox *this, Fighter *fighter, VECTOR *point,
+                                                      Vec3 *position);
 
-/* Creates func_800A7C90's entity (0xB8 bytes) at node 2 and at the character's position moved 384 the way it
- * faces, hands it to Fighter_addEntity and keeps its handle at 0x4B8, when it was allocated. */
-void func_800A5F94(Sakuyamon *this) {
+/* Creates the special move 2's hitbox (0xB8 bytes) at node 2 and at the character's position moved 384 the way it
+ * faces, hands it to Fighter_addEntity and keeps its handle in special2HitboxHandle, when it was allocated. */
+void Sakuyamon_spawnSpecial2Hitbox(Sakuyamon *this) {
     VECTOR point;
     Vec3 position;
     Entity *entity;
@@ -496,22 +506,22 @@ void func_800A5F94(Sakuyamon *this) {
     Fighter_getNodePosition(&this->base, &point, 2, &ZERO_VECTOR);
     Fighter_getPosition(&this->base, &position);
     position.vx += Fighter_getFacing(&this->base) * 384;
-    entity = NEW_ENTITY(0xB8, func_800A7C90, &this->base, &point, &position);
+    entity = NEW_ENTITY(0xB8, SakuyamonSpecial2Hitbox_init, &this->base, &point, &position);
     if (entity != NULL) {
         Fighter_addEntity(&this->base, entity);
-        this->unk4B8 = entityGetHandle(entity);
+        this->special2HitboxHandle = entityGetHandle(entity);
     }
 }
 
-void func_800A80B4(Unk800A7F88 *this, VECTOR *vec, s32 unk8);
+void SakuyamonSpecial2Hitbox_throw(SakuyamonSpecial2Hitbox *this, VECTOR *velocity, s32 damage);
 
-/* Throws the entity of handle 0x4B8, when it still exists (func_800A80B4 with velocity), and plays sound
- * 0xD2. */
-void func_800A605C(Sakuyamon *this, Vec3 *velocity) {
-    Entity *entity = getEntityByHandle(this->unk4B8);
+/* Throws the special move 2's hitbox, when it still exists (SakuyamonSpecial2Hitbox_throw with velocity), and plays
+ * sound 0xD2. */
+void Sakuyamon_throwSpecial2Hitbox(Sakuyamon *this, Vec3 *velocity) {
+    Entity *entity = getEntityByHandle(this->special2HitboxHandle);
 
     if (entity != NULL) {
-        func_800A80B4((Unk800A7F88 *)entity, (VECTOR *)velocity, 0x47AC1400);
+        SakuyamonSpecial2Hitbox_throw((SakuyamonSpecial2Hitbox *)entity, (VECTOR *)velocity, 0x47AC1400);
         Fighter_playSound(&this->base, 0xD2);
     }
 }
@@ -527,15 +537,15 @@ void Sakuyamon_special3(Sakuyamon *this, s32 frame) {
 
         Fighter_playVoice(&this->base, 0xDA);
         push = ((s64)this->base.mass * 0x5550) >> 16;
-        this->unk4BC = 0;
+        this->special3EffectSpawned = 0;
         this->base.invulnerableFrames = 10;
         this->base.force.vy = -(s32)push;
         Fighter_addGauge(&this->base, -0x8000);
     }
-    if (this->unk4BC == 0) {
+    if (this->special3EffectSpawned == 0) {
         if (frame >= 26 && Fighter_isOnGround(&this->base)) {
             Sakuyamon_spawnSpecial3Effect(&this->base);
-            this->unk4BC++;
+            this->special3EffectSpawned++;
         }
     } else if (!Fighter_isOnGround(&this->base)) {
         Fighter_stopActionClip(&this->base);
@@ -543,17 +553,18 @@ void Sakuyamon_special3(Sakuyamon *this, s32 frame) {
 }
 
 /* the offset from node 19 where Sakuyamon_spawnSpecial3Effect spawns the effect */
-extern VECTOR D_8006B198;
+extern VECTOR SAKUYAMON_SPECIAL3_NODE_OFFSET;
 
 SakuyamonSpecial3Effect *SakuyamonSpecial3Effect_init(SakuyamonSpecial3Effect *this, Fighter *fighter,
                                                       VECTOR *position);
 
-/* Spawns the special move 3's effect at node 19 (offset D_8006B198), then Fighter_addGauge(-0x10000) and its sound. */
+/* Spawns the special move 3's effect at node 19 (offset SAKUYAMON_SPECIAL3_NODE_OFFSET), then
+ * Fighter_addGauge(-0x10000) and its sound. */
 void Sakuyamon_spawnSpecial3Effect(Fighter *this) {
     VECTOR position;
     Entity *child;
 
-    Fighter_getNodePosition(this, &position, 19, &D_8006B198);
+    Fighter_getNodePosition(this, &position, 19, &SAKUYAMON_SPECIAL3_NODE_OFFSET);
     child = allocEntityMemory(0x4C);
     if (child != NULL) {
         SakuyamonSpecial3Effect_init(entityOperatorNewAt(0x4C, child), this, &position);
@@ -564,12 +575,12 @@ void Sakuyamon_spawnSpecial3Effect(Fighter *this) {
 }
 
 /* Constructs an entity that follows the character: its input, its position, and 96 the way it faces. */
-Unk800A6220 *func_800A6220(Unk800A6220 *this, Fighter *fighter) {
+SakuyamonSpecial1Controller *SakuyamonSpecial1Controller_init(SakuyamonSpecial1Controller *this, Fighter *fighter) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_8006B03C;
+    this->entity.vtable = &SAKUYAMON_SPECIAL1_CONTROLLER_VTABLE;
     this->fighter = fighter;
     this->input = Fighter_getInput(fighter);
-    func_8007A650(fighter, &this->position);
+    Fighter_getTopPosition(fighter, &this->position);
     this->direction.vx = Fighter_getFacing(fighter) * 96;
     this->direction.vy = 0;
     this->direction.vz = 0;
@@ -578,8 +589,8 @@ Unk800A6220 *func_800A6220(Unk800A6220 *this, Fighter *fighter) {
 
 /* Deletes itself once the character's attack is over; else eases direction a quarter of the way to getDirection's
  * (x and y, steps under 2 dropped) and moves position by it. */
-void func_800A62A0(Unk800A6220 *this) {
-    Unk800A6220Vtable *vtable;
+void SakuyamonSpecial1Controller_tick(SakuyamonSpecial1Controller *this) {
+    SakuyamonSpecial1ControllerVtable *vtable;
     VECTOR target;
     VECTOR direction;
     s32 x, y, z;
@@ -590,7 +601,7 @@ void func_800A62A0(Unk800A6220 *this) {
         return;
     }
     direction = this->direction;
-    vtable = (Unk800A6220Vtable *)this->entity.vtable;
+    vtable = (SakuyamonSpecial1ControllerVtable *)this->entity.vtable;
     vtable->getDirection.func((u8 *)this + vtable->getDirection.delta, &target);
     dx = (target.vx - direction.vx) >> 2;
     if (ABS(dx) < 2) {
@@ -618,9 +629,9 @@ void func_800A62A0(Unk800A6220 *this) {
     this->direction.vz = direction.vz;
 }
 
-/* Method 0x20 of the player's class (D_8006B03C): 96 the way the d-pad is held (the diagonals 96 times sin 45 on
+/* The player's controller's direction: 96 the way the d-pad is held (the diagonals 96 times sin 45 on
  * each axis), or none. */
-VECTOR *func_800A63D8(Unk800A6220 *this, VECTOR *out) {
+VECTOR *SakuyamonSpecial1Controller_getDirection(SakuyamonSpecial1Controller *this, VECTOR *out) {
     InputHistory *input = this->input;
     u32 held;
     s32 diagonal;
@@ -679,12 +690,12 @@ VECTOR *func_800A63D8(Unk800A6220 *this, VECTOR *out) {
     return out;
 }
 
-/* Method 0x20 of the computer's class (D_8006B00C): the flat way, 96 long, from position to the opponent's top. */
-VECTOR *func_800A6550(Unk800A6220 *this, VECTOR *out) {
+/* The computer's controller's direction: the flat way, 96 long, from position to the opponent's top. */
+VECTOR *SakuyamonSpecial1ComputerController_getDirection(SakuyamonSpecial1Controller *this, VECTOR *out) {
     s32 x, y, z;
 
-    /* func_8007A6CC writes only vx, vy and vz */
-    func_8007A6CC(this->fighter, (Vec3 *)out);
+    /* Fighter_getOpponentTopPosition writes only vx, vy and vz */
+    Fighter_getOpponentTopPosition(this->fighter, (Vec3 *)out);
     /* The match depends on the vecSubInPlace shape: read out whole, subtract, then store. */
     x = out->vx;
     y = out->vy;
@@ -702,14 +713,15 @@ VECTOR *func_800A6550(Unk800A6220 *this, VECTOR *out) {
     return out;
 }
 
-UnkPartsEntity38 *func_800A65F8(UnkPartsEntity38 *parts, Fighter *fighter, s32 handle, VECTOR *from, VECTOR to) {
-    Unk800A65F8 *this = (Unk800A65F8 *)parts;
+UnkPartsEntity38 *SakuyamonSpecial1Hitbox_init(UnkPartsEntity38 *parts, Fighter *fighter, s32 handle, VECTOR *from,
+                                               VECTOR to) {
+    SakuyamonSpecial1Hitbox *this = (SakuyamonSpecial1Hitbox *)parts;
     struct Fight *scene;
 
     entityInit(&this->base.entity, 0x30000);
     Hit_init(&this->base.base, fighter, 0x4A80300, (Vec3 *)&ZERO_VECTOR, 0);
-    this->base.base.vtable = D_8006AFC4;
-    this->base.entity.vtable = &D_8006AFE4;
+    this->base.base.vtable = SAKUYAMON_SPECIAL1_HITBOX_HIT_VTABLE;
+    this->base.entity.vtable = &SAKUYAMON_SPECIAL1_HITBOX_VTABLE;
     CollisionSphere_init(&this->base.part, (Vec3 *)&this->position, 0, &this->base.base);
     this->fighter = fighter;
     this->handle = handle;
@@ -724,12 +736,12 @@ UnkPartsEntity38 *func_800A65F8(UnkPartsEntity38 *parts, Fighter *fighter, s32 h
     }
     vecNormalize(&this->axis, &to);
     this->angle = 0;
-    this->unkAC = 12;
-    func_8007A650(fighter, (Vec3 *)&this->position);
-    this->unkC0 = Fighter_getFacing(fighter);
-    this->unkC4 = 0;
-    this->unkC8 = 0;
-    this->unkCC = 0x80;
+    this->hitsLeft = 12;
+    Fighter_getTopPosition(fighter, (Vec3 *)&this->position);
+    this->tilt = Fighter_getFacing(fighter);
+    this->animFrame = 0;
+    this->size = 0;
+    this->brightness = 0x80;
     this->frames = 0;
     this->vramY = Fighter_getVramY(fighter);
     scene = Fighter_getScene(fighter);
@@ -743,8 +755,8 @@ UnkPartsEntity38 *func_800A65F8(UnkPartsEntity38 *parts, Fighter *fighter, s32 h
     return &this->base;
 }
 
-s32 func_800A6AB0(Unk800A65F8 *this, Entity *owner);
-s32 func_800A6BE4(Unk800A65F8 *this);
+s32 SakuyamonSpecial1Hitbox_orbit(SakuyamonSpecial1Hitbox *this, Entity *controller);
+s32 SakuyamonSpecial1Hitbox_returnToFighter(SakuyamonSpecial1Hitbox *this);
 
 /* listRemove(&parts->part.link), in the access order the game's compiler used (the match depends on it) */
 static inline void removePart(UnkPartsEntity38 *parts) {
@@ -756,30 +768,31 @@ static inline void removePart(UnkPartsEntity38 *parts) {
     parts->part.link.prev = node;
 }
 
-/* Unk800A65F8's tick: turns about the Unk800A6220 of its handle (func_800A6AB0) while it lives; else, out of the
- * hit list, it goes back toward its fighter (func_800A6BE4) and is deleted once unkCC runs out or unkC8 falls under
- * 0x11. Then unkC0 steps toward the side it moved (within -4..4), the sphere takes the position and twice unkC8, and
+/* The special move 1's hitbox's tick: turns about its controller (SakuyamonSpecial1Hitbox_orbit) while it lives;
+ * else, out of the hit list, it goes back toward its fighter (SakuyamonSpecial1Hitbox_returnToFighter) and is deleted
+ * once brightness runs out or size falls under 0x11. Then tilt steps toward the side it moved (within -4..4), the
+ * sphere takes the position and twice size, and
  * the frame count goes on. The match depends on the clamp as one conditional expression. */
-void func_800A6778(Unk800A65F8 *this) {
-    Entity *owner;
+void SakuyamonSpecial1Hitbox_tick(SakuyamonSpecial1Hitbox *this) {
+    Entity *controller;
     s32 dx;
     s32 tilt;
     s32 size;
     s32 x, y, z;
 
-    owner = getEntityByHandle(this->handle);
-    if (owner != NULL) {
-        dx = func_800A6AB0(this, owner);
+    controller = getEntityByHandle(this->handle);
+    if (controller != NULL) {
+        dx = SakuyamonSpecial1Hitbox_orbit(this, controller);
     } else {
         removePart(&this->base);
-        dx = func_800A6BE4(this);
-        this->unkCC -= 4;
-        if (this->unkCC <= 0 || this->unkC8 < 0x11) {
+        dx = SakuyamonSpecial1Hitbox_returnToFighter(this);
+        this->brightness -= 4;
+        if (this->brightness <= 0 || this->size < 0x11) {
             entityDelete(&this->base.entity);
             return;
         }
     }
-    tilt = this->unkC0;
+    tilt = this->tilt;
     if (dx != 0) {
         if (dx < 0) {
             tilt--;
@@ -798,13 +811,15 @@ void func_800A6778(Unk800A65F8 *this) {
     this->base.part.position.vx = x;
     this->base.part.position.vy = y;
     this->base.part.position.vz = z;
-    this->unkC0 = tilt;
-    this->unkC4 = size;
-    this->base.part.radius = this->unkC8 << 1;
+    this->tilt = tilt;
+    this->animFrame = size;
+    this->base.part.radius = this->size << 1;
     this->frames++;
 }
 
-void func_800A68FC(Unk800A65F8 *this, CollisionSphere *sum) {
+/* On a fighter every 4th frame: the hit, a burst and hitsLeft down by 1 if guarded, else 2, leaving the list at 0;
+ * on a fighter object: the hit and leaving the list; else just the hit. */
+void SakuyamonSpecial1Hitbox_hit(SakuyamonSpecial1Hitbox *this, CollisionSphere *sum) {
     Entity *entity = sum->entity;
 
     if (entity == NULL) {
@@ -821,11 +836,11 @@ void func_800A68FC(Unk800A65F8 *this, CollisionSphere *sum) {
                                     2, 0x794CFF));
         if (Fighter_isGuarding((Fighter *)entity)) {
             soundControlPlaySound(&SOUND_CONTROL, 0xD, 0);
-            this->unkAC--;
+            this->hitsLeft--;
         } else {
-            this->unkAC -= 2;
+            this->hitsLeft -= 2;
         }
-        if (this->unkAC <= 0) {
+        if (this->hitsLeft <= 0) {
             removePart(&this->base);
             this->handle = 0;
         }
@@ -842,17 +857,17 @@ void func_800A68FC(Unk800A65F8 *this, CollisionSphere *sum) {
     }
 }
 
-/* Advances Unk800A65F8 toward its rotated offset around owner's position and returns the x step. */
-s32 func_800A6AB0(Unk800A65F8 *this, Entity *owner) {
+/* Moves the hitbox toward its rotated offset around the controller's position and returns the x step. */
+s32 SakuyamonSpecial1Hitbox_orbit(SakuyamonSpecial1Hitbox *this, Entity *controller) {
     VECTOR pos;
     VECTOR step;
     VECTOR target;
     VECTOR rotated;
     MATRIX m;
 
-    this->unkC8 += (100 - this->unkC8) >> 2;
+    this->size += (100 - this->size) >> 2;
     pos = this->position;
-    *(Vec3 *)&target = ((Unk800A6220 *)owner)->position;
+    *(Vec3 *)&target = ((SakuyamonSpecial1Controller *)controller)->position;
     this->angle += 0x40;
     matrixInitInverseRotationAxis(&m, &this->axis, this->angle);
     matrixTransformVec(&m, &rotated, &this->offset);
@@ -886,15 +901,15 @@ static inline void shrinkTo(s32 *value, s32 limit) {
     *value = (*value -= 2) < limit ? (*value -= 2) : limit;
 }
 
-/* Moves the sphere an eighth of the way back to its fighter's func_8007A650 point and returns that step's x; unkC8
- * drops by 2, by 4 while under the distance left, and never stays over it. */
-s32 func_800A6BE4(Unk800A65F8 *this) {
+/* Moves the sphere an eighth of the way back to its fighter's top (Fighter_getTopPosition) and returns that step's x;
+ * size drops by 2, by 4 while under the distance left, and never stays over it. */
+s32 SakuyamonSpecial1Hitbox_returnToFighter(SakuyamonSpecial1Hitbox *this) {
     VECTOR position = this->position;
     VECTOR delta;
     Vec3 target;
     s32 x, y, z;
 
-    func_8007A650(this->fighter, &target);
+    Fighter_getTopPosition(this->fighter, &target);
     /* The match depends on the vecSub shape: read both vectors whole, subtract, then store. */
     x = target.vx;
     y = target.vy;
@@ -905,7 +920,7 @@ s32 func_800A6BE4(Unk800A65F8 *this) {
     delta.vx = x;
     delta.vy = y;
     delta.vz = z;
-    shrinkTo(&this->unkC8, vecGetLength(&delta));
+    shrinkTo(&this->size, vecGetLength(&delta));
     delta.vx = (target.vx - position.vx) >> 3;
     delta.vy = (target.vy - position.vy) >> 3;
     delta.vz = (target.vz - position.vz) >> 3;
@@ -928,7 +943,8 @@ static inline void setTranslationSak(long *t, Vec3 *v) {
     t[2] = z;
 }
 
-void func_800A6CF4(Unk800A65F8 *this, Camera *camera) {
+/* Draws the hitbox's sprite (the 32x32 cell animFrame, mirrored by tilt) twice: opaque and additive. */
+void SakuyamonSpecial1Hitbox_draw(SakuyamonSpecial1Hitbox *this, Camera *camera) {
     MatrixWords m;
     PolyFT4Shape shape;
     void *packet;
@@ -942,16 +958,16 @@ void func_800A6CF4(Unk800A65F8 *this, Camera *camera) {
 
     ot = camera->ot.slots;
     zShift = camera->zShift;
-    scaleX = this->unkC8;
+    scaleX = this->size;
     packet = PRIM_BUFFER_FREE;
-    if (this->unkC0 < 0) {
+    if (this->tilt < 0) {
         scaleX = -scaleX;
     }
     setTranslationSak(m.m.t, (Vec3 *)&this->position);
     m.words[0] = (u16)scaleX;
     m.words[1] = 0;
     m.words[3] = 0;
-    scaleY = this->unkC8;
+    scaleY = this->size;
     m.words[4] = 0x1000;
     m.words[2] = (u16)scaleY;
     setModelMatrix(&m.m);
@@ -963,9 +979,9 @@ void func_800A6CF4(Unk800A65F8 *this, Camera *camera) {
     UV_BYTES(shape.uv0)[1] = 0xC0;
     UV_BYTES(shape.uv3)[1] = 0xDF;
     UV_BYTES(shape.uv2)[1] = 0xDF;
-    color = this->unkCC;
+    color = this->brightness;
     shape.flags = 9;
-    u = ((u8)this->unkC4 << 5) & 0xFF;
+    u = ((u8)this->animFrame << 5) & 0xFF;
     shape.color = color | (color << 8) | (color << 16);
     UV_BYTES(shape.uv2)[0] = u;
     UV_BYTES(shape.uv0)[0] = u;
@@ -981,30 +997,30 @@ void func_800A6CF4(Unk800A65F8 *this, Camera *camera) {
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
 }
 
-/* Builds an Unk800A6EB8 on the Unk800A65F8 of handle: its six points at that entity's position (at the origin
+/* Builds the special move 1's trail on the hitbox of handle: its six points at the hitbox's position (at the origin
  * without one). The match depends on reading the position's three words before storing any (as vecCopy does) and on
  * the loop walking a point pointer next to its index. */
-Unk800A6EB8 *func_800A6EB8(Unk800A6EB8 *this, s32 handle) {
-    Unk800A65F8 *parts;
+SakuyamonSpecial1Trail *SakuyamonSpecial1Trail_init(SakuyamonSpecial1Trail *this, s32 handle) {
+    SakuyamonSpecial1Hitbox *hitbox;
     VECTOR position;
-    Unk800A6EB8Point *point;
+    SakuyamonSpecial1TrailPoint *point;
     s32 x, y, z;
     s32 i;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_8006AF9C;
-    parts = (Unk800A65F8 *)getEntityByHandle(handle);
+    this->entity.vtable = &SAKUYAMON_SPECIAL1_TRAIL_VTABLE;
+    hitbox = (SakuyamonSpecial1Hitbox *)getEntityByHandle(handle);
     this->handle = handle;
-    this->unk1C = 0x80;
+    this->brightness = 0x80;
     this->vramY = 0;
-    if (parts != NULL) {
-        x = parts->position.vx;
-        y = parts->position.vy;
-        z = parts->position.vz;
+    if (hitbox != NULL) {
+        x = hitbox->position.vx;
+        y = hitbox->position.vy;
+        z = hitbox->position.vz;
         position.vx = x;
         position.vy = y;
         position.vz = z;
-        this->vramY = parts->vramY;
+        this->vramY = hitbox->vramY;
     } else {
         position.vx = 0;
         position.vy = 0;
@@ -1013,36 +1029,36 @@ Unk800A6EB8 *func_800A6EB8(Unk800A6EB8 *this, s32 handle) {
     }
     for (i = 0, point = this->points; i < 6; i++) {
         point->position = *(Vec3 *)&position; /* the three components, as a Vec3 */
-        point->unk10 = i & 7;
-        point->unk14 = 0;
+        point->animFrame = i & 7;
+        point->size = 0;
         point++;
     }
     return this;
 }
 
-/* Ticks an Unk800A6EB8: follows the Unk800A65F8 of handle (deleting itself once gone), updates its six trailing
+/* Ticks the special move 1's trail: follows the hitbox of handle (deleting itself once gone), updates its six trailing
  * points and their radii, and spawns a particle burst at the tail every 8 frames. */
-void func_800A6F8C(Entity *arg) {
-    Unk800A6EB8 *this = (Unk800A6EB8 *)arg;
-    Unk800A65F8 *parts;
+void SakuyamonSpecial1Trail_tick(Entity *arg) {
+    SakuyamonSpecial1Trail *this = (SakuyamonSpecial1Trail *)arg;
+    SakuyamonSpecial1Hitbox *hitbox;
     VECTOR prev;
     VECTOR diff;
     Vec3 *prevPos;
-    Unk800A6EB8Point *point;
+    SakuyamonSpecial1TrailPoint *point;
     s32 baseRadius;
     s32 prevRadius;
     s32 i;
     Entity *child;
 
-    parts = (Unk800A65F8 *)getEntityByHandle(this->handle);
-    if (parts == NULL) {
+    hitbox = (SakuyamonSpecial1Hitbox *)getEntityByHandle(this->handle);
+    if (hitbox == NULL) {
         entityDelete(&this->entity);
         return;
     }
-    prev = parts->position;
-    baseRadius = parts->unkC8;
+    prev = hitbox->position;
+    baseRadius = hitbox->size;
     *(Vec3 *)&this->unk28 = *(Vec3 *)&prev;
-    this->unk1C = parts->unkCC;
+    this->brightness = hitbox->brightness;
     prevRadius = baseRadius;
     prevPos = (Vec3 *)&prev;
     for (i = 0; i < 6; i++) {
@@ -1050,9 +1066,9 @@ void func_800A6F8C(Entity *arg) {
         s32 len;
 
         point = &this->points[i];
-        point->unk14 = ((12 - i) * baseRadius) / 12;
+        point->size = ((12 - i) * baseRadius) / 12;
         if (i == 0) {
-            point->unk14 = (point->unk14 * 3) >> 1;
+            point->size = (point->size * 3) >> 1;
         }
         {
             s32 x = point->position.vx;
@@ -1065,7 +1081,7 @@ void func_800A6F8C(Entity *arg) {
             diff.vy = y;
             diff.vz = z;
         }
-        step = point->unk14;
+        step = point->size;
         if (step < prevRadius) {
             step = prevRadius;
         }
@@ -1085,27 +1101,28 @@ void func_800A6F8C(Entity *arg) {
             point->position.vz = z;
         }
         prevPos = &point->position;
-        prevRadius = point->unk14;
-        point->unk10 = (point->unk10 + 1) & 7;
+        prevRadius = point->size;
+        point->animFrame = (point->animFrame + 1) & 7;
     }
-    if ((this->unk20 & 7) == 0) {
+    if ((this->frames & 7) == 0) {
         child = NEW_ENTITY(0x3C, ParticleBurst_init, 9, &this->points[5].position, 0x20, 4, 1, 0xFF4C79);
         entityAddSibling(&this->entity, child);
     }
-    this->unk20++;
+    this->frames++;
 }
 
-/* The draw of the entities of D_8006AF9C: func_800A7290, then func_800A7458. */
-void func_800A7254(Entity *this, s32 arg) {
-    func_800A7290((Unk800A6EB8 *)this, (Camera *)arg);
-    func_800A7458((Unk800A6EB8 *)this, (Camera *)arg);
+/* The special move 1's trail's draw: SakuyamonSpecial1Trail_drawHead, then SakuyamonSpecial1Trail_drawTail. */
+void SakuyamonSpecial1Trail_draw(Entity *this, s32 arg) {
+    SakuyamonSpecial1Trail_drawHead((SakuyamonSpecial1Trail *)this, (Camera *)arg);
+    SakuyamonSpecial1Trail_drawTail((SakuyamonSpecial1Trail *)this, (Camera *)arg);
 }
 
-void func_800A7290(Unk800A6EB8 *this, Camera *camera) {
+/* Draws point 0's 48x48 sprite, opaque and additive. */
+void SakuyamonSpecial1Trail_drawHead(SakuyamonSpecial1Trail *this, Camera *camera) {
     MatrixWords m;
     PolyFT4Shape shape;
     Vec3 *pos = &this->points[0].position;
-    s32 scale = this->points[0].unk14;
+    s32 scale = this->points[0].size;
     u_long *ot;
     s32 zShift;
     void *packet;
@@ -1134,17 +1151,17 @@ void func_800A7290(Unk800A6EB8 *this, Camera *camera) {
     shape.corners[2] = &SQUARE_CORNERS[2];
     shape.corners[3] = &SQUARE_CORNERS[3];
 
-    color = this->unk1C;
+    color = this->brightness;
     shape.flags = 9;
     shape.color = color | (color << 8) | (color << 16);
 
-    u = ((this->points[0].unk10 & 3) * 3) << 4;
+    u = ((this->points[0].animFrame & 3) * 3) << 4;
     UV_BYTES(shape.uv2)[0] = u;
     UV_BYTES(shape.uv0)[0] = u;
     UV_BYTES(shape.uv3)[0] = u + 0x2F;
     UV_BYTES(shape.uv1)[0] = u + 0x2F;
 
-    v = (((this->points[0].unk10 & 4) * 3) << 2) + 0x40;
+    v = (((this->points[0].animFrame & 4) * 3) << 2) + 0x40;
     UV_BYTES(shape.uv1)[1] = v;
     vramY = this->vramY;
     UV_BYTES(shape.uv0)[1] = v;
@@ -1163,11 +1180,12 @@ void func_800A7290(Unk800A6EB8 *this, Camera *camera) {
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
 }
 
-void func_800A7458(Unk800A6EB8 *this, Camera *camera) {
+/* Draws points 1 to 5 the same way. */
+void SakuyamonSpecial1Trail_drawTail(SakuyamonSpecial1Trail *this, Camera *camera) {
     PolyFT4Shape shape0;
     PolyFT4Shape shape1;
     MatrixWords matrix;
-    Unk800A6EB8Point *point;
+    SakuyamonSpecial1TrailPoint *point;
     void *packet;
     s32 zShift;
     u_long *ot;
@@ -1196,7 +1214,7 @@ void func_800A7458(Unk800A6EB8 *this, Camera *camera) {
     matrix.m.t[0] = 0;
     matrix.m.t[1] = 0;
     matrix.m.t[2] = 0;
-    color = this->unk1C;
+    color = this->brightness;
     shape0.color = shape1.color = color | (color << 8) | (color << 16);
     vramY = this->vramY;
     shape0.clut = getClut(0x1C0, vramY + 0xF8);
@@ -1209,7 +1227,7 @@ void func_800A7458(Unk800A6EB8 *this, Camera *camera) {
 
         point = &this->points[i];
         one = 0x1000;
-        s = point->unk14;
+        s = point->size;
         x = point->position.vx;
         y = point->position.vy;
         z = point->position.vz;
@@ -1222,26 +1240,28 @@ void func_800A7458(Unk800A6EB8 *this, Camera *camera) {
         matrix.words[0] = s & 0xFFFF;
         matrix.words[2] = s & 0xFFFF;
         setModelMatrix(&matrix.m);
-        unk10 = point->unk10;
+        unk10 = point->animFrame;
         u = (unk10 & 3) * 48;
         UV_BYTES(shape0.uv0)[0] = UV_BYTES(shape0.uv2)[0] = UV_BYTES(shape1.uv0)[0] = UV_BYTES(shape1.uv2)[0] = u;
-        UV_BYTES(shape0.uv1)[0] = UV_BYTES(shape0.uv3)[0] = UV_BYTES(shape1.uv1)[0] = UV_BYTES(shape1.uv3)[0] = u + 0x2F;
+        UV_BYTES(shape0.uv1)[0] = UV_BYTES(shape0.uv3)[0] = UV_BYTES(shape1.uv1)[0] = UV_BYTES(shape1.uv3)[0] =
+            u + 0x2F;
         v = ((unk10 & 4) * 12) + 0x40;
         UV_BYTES(shape0.uv0)[1] = UV_BYTES(shape0.uv1)[1] = UV_BYTES(shape1.uv0)[1] = UV_BYTES(shape1.uv1)[1] = v;
-        UV_BYTES(shape0.uv2)[1] = UV_BYTES(shape0.uv3)[1] = UV_BYTES(shape1.uv2)[1] = UV_BYTES(shape1.uv3)[1] = v + 0x2F;
+        UV_BYTES(shape0.uv2)[1] = UV_BYTES(shape0.uv3)[1] = UV_BYTES(shape1.uv2)[1] = UV_BYTES(shape1.uv3)[1] =
+            v + 0x2F;
         packet = buildPolyFT4(&shape0, packet, ot, zShift + 1);
         packet = buildPolyFT4(&shape1, packet, ot, zShift);
     }
     PRIM_BUFFER_FREE = packet;
 }
 
-/* Builds an Unk800A7694 on side (0 or 1) of the Unk800A6EB8 of handle, with identity matrices. */
-Unk800A7694 *func_800A7694(Unk800A7694 *this, s32 handle, s32 side) {
-    Unk800A6EB8 *parent;
+/* Builds the special move 1's effect on side (0 or 1) of the trail of handle, with identity matrices. */
+SakuyamonSpecial1Effect *SakuyamonSpecial1Effect_init(SakuyamonSpecial1Effect *this, s32 handle, s32 side) {
+    SakuyamonSpecial1Trail *parent;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_8006AF74;
-    parent = (Unk800A6EB8 *)getEntityByHandle(handle);
+    this->entity.vtable = &SAKUYAMON_SPECIAL1_EFFECT_VTABLE;
+    parent = (SakuyamonSpecial1Trail *)getEntityByHandle(handle);
     this->handle = handle;
     this->unk1C.words[0] = 0x1000;
     this->unk1C.words[1] = 0;
@@ -1260,8 +1280,8 @@ Unk800A7694 *func_800A7694(Unk800A7694 *this, s32 handle, s32 side) {
     this->unk3C.words[6] = 0;
     this->unk3C.words[7] = 0;
     this->side = side & 1;
-    this->unk60 = 0x80;
-    this->unk64 = 0;
+    this->brightness = 0x80;
+    this->animFrame = 0;
     this->unk68 = 0;
     this->unk6C = 0;
     this->frames = 0;
@@ -1273,9 +1293,10 @@ Unk800A7694 *func_800A7694(Unk800A7694 *this, s32 handle, s32 side) {
     return this;
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/sakuyamon", func_800A7768);
+INCLUDE_ASM("game/nonmatchings/fighters/sakuyamon", SakuyamonSpecial1Effect_tick);
 
-void func_800A79D0(Unk800A7694 *this, Camera *camera) {
+/* Draws two pairs of 32x96 quads, z +-0x30 (+-0x10 on side 1), with each of its matrices. */
+void SakuyamonSpecial1Effect_draw(SakuyamonSpecial1Effect *this, Camera *camera) {
     SVECTOR corners0[4];
     SVECTOR corners1[4];
     PolyFT4Shape shape0;
@@ -1330,7 +1351,7 @@ void func_800A79D0(Unk800A7694 *this, Camera *camera) {
     shape0.corners[3] = &corners0[3];
     shape0.color = 0x808080;
 
-    u = ((this->side << 7) + (this->unk64 << 4)) & 0xFF;
+    u = ((this->side << 7) + (this->animFrame << 4)) & 0xFF;
     vramY = this->vramY;
     UV_BYTES(shape0.uv0)[0] = UV_BYTES(shape0.uv2)[0] = u;
     UV_BYTES(shape0.uv1)[0] = UV_BYTES(shape0.uv3)[0] = u + 0xF;
@@ -1362,19 +1383,20 @@ void func_800A79D0(Unk800A7694 *this, Camera *camera) {
     PRIM_BUFFER_FREE = packet;
 }
 
-/* Builds the entity func_800A5F94 spawns: a hit part (damage word 0x800001, radius 0) at position on the fighter's
- * side, starting from point. */
-Unk800A7F88 *func_800A7C90(Unk800A7F88 *this, Fighter *fighter, VECTOR *point, Vec3 *position) {
+/* Builds the entity Sakuyamon_spawnSpecial2Hitbox spawns: a hit part (damage word 0x800001, radius 0) at position on
+ * the fighter's side, starting from point. */
+SakuyamonSpecial2Hitbox *SakuyamonSpecial2Hitbox_init(SakuyamonSpecial2Hitbox *this, Fighter *fighter, VECTOR *point,
+                                                      Vec3 *position) {
     s32 sx, sy, sz;
     s32 x, y, z;
-    Fight *list;
+    Fight *fight;
 
     entityInit(&this->entity, ENTITY_KIND_FIGHTER_OBJECT);
     /* ZERO_VECTOR is a VECTOR; only its first three words are read here */
-    Hit_init(&this->unk18, fighter, 0x800001, (Vec3 *)&ZERO_VECTOR, 0);
-    this->unk18.vtable = D_8006AF2C;
-    this->entity.vtable = &D_8006AF4C;
-    CollisionSphere_init(&this->part, position, 0, &this->unk18);
+    Hit_init(&this->hit, fighter, 0x800001, (Vec3 *)&ZERO_VECTOR, 0);
+    this->hit.vtable = SAKUYAMON_SPECIAL2_HITBOX_HIT_VTABLE;
+    this->entity.vtable = &SAKUYAMON_SPECIAL2_HITBOX_VTABLE;
+    CollisionSphere_init(&this->part, position, 0, &this->hit);
     this->fighterHandle = entityGetHandle(&fighter->entity);
     sx = point->vx;
     sy = point->vy;
@@ -1385,86 +1407,87 @@ Unk800A7F88 *func_800A7C90(Unk800A7F88 *this, Fighter *fighter, VECTOR *point, V
     x = position->vx;
     y = position->vy;
     z = position->vz;
-    this->unkA4 = 0;
-    this->unkA8 = 0;
-    this->unkAC = 0;
-    this->unkB0 = 0;
+    this->animFrame = 0;
+    this->size = 0;
+    this->state = 0;
+    this->frames = 0;
     this->unk94.vx = x;
     this->unk94.vy = y;
     this->unk94.vz = z;
     this->vramY = Fighter_getVramY(fighter);
-    list = Fighter_getScene(fighter);
+    fight = Fighter_getScene(fighter);
     if (Fighter_getSide(fighter) == 0) {
-        Fight_addSide0Shape(list, &this->part.link);
+        Fight_addSide0Shape(fight, &this->part.link);
     } else {
-        Fight_addSide1Shape(list, &this->part.link);
+        Fight_addSide1Shape(fight, &this->part.link);
     }
     this->part.entity = &this->entity;
     return this;
 }
 
-void func_800A7DD4(Unk800A7F88 *this, s32 arg) {
+/* State 0: eases to the hand while the move lasts, else fades (2); state 1: ring and sweep, deleted at frame
+ * 17; state 2: shrinks, deleted at 0. */
+void SakuyamonSpecial2Hitbox_tick(SakuyamonSpecial2Hitbox *this, s32 arg) {
     Fighter *fighter = (Fighter *)getEntityByHandle(this->fighterHandle);
 
-    switch (this->unkAC) {
+    switch (this->state) {
     case 0:
         if (fighter != NULL && !Fighter_isAttackIdle(fighter)) {
             this->start.vx += (this->unk94.vx - this->start.vx) >> 2;
             this->start.vy += (this->unk94.vy - this->start.vy) >> 2;
             this->start.vz += (this->unk94.vz - this->start.vz) >> 2;
-            this->unkA8 += (0x40 - this->unkA8) >> 2;
+            this->size += (0x40 - this->size) >> 2;
             this->part.position.vx = this->start.vx;
             this->part.position.vy = this->start.vy;
             this->part.position.vz = this->start.vz;
-            this->part.radius = this->unkA8;
+            this->part.radius = this->size;
         } else {
             ListNode *link = &this->part.link;
             this->part.link.next->prev = this->part.link.prev;
             link->prev->next = this->part.link.next;
             this->part.link.next = link;
             this->part.link.prev = link;
-            this->unkAC = 2;
+            this->state = 2;
         }
         break;
     case 1:
-        func_800A8150(this, arg);
-        func_800A7FEC(this);
-        if (this->unkB0 >= 17) {
+        SakuyamonSpecial2Hitbox_spawnEffects(this, arg);
+        SakuyamonSpecial2Hitbox_sweep(this);
+        if (this->frames >= 17) {
             goto delete;
         }
         break;
     case 2:
-        if ((this->unkA8 -= 2) <= 0) {
+        if ((this->size -= 2) <= 0) {
             goto delete;
         }
         break;
     }
-    this->unkA4 = this->unkB0 & 7;
-    this->unkB0++;
+    this->animFrame = this->frames & 7;
+    this->frames++;
     return;
 
 delete:
     entityDelete(&this->entity);
 }
 
-/* The second base's Hit_apply with arg, then disables the part when getHitFighter finds an entity in arg and 0xAC is
- * 0. */
-void func_800A7F88(Unk800A7F88 *this, void *arg) {
-    Hit_apply(&this->unk18, arg);
-    if (getHitFighter(arg) != NULL && this->unkAC == 0) {
+/* The hit's Hit_apply with arg, then disables the part when getHitFighter finds an entity in arg and state is 0. */
+void SakuyamonSpecial2Hitbox_hit(SakuyamonSpecial2Hitbox *this, void *arg) {
+    Hit_apply(&this->hit, arg);
+    if (getHitFighter(arg) != NULL && this->state == 0) {
         this->part.flags.bits.disabled = 1;
     }
 }
 
-/* Moves the part to start + unk94 * unkB0 / 4, scales its radius to |unk94| * unkB0 / 4, and disables it when unkB0
- * is not a multiple of 4. */
-void func_800A7FEC(Unk800A7F88 *this) {
+/* Moves the part to start + unk94 * frames / 4, scales its radius to |unk94| * frames / 4, and disables it when
+ * frames is not a multiple of 4. */
+void SakuyamonSpecial2Hitbox_sweep(SakuyamonSpecial2Hitbox *this) {
     Vec3 pos;
     s32 step;
     s32 r;
 
     r = vecGetLength((VECTOR *)&this->unk94) * 4;
-    step = this->unkB0;
+    step = this->frames;
     r = (r * step) / 16;
     pos.vx = this->start.vx + (this->unk94.vx * step) / 4;
     pos.vy = this->start.vy + (this->unk94.vy * step) / 4;
@@ -1476,34 +1499,34 @@ void func_800A7FEC(Unk800A7F88 *this) {
     this->part.flags.bits.disabled = (step & 3) != 0;
 }
 
-/* Keeps vec at 0x94, clears 0xA8 and 0xB0, counts the call in 0xAC, and sets the second base's vector to
- * vec's unit direction with x doubled, y quadrupled and z cleared, and its word at 0x8 to unk8. */
-void func_800A80B4(Unk800A7F88 *this, VECTOR *vec, s32 unk8) {
+/* Keeps velocity at 0x94, clears 0xA8 and 0xB0, counts the call in 0xAC, and sets the second base's vector to
+ * velocity's unit direction with x doubled, y quadrupled and z cleared, and its word at 0x8 to damage. */
+void SakuyamonSpecial2Hitbox_throw(SakuyamonSpecial2Hitbox *this, VECTOR *velocity, s32 damage) {
     VECTOR dir;
     s32 x, y, z;
 
-    x = vec->vx;
-    y = vec->vy;
-    z = vec->vz;
-    this->unkA8 = 0;
-    this->unkB0 = 0;
+    x = velocity->vx;
+    y = velocity->vy;
+    z = velocity->vz;
+    this->size = 0;
+    this->frames = 0;
     this->unk94.vx = x;
     this->unk94.vy = y;
     this->unk94.vz = z;
-    this->unkAC++;
-    vecNormalize(&dir, vec);
+    this->state++;
+    vecNormalize(&dir, velocity);
     dir.vx <<= 1;
     dir.vy <<= 2;
     dir.vz = 0;
-    Hit_setKnockback(&this->unk18, &dir);
-    Hit_set(&this->unk18, unk8, 0);
+    Hit_setKnockback(&this->hit, &dir);
+    Hit_set(&this->hit, damage, 0);
 }
 
-struct Unk800A83E0 *func_800A83E0(struct Unk800A83E0 *this, Vec3 *position, Vec3 *velocity, Vec3 *target,
-                                  s32 steerFrames, s32 vramY);
+struct SakuyamonSpecial2Effect *SakuyamonSpecial2Effect_init(struct SakuyamonSpecial2Effect *this, Vec3 *position,
+                                                             Vec3 *velocity, Vec3 *target, s32 steerFrames, s32 vramY);
 
-/* Spawns a ring of 8 Unk800A83E0 projectiles around the axis of unk94, rotated by unkB0 * 0x80 + i * 0x200. */
-void func_800A8150(Unk800A7F88 *this, s32 arg) {
+/* Spawns a ring of 8 special move 2 effects around the axis of unk94, rotated by frames * 0x80 + i * 0x200. */
+void SakuyamonSpecial2Hitbox_spawnEffects(SakuyamonSpecial2Hitbox *this, s32 arg) {
     VECTOR baseVel;
     VECTOR axis;
     MATRIX m;
@@ -1515,25 +1538,26 @@ void func_800A8150(Unk800A7F88 *this, s32 arg) {
     vecNormalize(&axis, dir);
     matrixInitRotationZ(&m, 0x280);
     matrixTransformVec(&m, &baseVel, dir);
-    angle = this->unkB0 << 7;
+    angle = this->frames << 7;
     for (i = 0; i < 8; i++) {
         Entity *child;
 
         matrixInitInverseRotationAxis(&m, &axis, angle);
         matrixTransformVec(&m, &vel, &baseVel);
-        child = NEW_ENTITY(0x60, func_800A83E0, &this->start, (Vec3 *)&vel, (Vec3 *)dir, 17 - this->unkB0,
+        child = NEW_ENTITY(0x60, SakuyamonSpecial2Effect_init, &this->start, (Vec3 *)&vel, (Vec3 *)dir,
+                           17 - this->frames,
                            this->vramY);
         entityAddSibling(&this->entity, child);
         angle += 0x200;
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006AC5C);
+INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL2_HITBOX_CORNERS);
 
-extern SVECTOR D_8006AC5C[4];
+extern SVECTOR SAKUYAMON_SPECIAL2_HITBOX_CORNERS[4];
 
-/* Draws Unk800A7F88's sprite quad at start scaled by unkA8, selecting the 48x48 frame from unkA4. */
-void func_800A8274(Unk800A7F88 *this, Camera *camera) {
+/* Draws the special move 2's hitbox's sprite quad at start scaled by size, the 48x48 cell of animFrame. */
+void SakuyamonSpecial2Hitbox_draw(SakuyamonSpecial2Hitbox *this, Camera *camera) {
     MatrixWords m;
     PolyFT4Shape shape;
     u_long *ot;
@@ -1543,7 +1567,7 @@ void func_800A8274(Unk800A7F88 *this, Camera *camera) {
     u8 u;
     u8 v;
     s32 vramY;
-    s32 scale = this->unkA8;
+    s32 scale = this->size;
 
     if (scale <= 0) {
         return;
@@ -1559,12 +1583,12 @@ void func_800A8274(Unk800A7F88 *this, Camera *camera) {
     m.words[4] = 0x1000;
     setModelMatrix(&m.m);
     shape.flags = 0;
-    shape.corners[0] = &D_8006AC5C[0];
-    shape.corners[1] = &D_8006AC5C[1];
-    shape.corners[2] = &D_8006AC5C[2];
-    shape.corners[3] = &D_8006AC5C[3];
+    shape.corners[0] = &SAKUYAMON_SPECIAL2_HITBOX_CORNERS[0];
+    shape.corners[1] = &SAKUYAMON_SPECIAL2_HITBOX_CORNERS[1];
+    shape.corners[2] = &SAKUYAMON_SPECIAL2_HITBOX_CORNERS[2];
+    shape.corners[3] = &SAKUYAMON_SPECIAL2_HITBOX_CORNERS[3];
     shape.color = 0x808080;
-    unkA4 = this->unkA4;
+    unkA4 = this->animFrame;
     u = (unkA4 & 3) * 48;
     UV_BYTES(shape.uv2)[0] = u;
     UV_BYTES(shape.uv0)[0] = u;
@@ -1581,11 +1605,11 @@ void func_800A8274(Unk800A7F88 *this, Camera *camera) {
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
 }
 
-extern EntityVtable D_8006AF04;
+extern EntityVtable SAKUYAMON_SPECIAL2_EFFECT_VTABLE;
 
-/* The entity class of vtable D_8006AF04 (0x60 bytes) that func_800A8150 spawns: it moves by its velocity, steered
- * toward its steer vector for steerFrames ticks (func_800A84E4), growing and fading. */
-typedef struct Unk800A83E0 {
+/* The special move 2's effect (0x60 bytes) that SakuyamonSpecial2Hitbox_spawnEffects spawns: it moves by its velocity,
+ * steered toward its steer vector for steerFrames ticks (SakuyamonSpecial2Effect_tick), growing and fading. */
+typedef struct SakuyamonSpecial2Effect {
     /* 0x00 */ Entity entity;
     /* 0x18 */ Vec3 position;
     /* 0x24 */ s32 positionPad;
@@ -1598,16 +1622,16 @@ typedef struct Unk800A83E0 {
     /* 0x50 */ s32 angle;        /* the velocity's (ratan2) */
     /* 0x54 */ s32 brightness;   /* 0xFF at first, - 12 a tick; the entity deletes itself at 0 */
     /* 0x58 */ s32 steerFrames;  /* at least 1 */
-    /* 0x5C */ s32 unk5C;  /* the spawner's vramY */
-} Unk800A83E0;
+    /* 0x5C */ s32 vramY;  /* the spawner's vramY */
+} SakuyamonSpecial2Effect;
 
 /* Builds the entity at position with velocity, steering toward target for steerFrames ticks (at least 1). The match
  * depends on each vector read whole into its own block's locals before it is stored (as vecCopy and vecSub do) and
  * on the clamp written as a conditional expression. */
-Unk800A83E0 *func_800A83E0(Unk800A83E0 *this, Vec3 *position, Vec3 *velocity, Vec3 *target, s32 steerFrames,
-                           s32 arg5) {
+SakuyamonSpecial2Effect *SakuyamonSpecial2Effect_init(SakuyamonSpecial2Effect *this, Vec3 *position, Vec3 *velocity,
+                                                      Vec3 *target, s32 steerFrames, s32 vramY) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_8006AF04;
+    this->entity.vtable = &SAKUYAMON_SPECIAL2_EFFECT_VTABLE;
     {
         s32 x = position->vx;
         s32 y = position->vy;
@@ -1643,13 +1667,13 @@ Unk800A83E0 *func_800A83E0(Unk800A83E0 *this, Vec3 *position, Vec3 *velocity, Ve
     this->angle = ratan2(velocity->vy, velocity->vx);
     this->brightness = 0xFF;
     this->steerFrames = steerFrames > 0 ? steerFrames : 1;
-    this->unk5C = arg5;
+    this->vramY = vramY;
     return this;
 }
 
 /* Moves by velocity, steers toward steer for steerFrames (else damps velocity by 1/4), grows size by 4, advances
  * animFrame, fades brightness by 12, and deletes itself at 0. */
-void func_800A84E4(Unk800A83E0 *this) {
+void SakuyamonSpecial2Effect_tick(SakuyamonSpecial2Effect *this) {
     s32 x = this->position.vx, y = this->position.vy, z = this->position.vz;
     s32 vx = this->velocity.vx, vy = this->velocity.vy, vz = this->velocity.vz;
 
@@ -1688,7 +1712,8 @@ void func_800A84E4(Unk800A83E0 *this) {
     }
 }
 
-void func_800A86A8(Unk800A83E0 *this, Camera *camera) {
+/* Draws its 48x48 cell turned by angle and scaled by size, tinted by brightness, semi-transparent under 0x40. */
+void SakuyamonSpecial2Effect_draw(SakuyamonSpecial2Effect *this, Camera *camera) {
     MatrixWords m;
     PolyFT4Shape shape;
     MATRIX *mp;
@@ -1731,7 +1756,7 @@ void func_800A86A8(Unk800A83E0 *this, Camera *camera) {
     UV_BYTES(shape.uv3)[1] = v + 0x2F;
     UV_BYTES(shape.uv2)[1] = v + 0x2F;
     brightness = this->brightness;
-    vramY = this->unk5C;
+    vramY = this->vramY;
     shape.color = brightness | (brightness << 8) | ((brightness - (brightness >> 2) + 0x3F) << 16);
     shape.clut = getClut(0x1C0, vramY + 0xFA);
     shape.tpage = getTPage(0, 1, 0x1C0, vramY);
@@ -1752,11 +1777,11 @@ SakuyamonSpecial3Effect *SakuyamonSpecial3Effect_init(SakuyamonSpecial3Effect *t
     this->position.vy = 0;
     this->position.vz = 0;
     this->position.pad = 0;
-    this->unk2C = 0;
-    this->unk30 = 0;
+    this->radius = 0;
+    this->height = 0;
     this->unk34 = 0;
-    this->unk38 = 0;
-    this->unk3C = 0;
+    this->angle = 0;
+    this->animFrame = 0;
     this->state = 0;
     this->frames = 0;
     this->vramY = Fighter_getVramY(fighter);
@@ -1764,11 +1789,12 @@ SakuyamonSpecial3Effect *SakuyamonSpecial3Effect_init(SakuyamonSpecial3Effect *t
 }
 
 s32 Fighter_isInvulnerable(Fighter *this);
-Unk800A9944 *func_800A926C(Unk800A9944 *this, Fighter *fighter, Vec3 *position);
+SakuyamonSpecial3Hitbox *SakuyamonSpecial3Hitbox_init(SakuyamonSpecial3Hitbox *this, Fighter *fighter, Vec3 *position);
 
 /* Ticks the special move 3 effect: tracks node 19 while state < 3 (jumping to state 3 if the fighter stops attacking,
- * leaves the ground, or enters body state 0x13), steps unk2C/unk30/unk34 through states 0..3, spawns func_800A926C
- * and deletes itself once unk2C <= 0, holds a nearby vulnerable opponent, and advances unk3C, unk38, and frames. */
+ * leaves the ground, or enters body state 0x13), steps radius/height/unk34 through states 0..3, spawns the
+ * hitbox and deletes itself once radius <= 0, holds a nearby vulnerable opponent, and advances animFrame, angle, and
+ * frames. */
 void SakuyamonSpecial3Effect_tick(SakuyamonSpecial3Effect *this) {
     s32 done = 0;
     Fighter *opponent;
@@ -1778,21 +1804,21 @@ void SakuyamonSpecial3Effect_tick(SakuyamonSpecial3Effect *this) {
         done = 1;
     }
     if (this->state < 3) {
-        Fighter_getNodePosition(this->fighter, &this->position, 19, &D_8006B198);
+        Fighter_getNodePosition(this->fighter, &this->position, 19, &SAKUYAMON_SPECIAL3_NODE_OFFSET);
         if (done != 0) {
             this->state = 3;
         }
     }
     switch (this->state) {
     case 0:
-        this->unk2C += (0x308 - this->unk2C) >> 3;
-        if (this->unk2C >= 0x300) {
+        this->radius += (0x308 - this->radius) >> 3;
+        if (this->radius >= 0x300) {
             this->state = 1;
         }
         break;
     case 1:
-        this->unk30 += (0x304 - this->unk30) >> 2;
-        if (this->unk30 > 0x200) {
+        this->height += (0x304 - this->height) >> 2;
+        if (this->height > 0x200) {
             this->unk34 += (0x308 - this->unk34) >> 3;
         }
         if (this->frames >= 0x3D) {
@@ -1800,18 +1826,18 @@ void SakuyamonSpecial3Effect_tick(SakuyamonSpecial3Effect *this) {
         }
         break;
     case 2:
-        this->unk2C += 0x10;
-        if (this->unk2C >= 0x380) {
+        this->radius += 0x10;
+        if (this->radius >= 0x380) {
             this->state = 3;
         }
         break;
     case 3:
-        this->unk30 -= this->unk30 >> 2;
-        this->unk2C = (this->unk2C - (this->unk30 >> 2)) >> 1;
-        if (this->unk2C <= 0) {
+        this->height -= this->height >> 2;
+        this->radius = (this->radius - (this->height >> 2)) >> 1;
+        if (this->radius <= 0) {
             Entity *child = allocEntityMemory(0xD8);
             if (child != NULL) {
-                func_800A926C(entityOperatorNewAt(0xD8, child), this->fighter, (Vec3 *)&this->position);
+                SakuyamonSpecial3Hitbox_init(entityOperatorNewAt(0xD8, child), this->fighter, (Vec3 *)&this->position);
             }
             entityAddSibling(&this->entity, child);
             if (this != NULL) {
@@ -1828,7 +1854,7 @@ void SakuyamonSpecial3Effect_tick(SakuyamonSpecial3Effect *this) {
         Vec3 diff;
         s32 x, y, z;
 
-        func_8007A650(opponent, &diff);
+        Fighter_getTopPosition(opponent, &diff);
         x = diff.vx;
         y = diff.vy;
         z = diff.vz;
@@ -1838,29 +1864,29 @@ void SakuyamonSpecial3Effect_tick(SakuyamonSpecial3Effect *this) {
         diff.vx = x;
         diff.vy = y;
         diff.vz = z;
-        if (abs(diff.vx) < this->unk2C + reach && abs(diff.vy) < reach) {
+        if (abs(diff.vx) < this->radius + reach && abs(diff.vy) < reach) {
             Fighter_hold(opponent, 4);
         }
     }
-    this->unk3C++;
-    if (this->unk3C >= 6) {
-        this->unk3C = 0;
+    this->animFrame++;
+    if (this->animFrame >= 6) {
+        this->animFrame = 0;
     }
-    this->unk38 += 0x20;
+    this->angle += 0x20;
     this->frames++;
 }
 
 /* The draw of the entities of SAKUYAMON_SPECIAL3_EFFECT_VTABLE: SakuyamonSpecial3Effect_drawDisc, then
- * func_800A8F80. */
+ * SakuyamonSpecial3Effect_drawCylinders. */
 void SakuyamonSpecial3Effect_draw(Entity *this, s32 arg) {
     SakuyamonSpecial3Effect_drawDisc(this, arg);
-    func_800A8F80(this, arg);
+    SakuyamonSpecial3Effect_drawCylinders(this, arg);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006AC7C);
+INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL3_DISC_GRID);
 
 /* The 3 by 3 grid of points the four quads of SakuyamonSpecial3Effect_drawDisc span. */
-extern SVECTOR D_8006AC7C[3][3];
+extern SVECTOR SAKUYAMON_SPECIAL3_DISC_GRID[3][3];
 
 static inline void setMatrixTranslation(long *t, VECTOR *v) {
     s32 x = v->vx;
@@ -1873,7 +1899,7 @@ static inline void setMatrixTranslation(long *t, VECTOR *v) {
 }
 
 /* Draws the special move 3 effect's disc: a 2 by 2 grid of quads (one 64 by 64 picture) turned four times by a
- * quarter about y, scaled by unk2C and turned by unk38, then again tinted and turned the other way. */
+ * quarter about y, scaled by radius and turned by angle, then again tinted and turned the other way. */
 void SakuyamonSpecial3Effect_drawDisc(Entity *arg, s32 cameraArg) {
     SakuyamonSpecial3Effect *this = (SakuyamonSpecial3Effect *)arg;
     Camera *camera = (Camera *)cameraArg;
@@ -1920,10 +1946,10 @@ void SakuyamonSpecial3Effect_drawDisc(Entity *arg, s32 cameraArg) {
         while (column < 2) {
             u8 u = column * 32;
 
-            shape->corners[0] = &D_8006AC7C[row][column];
-            shape->corners[1] = &D_8006AC7C[row][column + 1];
-            shape->corners[2] = &D_8006AC7C[row + 1][column];
-            shape->corners[3] = &D_8006AC7C[row + 1][column + 1];
+            shape->corners[0] = &SAKUYAMON_SPECIAL3_DISC_GRID[row][column];
+            shape->corners[1] = &SAKUYAMON_SPECIAL3_DISC_GRID[row][column + 1];
+            shape->corners[2] = &SAKUYAMON_SPECIAL3_DISC_GRID[row + 1][column];
+            shape->corners[3] = &SAKUYAMON_SPECIAL3_DISC_GRID[row + 1][column + 1];
             UV_BYTES(shape->uv0)[0] = UV_BYTES(shape->uv2)[0] = u;
             UV_BYTES(shape->uv1)[0] = UV_BYTES(shape->uv3)[0] = u | 0x1F; /* the game ors the 31 in */
             shape->color = 0x4080FF;
@@ -1937,14 +1963,14 @@ void SakuyamonSpecial3Effect_drawDisc(Entity *arg, s32 cameraArg) {
         }
         row = nextRow;
     }
-    scale = this->unk2C;
+    scale = this->radius;
     m.words[0] = 0x1000;
     m.words[1] = 0;
     m.words[2] = 0x1000;
     m.words[3] = 0;
     m.words[4] = 0x1000;
     setMatrixTranslation(m.m.t, &this->position);
-    angle = this->unk38;
+    angle = this->angle;
     matrixScale(&m.m, scale, scale, scale);
     matrixRotateY(&m.m, angle);
     for (i = 0; i < 4; i++) {
@@ -1972,11 +1998,11 @@ void SakuyamonSpecial3Effect_drawDisc(Entity *arg, s32 cameraArg) {
 }
 
 
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006ACC4);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006ACCC);
+INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL3_FRAME_U);
+INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL3_FRAME_V);
 
-extern const u8 D_8006ACC4[];
-extern const u8 D_8006ACCC[];
+extern const u8 SAKUYAMON_SPECIAL3_FRAME_U[];
+extern const u8 SAKUYAMON_SPECIAL3_FRAME_V[];
 
 static inline void setIdentityAtSK(MatrixWords *m, VECTOR *pos, s32 one) {
     s32 x = pos->vx;
@@ -1992,7 +2018,9 @@ static inline void setIdentityAtSK(MatrixWords *m, VECTOR *pos, s32 one) {
     m->m.t[2] = z;
 }
 
-void func_800A8F80(Entity *arg, s32 cameraArg) {
+/* Draws 3 rings of 12 quads about y around the position, height tall, scaled from radius, turned by angle
+ * each way. */
+void SakuyamonSpecial3Effect_drawCylinders(Entity *arg, s32 cameraArg) {
     SakuyamonSpecial3Effect *this = (SakuyamonSpecial3Effect *)arg;
     Camera *camera = (Camera *)cameraArg;
     s32 scales[5];
@@ -2017,8 +2045,8 @@ void func_800A8F80(Entity *arg, s32 cameraArg) {
     packet = PRIM_BUFFER_FREE;
     ot = camera->ot.slots;
     zShift = camera->zShift;
-    unk2C = this->unk2C;
-    unk30 = this->unk30;
+    unk2C = this->radius;
+    unk30 = this->height;
     unk34 = this->unk34;
     memset(scales, 0, sizeof(scales));
 
@@ -2045,10 +2073,10 @@ void func_800A8F80(Entity *arg, s32 cameraArg) {
     shape.corners[3] = &corners[3];
     shape.color = 0x4C102C;
 
-    unk3C = this->unk3C;
+    unk3C = this->animFrame;
     vramY = this->vramY;
-    u = D_8006ACC4[unk3C];
-    v = D_8006ACCC[unk3C];
+    u = SAKUYAMON_SPECIAL3_FRAME_U[unk3C];
+    v = SAKUYAMON_SPECIAL3_FRAME_V[unk3C];
     shape.clut = getClut(0x1C0, vramY + 0xFD);
     UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = u;
     UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = u + 0x1F;
@@ -2058,7 +2086,7 @@ void func_800A8F80(Entity *arg, s32 cameraArg) {
     shape.flags = 9;
 
     setIdentityAtSK(&matrix, &this->position, one);
-    angles[0] = (-this->unk38) >> 1;
+    angles[0] = (-this->angle) >> 1;
     angles[1] = -angles[0];
 
     for (i = 0; i < 5; i++) {
@@ -2078,12 +2106,12 @@ void func_800A8F80(Entity *arg, s32 cameraArg) {
     PRIM_BUFFER_FREE = packet;
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006ACD4);
+INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL3_HITBOX_GRID);
 
-void func_800A94D0(Unk800A9944 *this);
+void SakuyamonSpecial3Hitbox_playSound(SakuyamonSpecial3Hitbox *this);
 
 static const CVECTOR D_8006AE3C = { 0x43, 0xE0, 0x98, 0 };
-Unk800A9944 *func_800A926C(Unk800A9944 *this, Fighter *fighter, Vec3 *position) {
+SakuyamonSpecial3Hitbox *SakuyamonSpecial3Hitbox_init(SakuyamonSpecial3Hitbox *this, Fighter *fighter, Vec3 *position) {
     Hit *hit;
     s32 x, y, z;
     CVECTOR color;
@@ -2095,8 +2123,8 @@ Unk800A9944 *func_800A926C(Unk800A9944 *this, Fighter *fighter, Vec3 *position) 
     entityInit(&this->entity, ENTITY_KIND_FIGHTER_OBJECT);
     hit = &this->unk18;
     Hit_init(hit, fighter, 0, (Vec3 *)&ZERO_VECTOR, 0);
-    this->unk18.vtable = D_8006AE8C;
-    this->entity.vtable = &D_8006AEAC;
+    this->unk18.vtable = SAKUYAMON_SPECIAL3_HITBOX_HIT_VTABLE;
+    this->entity.vtable = &SAKUYAMON_SPECIAL3_HITBOX_VTABLE;
     CollisionSphere_init(&this->unk38, position, 0, hit);
     this->fighter = fighter;
     x = position->vx;
@@ -2143,16 +2171,16 @@ Unk800A9944 *func_800A926C(Unk800A9944 *this, Fighter *fighter, Vec3 *position) 
         Fight_addSide1Shape(scene, link);
     }
     this->unk38.entity = &this->entity;
-    func_800A94D0(this);
+    SakuyamonSpecial3Hitbox_playSound(this);
     return this;
 }
 
-/* The destructor of func_800A926C's class: stops its sound, takes its member at 0x38 out of its list. */
-void func_800A9428(Unk800A9944 *this, s32 flags) {
+/* The special move 3's hitbox's destructor: stops its sound, takes its member at 0x38 out of its list. */
+void SakuyamonSpecial3Hitbox_destroy(SakuyamonSpecial3Hitbox *this, s32 flags) {
     ListNode *link;
 
-    this->unk18.vtable = D_8006AE8C;
-    this->entity.vtable = &D_8006AEAC;
+    this->unk18.vtable = SAKUYAMON_SPECIAL3_HITBOX_HIT_VTABLE;
+    this->entity.vtable = &SAKUYAMON_SPECIAL3_HITBOX_VTABLE;
     stopSound(this->unkD4);
     this->unk38.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->unk38.node) written out, as in st03's func_800D8D24 */
@@ -2168,29 +2196,29 @@ void func_800A9428(Unk800A9944 *this, s32 flags) {
     }
 }
 
-/* Plays sound 0xD4 and keeps its handle at 0xD4 (func_800A926C's class; the destructor stops it). */
-void func_800A94D0(Unk800A9944 *this) {
+/* Plays sound 0xD4 and keeps its handle at 0xD4 (the special move 3's hitbox; the destructor stops it). */
+void SakuyamonSpecial3Hitbox_playSound(SakuyamonSpecial3Hitbox *this) {
     this->unkD4 = soundControlPlaySound(&SOUND_CONTROL, 0xD4, 0);
 }
 
-/* The class func_800A9C4C constructs (virtual table D_8006AE64). */
-typedef struct Unk800A9C4C {
+/* The special move 3's spark, shed by its hitbox. */
+typedef struct SakuyamonSpecial3Spark {
     /* 0x00 */ Entity entity;
     /* 0x18 */ Vec3 position;
     /* 0x24 */ s32 unk24;
-    /* 0x28 */ s32 unk28; /* three RANDOM values */
-    /* 0x2C */ s32 unk2C;
-    /* 0x30 */ s32 unk30;
+    /* 0x28 */ s32 angleX; /* three RANDOM values */
+    /* 0x2C */ s32 angleY;
+    /* 0x30 */ s32 angleZ;
     /* 0x34 */ s32 unk34;
-    /* 0x38 */ s32 unk38; /* eases towards 0x804 (func_800A9D0C) */
+    /* 0x38 */ s32 scale; /* eases towards 0x804 (SakuyamonSpecial3Spark_tick) */
     /* 0x3C */ s32 unk3C;
     /* 0x40 */ s32 vramY; /* Fighter_getVramY of the owner */
-} Unk800A9C4C;
+} SakuyamonSpecial3Spark;
 
-Unk800A9C4C *func_800A9C4C(Unk800A9C4C *this, Fighter *fighter, Vec3 *position);
+SakuyamonSpecial3Spark *SakuyamonSpecial3Spark_init(SakuyamonSpecial3Spark *this, Fighter *fighter, Vec3 *position);
 
 /* listRemove(&this->unk38.link), in the access order the game's compiler used */
-static inline void unlinkSphere(Unk800A9944 *this) {
+static inline void unlinkSphere(SakuyamonSpecial3Hitbox *this) {
     ListNode *node = &this->unk38.link;
 
     this->unk38.link.next->prev = this->unk38.link.prev;
@@ -2205,10 +2233,10 @@ static inline void vecNormalizeSelf(VECTOR *v) {
     vecNormalize(v, v);
 }
 
-/* The tick of func_800A926C's ball: follows the character's node 19 until the move ends (then bursts, state 2); it
- * grows to 0x700 (state 0), sheds a func_800A9C4C spark every 4 frames (state 1), and fades out (state 2), deleted
- * under shade 8. Every frame it scrolls its texture, knocks toward the opponent, wobbles and updates its sphere. */
-void func_800A9508(Unk800A9944 *this) {
+/* The special move 3's hitbox's tick, a ball: follows the character's node 19 until the move ends (then bursts, state
+ * 2); it grows to 0x700 (state 0), sheds a spark every 4 frames (state 1), and fades out (state 2), deleted under shade
+ * 8. Every frame it scrolls its texture, knocks toward the opponent, wobbles and updates its sphere. */
+void SakuyamonSpecial3Hitbox_tick(SakuyamonSpecial3Hitbox *this) {
     s32 done = 0;
     Entity *child;
     s32 target;
@@ -2225,11 +2253,11 @@ void func_800A9508(Unk800A9944 *this) {
         done = 1;
     }
     if (this->state < 2) {
-        Fighter_getNodePosition(this->fighter, (VECTOR *)&this->position, 19, &D_8006B198);
+        Fighter_getNodePosition(this->fighter, (VECTOR *)&this->position, 19, &SAKUYAMON_SPECIAL3_NODE_OFFSET);
         if (done != 0) {
             child = allocEntityMemory(0x3C);
             if (child != NULL) {
-                func_800C6088(entityOperatorNewAt(0x3C, child), 9, &this->position, this->radius, 0x20, -0x50,
+                ParticleCloud_init(entityOperatorNewAt(0x3C, child), 9, &this->position, this->radius, 0x20, -0x50,
                               *(s32 *)&this->color);
             }
             entityAddSibling(&this->entity, child);
@@ -2250,7 +2278,7 @@ void func_800A9508(Unk800A9944 *this) {
         if ((this->frame & 3) == 0) {
             child = allocEntityMemory(0x44);
             if (child != NULL) {
-                func_800A9C4C(entityOperatorNewAt(0x44, child), this->fighter, &this->position);
+                SakuyamonSpecial3Spark_init(entityOperatorNewAt(0x44, child), this->fighter, &this->position);
             }
             entityAddSibling(&this->entity, child);
         }
@@ -2290,7 +2318,7 @@ void func_800A9508(Unk800A9944 *this) {
     for (i = 0; i < 9; i++) {
         this->rowV[i] = u + i * 8;
     }
-    func_8007A6CC(this->fighter, (Vec3 *)&knockback);
+    Fighter_getOpponentTopPosition(this->fighter, (Vec3 *)&knockback);
     x = knockback.vx;
     y = knockback.vy;
     z = knockback.vz;
@@ -2315,14 +2343,14 @@ void func_800A9508(Unk800A9944 *this) {
 }
 
 /* The second base's Hit_apply with arg, then halves its damage when getHitFighter finds an entity in arg. */
-void func_800A9944(Unk800A9944 *this, void *arg) {
+void SakuyamonSpecial3Hitbox_hit(SakuyamonSpecial3Hitbox *this, void *arg) {
     Hit_apply(&this->unk18, arg);
     if (getHitFighter(arg) != NULL) {
         this->damage >>= 1;
     }
 }
 
-extern SVECTOR D_8006ACD4[9][5];
+extern SVECTOR SAKUYAMON_SPECIAL3_HITBOX_GRID[9][5];
 
 static inline void setTranslationSK(long *dst, Vec3 *src) {
     s32 x = src->vx;
@@ -2333,10 +2361,11 @@ static inline void setTranslationSK(long *dst, Vec3 *src) {
     dst[2] = z;
 }
 
-/* Draws func_800A926C's ball: the 8 x 4 quads of the D_8006ACD4 grid, scaled by radius + radiusWobble (half of it
- * in z) at the position, textured from columnU and rowV inside its window, at shade + shadeWobble. */
-void func_800A9998(Entity *arg, s32 cameraArg) {
-    Unk800A9944 *this = (Unk800A9944 *)arg;
+/* Draws the special move 3's hitbox's ball: the 8 x 4 quads of the SAKUYAMON_SPECIAL3_HITBOX_GRID grid, scaled by
+ * radius + radiusWobble (half of it in z) at the position, textured from columnU and rowV inside its window, at shade +
+ * shadeWobble. */
+void SakuyamonSpecial3Hitbox_draw(Entity *arg, s32 cameraArg) {
+    SakuyamonSpecial3Hitbox *this = (SakuyamonSpecial3Hitbox *)arg;
     Camera *camera = (Camera *)cameraArg;
     MATRIX m;
     MATRIX *mp = &m;
@@ -2370,10 +2399,10 @@ void func_800A9998(Entity *arg, s32 cameraArg) {
     for (i = 0; i < 8; i++) {
         for (j = 0; j < 4; j++) {
             u8 u0, u1, v0, v1;
-            shape.corners[0] = &D_8006ACD4[i][j];
-            shape.corners[1] = &D_8006ACD4[i][j + 1];
-            shape.corners[2] = &D_8006ACD4[i + 1][j];
-            shape.corners[3] = &D_8006ACD4[i + 1][j + 1];
+            shape.corners[0] = &SAKUYAMON_SPECIAL3_HITBOX_GRID[i][j];
+            shape.corners[1] = &SAKUYAMON_SPECIAL3_HITBOX_GRID[i][j + 1];
+            shape.corners[2] = &SAKUYAMON_SPECIAL3_HITBOX_GRID[i + 1][j];
+            shape.corners[3] = &SAKUYAMON_SPECIAL3_HITBOX_GRID[i + 1][j + 1];
             u0 = this->columnU[j];
             v0 = this->rowV[i];
             u1 = this->columnU[j + 1];
@@ -2388,15 +2417,15 @@ void func_800A9998(Entity *arg, s32 cameraArg) {
     PRIM_BUFFER_FREE = packet;
 }
 
-extern EntityVtable D_8006AE64;
+extern EntityVtable SAKUYAMON_SPECIAL3_SPARK_VTABLE;
 
-/* Constructs the entity of virtual table D_8006AE64 for fighter at position, with three random words. */
-Unk800A9C4C *func_800A9C4C(Unk800A9C4C *this, Fighter *fighter, Vec3 *position) {
+/* Constructs the special move 3's spark for fighter at position, with three random words. */
+SakuyamonSpecial3Spark *SakuyamonSpecial3Spark_init(SakuyamonSpecial3Spark *this, Fighter *fighter, Vec3 *position) {
     s32 x, y, z;
     s32 random0, random1, random2;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_8006AE64;
+    this->entity.vtable = &SAKUYAMON_SPECIAL3_SPARK_VTABLE;
     /* The match depends on reading position whole (a struct copy: 26 diffs) and on drawing the three random
      * words before storing any. */
     x = position->vx;
@@ -2408,33 +2437,33 @@ Unk800A9C4C *func_800A9C4C(Unk800A9C4C *this, Fighter *fighter, Vec3 *position) 
     random0 = mersenneTwisterGenerate(&RANDOM);
     random1 = mersenneTwisterGenerate(&RANDOM);
     random2 = mersenneTwisterGenerate(&RANDOM);
-    this->unk28 = random0;
-    this->unk2C = random1;
-    this->unk30 = random2;
-    this->unk38 = 0;
+    this->angleX = random0;
+    this->angleY = random1;
+    this->angleZ = random2;
+    this->scale = 0;
     this->unk3C = 0;
     this->vramY = Fighter_getVramY(fighter);
     return this;
 }
 
-/* The tick of func_800A9C4C's entity: 0x38 eases a quarter of the way to 0x804 every frame, and the
+/* The special move 3's spark's tick: scale eases a quarter of the way to 0x804 every frame, and the
  * entity deletes itself once it reaches 0x800. */
-void func_800A9D0C(Unk800A9C4C *this) {
-    this->unk38 += (0x804 - this->unk38) >> 2;
-    if (this->unk38 >= 0x800) {
+void SakuyamonSpecial3Spark_tick(SakuyamonSpecial3Spark *this) {
+    this->scale += (0x804 - this->scale) >> 2;
+    if (this->scale >= 0x800) {
         entityDelete(&this->entity);
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006AE40);
+INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL3_SPARK_CORNERS);
 
 typedef struct {
     s32 words[8];
 } AlignedSV4;
-extern const AlignedSV4 D_8006AE40;
+extern const AlignedSV4 SAKUYAMON_SPECIAL3_SPARK_CORNERS;
 
-/* Draws func_800A9C4C's effect as a 4-quad cluster rotated by unk28/unk2C/unk30 and scaled by unk38. */
-void func_800A9D70(Unk800A9C4C *this, Camera *camera) {
+/* Draws the special move 3's spark as a 4-quad cluster rotated by angleX/angleY/angleZ and scaled by scale. */
+void SakuyamonSpecial3Spark_draw(SakuyamonSpecial3Spark *this, Camera *camera) {
     SVECTOR corners[4];
     PolyFT4Shape shape;
     MatrixWords m;
@@ -2452,7 +2481,7 @@ void func_800A9D70(Unk800A9C4C *this, Camera *camera) {
     shape.corners[1] = &corners[1];
     shape.corners[2] = &corners[2];
     shape.corners[3] = &corners[3];
-    *(AlignedSV4 *)corners = D_8006AE40;
+    *(AlignedSV4 *)corners = SAKUYAMON_SPECIAL3_SPARK_CORNERS;
     UV_BYTES(shape.uv2)[0] = 0;
     UV_BYTES(shape.uv0)[0] = 0;
     UV_BYTES(shape.uv3)[0] = 0x3F;
@@ -2460,7 +2489,7 @@ void func_800A9D70(Unk800A9C4C *this, Camera *camera) {
     UV_BYTES(shape.uv1)[1] = 0;
     UV_BYTES(shape.uv0)[1] = 0;
     UV_BYTES(shape.uv3)[1] = 0x3F;
-    scale = this->unk38;
+    scale = this->scale;
     ot = camera->ot.slots;
     zShift = camera->zShift;
     packet = PRIM_BUFFER_FREE;
@@ -2478,9 +2507,9 @@ void func_800A9D70(Unk800A9C4C *this, Camera *camera) {
     m.words[2] = one;
     m.words[3] = 0;
     m.words[4] = one;
-    matrixRotateX(mp, this->unk28);
-    matrixRotateY(mp, this->unk2C);
-    matrixRotateZ(mp, this->unk30);
+    matrixRotateX(mp, this->angleX);
+    matrixRotateY(mp, this->angleY);
+    matrixRotateZ(mp, this->angleZ);
     matrixScale(mp, scale, scale, scale);
     setModelMatrix(mp);
     packet = buildPolyFT4(&shape, packet, ot, zShift);
@@ -2504,8 +2533,8 @@ void Sakuyamon_destroy(Entity *this, s32 flags) {
     }
 }
 
-/* The destructor of the entity class of vtable D_8006B03C, which func_800A6220 installs. */
-void func_800AA004(Entity *this, s32 flags) {
+/* The special move 1's controller's destructor. */
+void SakuyamonSpecial1Controller_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -2514,7 +2543,7 @@ void func_800AA004(Entity *this, s32 flags) {
 
 /* Copies the vector at 0x20 to out and returns out; nothing calls it.
  * The match depends on reading the three words before storing any, as vecCopy does. */
-Vec3 *func_800AA04C(Unk800AA04C *this, Vec3 *out) {
+Vec3 *SakuyamonSpecial1Controller_getPosition(Unk800AA04C *this, Vec3 *out) {
     s32 x = this->unk20.vx;
     s32 y = this->unk20.vy;
     s32 z = this->unk20.vz;
@@ -2525,26 +2554,27 @@ Vec3 *func_800AA04C(Unk800AA04C *this, Vec3 *out) {
     return out;
 }
 
-/* The destructor of the entity class of vtable D_8006B00C, which func_800A5AD0 and func_800AA0B4 install. */
-void func_800AA06C(Entity *this, s32 flags) {
+/* The special move 1's computer controller's destructor, which Sakuyamon_spawnSpecial1Controller and
+ * SakuyamonSpecial1ComputerController_init install. */
+void SakuyamonSpecial1ComputerController_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* Constructs an object of the entity class of vtable D_8006B00C, which derives from func_800A6220's. */
-Unk800A6220 *func_800AA0B4(Unk800A6220 *this, Fighter *fighter) {
-    return constructUnk800AA0B4(this, fighter);
+/* Constructs the special move 1's computer controller, which derives from the player's. */
+SakuyamonSpecial1Controller *SakuyamonSpecial1ComputerController_init(SakuyamonSpecial1Controller *this,
+                                                                      Fighter *fighter) {
+    return constructComputerController(this, fighter);
 }
 
-/* The destructor of the UnkPartsEntity38 class of vtables D_8006AFE4 and D_8006AFC4, which
- * func_800A65F8 installs. */
-void func_800AA0E8(UnkPartsEntity38 *this, s32 flags) {
+/* The special move 1's hitbox's destructor. */
+void SakuyamonSpecial1Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
-    this->base.vtable = D_8006AFC4;
-    this->entity.vtable = &D_8006AFE4;
+    this->base.vtable = SAKUYAMON_SPECIAL1_HITBOX_HIT_VTABLE;
+    this->entity.vtable = &SAKUYAMON_SPECIAL1_HITBOX_VTABLE;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -2559,29 +2589,28 @@ void func_800AA0E8(UnkPartsEntity38 *this, s32 flags) {
     }
 }
 
-/* The destructor of the entity class of vtable D_8006AF9C, which func_800A6EB8 installs. */
-void func_800AA188(Entity *this, s32 flags) {
+/* The special move 1's trail's destructor. */
+void SakuyamonSpecial1Trail_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* The destructor of the entity class of vtable D_8006AF74, which func_800A7694 installs. */
-void func_800AA1D0(Entity *this, s32 flags) {
+/* The special move 1's effect's destructor. */
+void SakuyamonSpecial1Effect_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* The destructor of the UnkPartsEntity38 class of vtables D_8006AF4C and D_8006AF2C, which
- * func_800A7C90 installs. */
-void func_800AA218(UnkPartsEntity38 *this, s32 flags) {
+/* The special move 2's hitbox's destructor. */
+void SakuyamonSpecial2Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
-    this->base.vtable = D_8006AF2C;
-    this->entity.vtable = &D_8006AF4C;
+    this->base.vtable = SAKUYAMON_SPECIAL2_HITBOX_HIT_VTABLE;
+    this->entity.vtable = &SAKUYAMON_SPECIAL2_HITBOX_VTABLE;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -2596,8 +2625,8 @@ void func_800AA218(UnkPartsEntity38 *this, s32 flags) {
     }
 }
 
-/* The destructor of the entity class of vtable D_8006AF04, which func_800A83E0 installs. */
-void func_800AA2B8(Entity *this, s32 flags) {
+/* The special move 2's effect's destructor. */
+void SakuyamonSpecial2Effect_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -2612,27 +2641,27 @@ void SakuyamonSpecial3Effect_destroy(Entity *this, s32 flags) {
     }
 }
 
-/* The destructor of the entity class of vtable D_8006AE64, which func_800A9C4C installs. */
-void func_800AA348(Entity *this, s32 flags) {
+/* The special move 3's spark's destructor. */
+void SakuyamonSpecial3Spark_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006AE64);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006AE8C);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006AEAC);
+INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL3_SPARK_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL3_HITBOX_HIT_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL3_HITBOX_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL3_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006AF04);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006AF2C);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006AF4C);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006AF74);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006AF9C);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006AFC4);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006AFE4);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006B00C);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006B03C);
+INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL2_EFFECT_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL2_HITBOX_HIT_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL2_HITBOX_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL1_EFFECT_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL1_TRAIL_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL1_HITBOX_HIT_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL1_HITBOX_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL1_COMPUTER_CONTROLLER_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL1_CONTROLLER_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006B198);
+INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL3_NODE_OFFSET);
 INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006B1AC);

@@ -1,57 +1,59 @@
 /* The battle's items: the stage's item spawner, the pickup items and what they give a fighter, their HUD popup
- * and icon, and the item projectile (virtual tables D_8006D980 to ITEM_SPAWNER_VTABLE). */
+ * and icon, and the item projectile (virtual tables ITEM_PROJECTILE_PIECE_VTABLE to ITEM_SPAWNER_VTABLE). */
 
 #include "common.h"
 #include "battle/game_classes.h"
 #include "engine/gfx/prim/alloc_poly_ft4.h"
 #include "engine/math/matrix.h"
 #include "engine/math/sin_cos.h"
+#include "engine/pad/pad.h"
 #include "engine/sound/sound_control.h"
 #include "engine/system/memory.h"
 #include "gte.h"
 #include "inline_c.h"
 
-struct ItemSpawner *ItemSpawner_init(struct ItemSpawner *this, Fight *scene, void *spawnPoints, s32 arg3);
-Unk800C3CFC *func_800CAEF0(Unk800C3CFC *this, Vec3 *pos, s32 arg2, s32 arg3);
+struct ItemSpawner *ItemSpawner_init(struct ItemSpawner *this, Fight *scene, ItemSpawnPoint *spawnPoints,
+                                     s32 maxItems);
+Flare *ItemEffectFlare_init(Flare *this, Vec3 *pos, s32 size, s32 color);
 Entity *Item_init(Entity *entity, struct ItemSpawner *spawner, s32 slot, Fight *fight, s32 kind, Vec3 *position,
                   s32 life);
 struct ItemPopup *ItemPopup_init(struct ItemPopup *this, Fighter *fighter, s32 itemKind);
 struct ItemEffectIcon *ItemEffectIcon_init(struct ItemEffectIcon *this, Fighter *fighter, s32 itemKind);
-struct Unk800CAACC *func_800CAACC(struct Unk800CAACC *this, Fighter *fighter, s32 arg2, s32 arg3, s32 arg4,
-                                  s32 arg5);
-extern EntityVtable D_8006D9F0;
-extern EntityVtable D_8006DA18;
+struct ItemEffectAura *ItemEffectAura_init(struct ItemEffectAura *this, Fighter *fighter, s32 shrinking, s32 red,
+                                          s32 green, s32 blue);
+extern EntityVtable ITEM_EFFECT_FLARE_VTABLE;
+extern EntityVtable ITEM_EFFECT_AURA_VTABLE;
 extern EntityVtable ITEM_EFFECT_ICON_VTABLE;
 extern EntityVtable ITEM_POPUP_VTABLE;
-extern EntityVtable D_8006DAC0;
-extern EntityVtable D_8006DAF0;
-extern EntityVtable D_8006DA90;
+extern EntityVtable HEAL_ITEM_VTABLE;
+extern EntityVtable HIDDEN_ITEM_VTABLE;
+extern EntityVtable BOMB_ITEM_VTABLE;
 extern EntityVtable D_8006DB20;
 extern VtableEntry ITEM_HIT_LISTENER_VTABLE[];
 extern EntityVtable ITEM_VTABLE;
 extern EntityVtable ITEM_SPAWNER_VTABLE;
 
-/* The item an ItemHitListener forwards to, seen as Item_callTouch sees it: its entity's virtual table (at 0x14)
- * with the touch slot at 0x20 (Item_touch). */
-typedef struct Unk800C8DFCVtable {
+/* The item an ItemHitListener forwards to, seen as Item_callTouch sees it: its entity's virtual table (at 0x14),
+ * the item classes' layout of ITEM_VTABLE with the touch slot at 0x20 (Item_touch). */
+typedef struct ItemVtable {
     /* 0x00 */ VtableEntry unk0[4];
     /* 0x20 */ VtableEntry touch;
-} Unk800C8DFCVtable;
+} ItemVtable;
 
-typedef struct Unk800C8DFC {
+typedef struct ItemView {
     /* 0x00 */ u8 unk0[0x14];
-    /* 0x14 */ Unk800C8DFCVtable *vtable;
-} Unk800C8DFC;
+    /* 0x14 */ ItemVtable *vtable;
+} ItemView;
 
 /* An item's hit listener (ItemHitListener_init, virtual table ITEM_HIT_LISTENER_VTABLE; Item_init builds it inline
  * at Item 0x60), a CollisionOwner: the owner of the item's hit part, it forwards a touch to the item's slot 0x20. */
 typedef struct ItemHitListener {
     /* 0x0 */ CollisionOwner base;
-    /* 0x4 */ Unk800C8DFC *item;
+    /* 0x4 */ ItemView *item;
 } ItemHitListener;
 
-/* A pickup item (Item_init, virtual table ITEM_VTABLE, entity kind 0x20000; the classes of D_8006DAC0,
- * D_8006DAF0 and D_8006DB20 derive from it): a fighter that touches it gets its kind's effect (Item_giveTo). */
+/* A pickup item (Item_init, virtual table ITEM_VTABLE, entity kind 0x20000; the classes of HEAL_ITEM_VTABLE,
+ * HIDDEN_ITEM_VTABLE and D_8006DB20 derive from it): a fighter that touches it gets its kind's effect (Item_giveTo). */
 typedef struct Item {
     /* 0x00 */ Entity entity;
     /* 0x18 */ CollisionSphere part; /* the hit sphere, radius 0xA0 */
@@ -62,7 +64,7 @@ typedef struct Item {
     /* 0x7C */ Vec3 velocity; /* added to the position each frame (Item_move) */
     /* 0x88 */ s32 velocityPad;
     /* 0x8C */ s32 slot;     /* its slot of ITEM_SLOTS (ItemSpawner_removeItem) */
-    /* 0x90 */ s32 turned; /* GAME_STATE.arena is 2, the arena turned by Fight.unk258 (Item_init) */
+    /* 0x90 */ s32 turned; /* GAME_STATE.arena is 2, the arena turned by the fight's mapAngle (Item_init) */
     /* 0x94 */ VECTOR turnedPosition; /* the position in the turned arena: rotated back by its angle when turned,
                                        * else the position (Item_init) */
     /* 0xA4 */ void *spawner; /* the ItemSpawner it came from, or NULL (ItemSpawner_addItem) */
@@ -70,27 +72,31 @@ typedef struct Item {
     /* 0xAC */ s32 life;     /* frames; the item box's opening adds 150 */
     /* 0xB0 */ s32 partDelay; /* frames until its part is enabled again (Item_tick) */
     /* 0xB4 */ s32 expiring;  /* set once age passes life: it shrinks away (Item_tick) */
-    /* 0xB8 */ s32 unkB8;
+    /* 0xB8 */ s32 angle;     /* its turn about ITEM_CARD_AXIS (Item_drawCard); a hidden item's starts half round */
     /* 0xBC */ s32 scale;     /* the draw scale: grows to ONE, then shrinks to 0 while expiring (Item_tick) */
     /* 0xC0 */ s32 age;       /* frames */
 } Item;
 
-void func_800C9140(Item *this, s32 arg);
-void func_800C9288(Item *this, s32 arg);
+void Item_drawSprite(Item *this, s32 arg);
+void Item_drawCard(Item *this, s32 arg);
 s32 Item_hitsMap(Item *this);
 void Item_clampToArena(Item *this);
 
 /* the destructor of Item, the entity class others derive from */
 void Item_destroy(Item *this, s32 flags);
-void Item_callTouch(Unk800C8DFC *object, s32 arg);
+void Item_callTouch(ItemView *object, s32 arg);
 void Item_tick(Item *this, s32 arg);
 void Item_move(Item *this);
 void Item_syncSlot(Item *this);
 
+/* ItemSlot.flags: the slot has an item; the item is hidden (HiddenItem). Bit 4 comes from the spawn point. */
+#define ITEM_SLOT_USED 1
+#define ITEM_SLOT_HIDDEN 2
+
 /* A slot of ITEM_SLOTS: where an item of the spawner is. */
 typedef struct ItemSlot {
-    /* 0x0 */ u8 flags; /* cleared by ItemSpawner_init and ItemSpawner_removeItem; Item_clearSlotFlags clears bits */
-    /* 0x1 */ u8 unk1;
+    /* 0x0 */ u8 flags; /* ITEM_SLOT_*; cleared by ItemSpawner_init and ItemSpawner_removeItem */
+    /* 0x1 */ u8 kind;  /* the item's (ItemSpawner_addItem) */
     /* 0x2 */ s16 x;    /* the position of the slot's object (Item_syncSlot) */
     /* 0x4 */ s16 y;
     /* 0x6 */ s16 z;
@@ -103,16 +109,6 @@ typedef struct ItemSlots {
 } ItemSlots;
 
 extern ItemSlots ITEM_SLOTS;
-
-/* A spawn point of the stage's list (ItemSpawner_init): the list ends at one whose flags are -1; then
- * the kind (negative for a pool of ITEM_KIND_POOLS) and the position, x, y and z. */
-typedef struct ItemSpawnPoint {
-    /* 0x0 */ s16 flags; /* -1 ends the list; bit 4 goes to the slot's flags (ItemSpawner_addItem) */
-    /* 0x2 */ s16 kind; /* negative: a pool of ITEM_KIND_POOLS (resolveItemKind) */
-    /* 0x4 */ s16 x;
-    /* 0x6 */ s16 y;
-    /* 0x8 */ s16 z;
-} ItemSpawnPoint;
 
 /* The stage's item spawner (ItemSpawner_init, virtual table ITEM_SPAWNER_VTABLE): its spawn points, one slot of
  * ITEM_SLOTS each, an item every 90 frames, and a cooldown on the healing items (kinds 11 to 13). */
@@ -136,7 +132,7 @@ ItemSlots *getItemSlots(void) {
 
 /* Creates the stage's item spawner (0x3C bytes) with its spawn points and adds it to the fight's stage entities
  * (the stages call it with a list of their .data). */
-void createItemSpawner(Fight *this, void *spawnPoints, s32 maxItems) {
+void createItemSpawner(Fight *this, ItemSpawnPoint *spawnPoints, s32 maxItems) {
     Entity *child = allocEntityMemory(0x3C);
 
     if (child != NULL) {
@@ -145,13 +141,13 @@ void createItemSpawner(Fight *this, void *spawnPoints, s32 maxItems) {
     Fight_addStageEntity(this, child);
 }
 
-INCLUDE_RODATA("game/nonmatchings/game_0i", D_8006D788);
-INCLUDE_RODATA("game/nonmatchings/game_0i", D_8006D798);
-INCLUDE_RODATA("game/nonmatchings/game_0i", D_8006D7A4);
+INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_POOL_ALL);
+INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_POOL_NO_HEAL_OR_BOMB);
+INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_POOL_HEAL_OR_BOMB);
 INCLUDE_RODATA("game/nonmatchings/game_0i", D_8006D7A8);
 INCLUDE_RODATA("game/nonmatchings/game_0i", D_8006D7AC);
 INCLUDE_RODATA("game/nonmatchings/game_0i", D_8006D7B0);
-INCLUDE_RODATA("game/nonmatchings/game_0i", D_8006D7B4);
+INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_POOL_HEAL);
 INCLUDE_RODATA("game/nonmatchings/game_0i", D_8006D7B8);
 INCLUDE_RODATA("game/nonmatchings/game_0i", D_8006D7C0);
 INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_KIND_POOLS);
@@ -207,19 +203,19 @@ s32 resolveItemKind(s32 kind) {
     return kinds[((s32)(mersenneTwisterGenerate(&RANDOM) & 0xFF) * count) >> 8];
 }
 
-Entity *func_800C9A88(Entity *this, ItemSpawner *arg1, s32 arg2, Fight *arg3, s32 arg4, Vec3 *arg5,
-                      s32 arg6);
-struct Unk800C9AF4 *func_800C9AF4(struct Unk800C9AF4 *this, ItemSpawner *arg1, s32 arg2, Fight *arg3,
-                                  s32 arg4, Vec3 *arg5, s32 arg6);
-Entity *func_800C9CA0(Entity *this, ItemSpawner *arg1, s32 arg2, Fight *arg3, s32 arg4, Vec3 *arg5,
-                      s32 arg6);
-struct Unk800C9D0C *func_800C9D0C(struct Unk800C9D0C *this, ItemSpawner *arg1, s32 arg2, Fight *arg3,
-                                  s32 arg4, Vec3 *arg5, s32 arg6);
+Entity *func_800C9A88(Entity *this, ItemSpawner *spawner, s32 slot, Fight *fight, s32 kind, Vec3 *position,
+                      s32 life);
+struct HiddenItem *HiddenItem_init(struct HiddenItem *this, ItemSpawner *spawner, s32 slot, Fight *fight, s32 kind,
+                                   Vec3 *position, s32 life);
+Entity *HealItem_init(Entity *this, ItemSpawner *spawner, s32 slot, Fight *fight, s32 kind, Vec3 *position,
+                      s32 life);
+struct BombItem *BombItem_init(struct BombItem *this, ItemSpawner *spawner, s32 slot, Fight *fight, s32 kind,
+                               Vec3 *position, s32 life);
 
 /* Creates the entity of a kind (resolved by resolveItemKind) from this's list: kinds 0 to 10 one of two classes,
- * 11 to 13 func_800C9CA0's (with no list when this is NULL; with one, only while 0x34 is 0, which then holds it
- * for 600 frames, else as kind 14), 14 func_800C9D0C's. Returns NULL for any other kind. */
-Entity *createItem(ItemSpawner *this, s32 arg1, Fight *arg2, s32 kind, Vec3 *arg4, s32 arg5) {
+ * 11 to 13 HealItem_init's (with no list when this is NULL; with one, only while 0x34 is 0, which then holds it
+ * for 600 frames, else as kind 14), 14 BombItem_init's. Returns NULL for any other kind. */
+Entity *createItem(ItemSpawner *this, s32 slot, Fight *fight, s32 kind, Vec3 *position, s32 life) {
     Entity *child;
 
     kind = resolveItemKind(kind);
@@ -232,7 +228,7 @@ Entity *createItem(ItemSpawner *this, s32 arg1, Fight *arg2, s32 kind, Vec3 *arg
     case 10:
         child = allocEntityMemory(0xC4);
         if (child != NULL) {
-            func_800C9A88(entityOperatorNewAt(0xC4, child), this, arg1, arg2, kind, arg4, arg5);
+            func_800C9A88(entityOperatorNewAt(0xC4, child), this, slot, fight, kind, position, life);
         }
         return child;
     case 2:
@@ -242,7 +238,7 @@ Entity *createItem(ItemSpawner *this, s32 arg1, Fight *arg2, s32 kind, Vec3 *arg
     case 7:
         child = allocEntityMemory(0xC8);
         if (child != NULL) {
-            func_800C9AF4(entityOperatorNewAt(0xC8, child), this, arg1, arg2, kind, arg4, arg5);
+            HiddenItem_init(entityOperatorNewAt(0xC8, child), this, slot, fight, kind, position, life);
         }
         return child;
     case 11:
@@ -251,7 +247,7 @@ Entity *createItem(ItemSpawner *this, s32 arg1, Fight *arg2, s32 kind, Vec3 *arg
         if (this == NULL) {
             child = allocEntityMemory(0xC4);
             if (child != NULL) {
-                func_800C9CA0(entityOperatorNewAt(0xC4, child), NULL, arg1, arg2, kind, arg4, arg5);
+                HealItem_init(entityOperatorNewAt(0xC4, child), NULL, slot, fight, kind, position, life);
             }
             return child;
         }
@@ -259,7 +255,7 @@ Entity *createItem(ItemSpawner *this, s32 arg1, Fight *arg2, s32 kind, Vec3 *arg
             this->healCooldown = 600;
             child = allocEntityMemory(0xC4);
             if (child != NULL) {
-                func_800C9CA0(entityOperatorNewAt(0xC4, child), this, arg1, arg2, kind, arg4, arg5);
+                HealItem_init(entityOperatorNewAt(0xC4, child), this, slot, fight, kind, position, life);
             }
             return child;
         }
@@ -267,7 +263,7 @@ Entity *createItem(ItemSpawner *this, s32 arg1, Fight *arg2, s32 kind, Vec3 *arg
     case 14:
         child = allocEntityMemory(0x158);
         if (child != NULL) {
-            func_800C9D0C(entityOperatorNewAt(0x158, child), this, arg1, arg2, 14, arg4, arg5);
+            BombItem_init(entityOperatorNewAt(0x158, child), this, slot, fight, 14, position, life);
         }
         return child;
     }
@@ -296,27 +292,27 @@ void showItemEffectIcon(Fighter *this, s32 arg) {
     Fighter_addEntity(this, child);
 }
 
-/* Creates func_800CAACC's entity (0x48 bytes) for the character with the four arguments, and hands
- * it to Fighter_addEntity. */
-void func_800C7C08(Fighter *this, s32 arg1, s32 arg2, s32 arg3, s32 arg4) {
+/* Creates an item effect aura (0x48 bytes) round the fighter, growing or shrinking, in red, green and blue, and
+ * hands it to Fighter_addEntity (updateItemEffect: effects 1 and 2). */
+void spawnItemEffectAura(Fighter *this, s32 shrinking, s32 red, s32 green, s32 blue) {
     Entity *child = allocEntityMemory(0x48);
 
     if (child != NULL) {
-        func_800CAACC(entityOperatorNewAt(0x48, child), this, arg1, arg2, arg3, arg4);
+        ItemEffectAura_init(entityOperatorNewAt(0x48, child), this, shrinking, red, green, blue);
     }
     Fighter_addEntity(this, child);
 }
 
-/* Creates func_800CAEF0's entity (0x54 bytes) at the character's func_8007A650 point with 0x100 and
- * the colour (0x2020FF, 0xFF2020), and hands it to Fighter_addEntity. arg1 is not read. */
-void func_800C7C9C(Fighter *this, s32 arg1, s32 color) {
+/* Creates an item effect flare (0x54 bytes) at the fighter's point (Fighter_getTopPosition), size 0x100, in color
+ * (effects 4 to 6: blue, red, green), and hands it to Fighter_addEntity. arg1 is not read. */
+void spawnItemEffectFlare(Fighter *this, s32 arg1, s32 color) {
     Vec3 position;
     Entity *child;
 
-    func_8007A650(this, &position);
+    Fighter_getTopPosition(this, &position);
     child = allocEntityMemory(0x54);
     if (child != NULL) {
-        func_800CAEF0(entityOperatorNewAt(0x54, child), &position, 0x100, color);
+        ItemEffectFlare_init(entityOperatorNewAt(0x54, child), &position, 0x100, color);
     }
     Fighter_addEntity(this, child);
 }
@@ -349,16 +345,17 @@ void throwSparkles(Fighter *this, s32 arg1, u32 count, u32 color) {
     }
 }
 
-/* Throws count func_800C391C entities (entry 11 of PARTICLE_ANIMS) from the character's point (func_8007A650), each
- * 16 either side of it in x, at a random velocity (x -8 to 7, y -20 to -13), with color. */
-void func_800C7E1C(Fighter *this, s32 arg1, u32 count, u32 color) {
+/* Throws count func_800C391C sparkles (entry 11 of PARTICLE_ANIMS) from the fighter's point (Fighter_getTopPosition),
+ * each 16 either side of it in x, at a random velocity (x -8 to 7, y -20 to -13), with color (updateItemEffect: effect
+ * 3). */
+void throwItemEffectSparkles(Fighter *this, s32 arg1, u32 count, u32 color) {
     Vec3 position;
     Vec3 velocity;
     s32 vx, vy;
     Entity *child;
 
     while (count--) {
-        func_8007A650(this, &position);
+        Fighter_getTopPosition(this, &position);
         position.vx += (mersenneTwisterGenerate(&RANDOM) & 0x1F) - 0x10;
         /* The match depends on drawing both random words first and centring them in the stores. */
         vx = mersenneTwisterGenerate(&RANDOM) & 0xF;
@@ -424,21 +421,21 @@ void spawnItemProjectile(Fighter *fighter, Vec3 *position, s32 index, s32 angle)
 }
 
 /* Fires the item index's three shots (spawnItemProjectile) at the opponent from the character's point
- * (func_8007A650), 0x40 apart, unless the body clip is 15 to 18 (the knocked-down clips); an opponent behind the
- * character is shot straight ahead instead. Then sound 7 and the item effect ends. US first needs the point
- * within 8 of z = 0. The match depends on the switch: `clip < 15 || clip > 18` folds into one unsigned test. */
+ * (Fighter_getTopPosition), 0x40 apart, unless the body clip is 15 to 18 (the knocked-down clips); an opponent behind
+ * the character is shot straight ahead instead. Then sound 7 and the item effect ends. US first needs the point within
+ * 8 of z = 0. The match depends on the switch: `clip < 15 || clip > 18` folds into one unsigned test. */
 void spawnItemProjectiles(Fighter *this, s32 index) {
     Vec3 from;
     Vec3 to;
     s32 angle;
 
 #if VERSION_US
-    func_8007A650(this, &from);
+    Fighter_getTopPosition(this, &from);
     if ((from.vz >= 0 ? from.vz : -from.vz) >= 8) {
         return;
     }
 #endif
-    switch (func_80079E2C(this)) {
+    switch (Fighter_getClip(this)) {
     case 15:
     case FIGHTER_CLIP_KNOCKED_DOWN:
     case FIGHTER_CLIP_DOWN:
@@ -446,9 +443,9 @@ void spawnItemProjectiles(Fighter *this, s32 index) {
         break;
     default:
 #if VERSION_JP
-        func_8007A650(this, &from);
+        Fighter_getTopPosition(this, &from);
 #endif
-        func_8007A650(Fighter_getOpponent(this), &to);
+        Fighter_getTopPosition(Fighter_getOpponent(this), &to);
         angle = getAngleTo(&from, &to);
         if (Fighter_getFacing(this) > 0) {
             if (angle > 0x300 && angle < 0xD00) {
@@ -466,29 +463,29 @@ void spawnItemProjectiles(Fighter *this, s32 index) {
     }
 }
 
-/* Puffs a grey particle of SPIN_PARTICLE_VTABLE (0x80 big) from the character's point (func_8007A650), moved by -32 to
- * 31 in x and y, at a random velocity (x and y -32 to 31): its frame is 0, 1 or 2 for the kind 1, 2 or 3 of 0x478, none
- * for any other kind. */
-void func_800C811C(Fighter *this) {
+/* Puffs a grey spin particle (0x80 big) from the fighter's top (Fighter_getTopPosition), moved by -32 to 31 in x and
+ * y, at a random velocity (x and y -32 to 31): its frame is 0, 1 or 2 for the type effect's kind (the hit's type) 1, 2
+ * or 3, none for any other kind. */
+void emitTypeEffectPuff(Fighter *this) {
     VECTOR position;
     VECTOR velocity;
     Entity *entity;
 
-    func_8007A650(this, (Vec3 *)&position);
+    Fighter_getTopPosition(this, (Vec3 *)&position);
     position.vx += (mersenneTwisterGenerate(&RANDOM) & 0x3F) - 0x20;
     position.vy += (mersenneTwisterGenerate(&RANDOM) & 0x3F) - 0x20;
     velocity.vx = (mersenneTwisterGenerate(&RANDOM) & 0x3F) - 0x20;
     velocity.vy = (mersenneTwisterGenerate(&RANDOM) & 0x3F) - 0x20;
     velocity.vz = 0;
-    switch (this->unk478.kind) {
+    switch (this->typeEffect.kind) {
     case 1:
-        entity = NEW_ENTITY(0x58, func_8006D574_init, &position, &velocity, 0x80, 0);
+        entity = NEW_ENTITY(0x58, SpinParticle_initGreyInline, &position, &velocity, 0x80, 0);
         break;
     case 2:
-        entity = NEW_ENTITY(0x58, func_8006D574_init, &position, &velocity, 0x80, 1);
+        entity = NEW_ENTITY(0x58, SpinParticle_initGreyInline, &position, &velocity, 0x80, 1);
         break;
     case 3:
-        entity = NEW_ENTITY(0x58, func_8006D574_init, &position, &velocity, 0x80, 2);
+        entity = NEW_ENTITY(0x58, SpinParticle_initGreyInline, &position, &velocity, 0x80, 2);
         break;
     default:
         return;
@@ -501,7 +498,7 @@ void ItemSpawner_countSpawnPoints(ItemSpawner *this);
 /* Constructs the item spawner of scene with its spawn points: empties ITEM_SLOTS, then counts the points. The
  * match depends on the table read into a local after the count is cleared and on the slots cleared from the
  * last. */
-ItemSpawner *ItemSpawner_init(ItemSpawner *this, Fight *scene, void *spawnPoints, s32 maxItems) {
+ItemSpawner *ItemSpawner_init(ItemSpawner *this, Fight *scene, ItemSpawnPoint *spawnPoints, s32 maxItems) {
     ItemSlots *table;
     s32 i;
 
@@ -644,11 +641,11 @@ void ItemSpawner_addItem(ItemSpawner *this, Item *item) {
     slot = &this->slots->slots[index];
     /* The match depends on the spawn point's flags read before the slot's are set (lh, before the stores). */
     pointFlags = this->spawnPoints[index].flags;
-    slot->flags |= 1;
+    slot->flags |= ITEM_SLOT_USED;
     if (pointFlags & 4) {
         slot->flags |= 4;
     }
-    slot->unk1 = item->kind;
+    slot->kind = item->kind;
     Item_syncSlot(item);
 }
 
@@ -685,7 +682,7 @@ static inline MATRIX *invertRigid(MATRIX *m) {
 
 /* Constructs an item of kind at position for life frames, from slot of spawner (or none): its hit sphere (radius
  * 0xA0) owned by its listener, still and unscaled, its position in the turned arena (arena 2, turned by the
- * fight's unk258) or the position itself, then puts the sphere among the fight's stage shapes, tells the spawner,
+ * fight's mapAngle) or the position itself, then puts the sphere among the fight's stage shapes, tells the spawner,
  * and plays sound 0x4F. The match depends on each position copy reading the three words first (the else arm's in
  * locals of its own) and on the inverse taken through invertRigid (the game keeps &m in a saved register). */
 Entity *Item_init(Entity *entity, ItemSpawner *spawner, s32 slot, Fight *fight, s32 kind, Vec3 *position,
@@ -697,7 +694,7 @@ Entity *Item_init(Entity *entity, ItemSpawner *spawner, s32 slot, Fight *fight, 
     this->entity.vtable = &ITEM_VTABLE;
     CollisionSphere_init(&this->part, position, 0xA0, &this->listener);
     this->listener.base.vtable = ITEM_HIT_LISTENER_VTABLE;
-    this->listener.item = (Unk800C8DFC *)this;
+    this->listener.item = (ItemView *)this;
     this->part.entity = &this->entity;
     this->spawner = spawner;
     this->slot = slot;
@@ -714,7 +711,7 @@ Entity *Item_init(Entity *entity, ItemSpawner *spawner, s32 slot, Fight *fight, 
     this->velocityPad = 0;
     this->partDelay = 30;
     this->expiring = 0;
-    this->unkB8 = 0;
+    this->angle = 0;
     this->scale = 0;
     this->age = 0;
     this->position.vx = x;
@@ -724,7 +721,7 @@ Entity *Item_init(Entity *entity, ItemSpawner *spawner, s32 slot, Fight *fight, 
     if (this->turned) {
         MATRIX m;
 
-        matrixInitRotationZ(&m, fight->unk258);
+        matrixInitRotationZ(&m, fight->mapAngle);
         matrixTransformVec(invertRigid(&m), &this->turnedPosition, (VECTOR *)position);
     } else {
         s32 turnedX = position->vx;
@@ -829,7 +826,7 @@ void Item_move(Item *this) {
     } else {
         MATRIX rotation;
         MATRIX inverse;
-        s32 angle = this->fight->unk258;
+        s32 angle = this->fight->mapAngle;
 
         matrixInitRotationZ(&rotation, angle);
         matrixInvertRigid(&inverse, &rotation);
@@ -914,19 +911,19 @@ void Item_clampToArena(Item *this) {
 }
 
 /* Runs the item's touch slot (0x20, Item_touch) with arg. */
-void Item_callTouch(Unk800C8DFC *object, s32 arg) {
+void Item_callTouch(ItemView *object, s32 arg) {
     object->vtable->touch.func((u8 *)object + object->vtable->touch.delta, arg);
 }
 
 s32 getToucherKind(void *this, CollisionSphere *arg);
-void func_800C8F34(Item *this);
-s32 func_800C8F7C(Item *this, Entity *target);
+void Item_applyKnockback(Item *this);
+s32 Item_isAttackedBy(Item *this, Entity *target);
 void Item_knockAway(Item *this, Fighter *fighter);
 void Item_giveTo(Item *this, Fighter *fighter);
 
-/* The item's touch slot: another item's touch does nothing; a fighter's knocks it away when func_800C8F7C says so,
+/* The item's touch slot: another item's touch does nothing; a fighter's knocks it away when Item_isAttackedBy says so,
  * else gives the fighter the item, takes it off its spawner and deletes it; anything else stops it
- * (func_800C8F34).
+ * (Item_applyKnockback).
  * The match depends on a third case above ENTITY_KIND_ITEM that shares the default: the game's switch tree splits
  * at ITEM (three nodes split at the middle; two split at the first, testing FIGHTER first).
  * The kinds above ITEM are ENTITY_KIND_FIGHTER_OBJECT and ENTITY_KIND_STAGE_OBJECT (both own collision spheres),
@@ -939,7 +936,7 @@ void Item_touch(Item *this, CollisionSphere *sphere) {
         break;
     case ENTITY_KIND_FIGHTER:
         fighter = (Fighter *)getHitFighter(sphere);
-        if (func_800C8F7C(this, &fighter->entity)) {
+        if (Item_isAttackedBy(this, &fighter->entity)) {
             Item_knockAway(this, fighter);
         } else {
             Item_giveTo(this, fighter);
@@ -951,7 +948,7 @@ void Item_touch(Item *this, CollisionSphere *sphere) {
         break;
     case ENTITY_KIND_FIGHTER_OBJECT:
     default:
-        func_800C8F34(this);
+        Item_applyKnockback(this);
         break;
     }
 }
@@ -966,9 +963,9 @@ s32 getToucherKind(void *this, CollisionSphere *arg) {
     return result;
 }
 
-/* Stops the part's motion: the velocity cleared, then its x set to +-0x133 by the sign of the knockback's x, which is
- * cleared with the rest. */
-void func_800C8F34(Item *this) {
+/* Pushes the item by the knockback its part took: the velocity cleared, then its x set to +-0x133 by the sign of
+ * the knockback's x, which is cleared with the rest. */
+void Item_applyKnockback(Item *this) {
     s32 speed = this->part.hitKnockback.vx;
 
     this->velocity.vx = 0;
@@ -987,8 +984,8 @@ void func_800C8F34(Item *this) {
     this->part.hitKnockbackPad = 0;
 }
 
-/* Whether Fighter_isAttackIdle is false for the target (a fighter). */
-s32 func_800C8F7C(Item *this, Entity *target) {
+/* Whether the touching fighter is attacking (not Fighter_isAttackIdle): its touch is a hit, not a pickup. */
+s32 Item_isAttackedBy(Item *this, Entity *target) {
     return Fighter_isAttackIdle((Fighter *)target) ^ 1;
 }
 
@@ -999,12 +996,12 @@ void Item_knockAway(Item *this, Fighter *fighter) {
     s32 clip;
     Vec3 top;
 
-    clip = func_80079E2C(fighter);
+    clip = Fighter_getClip(fighter);
     if (clip >= 5 && (clip < 11 || clip == 31)) {
         direction = fighter->hitKnockback.vx;
     }
     if (direction == 0) {
-        func_8007A650(fighter, &top);
+        Fighter_getTopPosition(fighter, &top);
         direction = this->position.vx - top.vx;
     }
     this->velocity.vx = direction > 0 ? 0x133 : -0x133;
@@ -1035,24 +1032,27 @@ void Item_clearSlotFlags(Item *this, u8 bits) {
     }
 }
 
-/* The items' draw: a capsule (func_800C9288) for kinds under 11, a model (func_800C9140) after. */
+/* The items' draw: a card (Item_drawCard) for kinds under 11, a sprite (Item_drawSprite) after. */
 void Item_draw(Item *this, s32 arg) {
     if (this->kind < 11) {
-        func_800C9288(this, arg);
+        Item_drawCard(this, arg);
     } else {
-        func_800C9140(this, arg);
+        Item_drawSprite(this, arg);
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/game_0i", D_8006D874);
+INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_SPRITE_CORNERS);
 
-INCLUDE_ASM("game/nonmatchings/game_0i", func_800C9140);
+/* Draws a healing item: one square sprite (ITEM_SPRITE_CORNERS, 0x100 wide) at its position, scaled. */
+INCLUDE_ASM("game/nonmatchings/game_0i", Item_drawSprite);
 
-INCLUDE_RODATA("game/nonmatchings/game_0i", D_8006D894);
-INCLUDE_RODATA("game/nonmatchings/game_0i", D_8006D8A4);
-INCLUDE_RODATA("game/nonmatchings/game_0i", D_8006D8C4);
+INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_CARD_AXIS);
+INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_CARD_CORNERS);
+INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_CARD_PICTURE_CORNERS);
 
-INCLUDE_ASM("game/nonmatchings/game_0i", func_800C9288);
+/* Draws a card item: a 0x100 x 0x180 quad (ITEM_CARD_CORNERS) turned by its angle about ITEM_CARD_AXIS and scaled,
+ * with its picture (ITEM_CARD_PICTURE_CORNERS) on the front only when the front faces the camera (rotNclip3). */
+INCLUDE_ASM("game/nonmatchings/game_0i", Item_drawCard);
 
 /* Gives the fighter what the item's kind holds, unless the round is over: 500 score, then by kind 0 to 13 a
  * change to its side's gauge or life, or an item effect (Fighter.itemEffect, with its HUD icon), with a sound;
@@ -1145,32 +1145,32 @@ void updateItemEffect(Fighter *this) {
             switch (this->itemEffect.kind) {
             case 1:
                 if ((this->itemEffect.timer & 0xF) == 0) {
-                    func_800C7C08(this, 0, 0x80, 0x80, 0x80);
+                    spawnItemEffectAura(this, 0, 0x80, 0x80, 0x80);
                 }
                 break;
             case 2:
                 if ((this->itemEffect.timer & 0xF) == 0) {
-                    func_800C7C08(this, 1, 0x20, 0x20, 0x80);
+                    spawnItemEffectAura(this, 1, 0x20, 0x20, 0x80);
                 }
                 break;
             case 3:
                 if ((this->itemEffect.timer & 0x3) == 0) {
-                    func_800C7E1C(this, 0, 1, 0x808080);
+                    throwItemEffectSparkles(this, 0, 1, 0x808080);
                 }
                 break;
             case 4:
                 if ((this->itemEffect.timer & 0x1) == 0) {
-                    func_800C7C9C(this, 0, 0x2020FF);
+                    spawnItemEffectFlare(this, 0, 0x2020FF);
                 }
                 break;
             case 5:
                 if ((this->itemEffect.timer & 0x1) == 0) {
-                    func_800C7C9C(this, 0, 0xFF2020);
+                    spawnItemEffectFlare(this, 0, 0xFF2020);
                 }
                 break;
             case 6:
                 if ((this->itemEffect.timer & 0x1) == 0) {
-                    func_800C7C9C(this, 0, 0x20FF20);
+                    spawnItemEffectFlare(this, 0, 0x20FF20);
                 }
                 break;
             }
@@ -1178,9 +1178,9 @@ void updateItemEffect(Fighter *this) {
     }
 }
 
-/* Overrides the fighter's controller input during item effect 3 when the round is still active: while timer & 4,
- * forces 0x8000 if timer & 2, else 0x2000. */
-u32 func_800C9938(Fighter *this, u32 buttons) {
+/* Item effect 3 on the fighter's buttons while the round goes on: every other 4 frames they are replaced by left or
+ * right, alternating every 2 frames (battle_scene's input). */
+u32 applyItemEffectToButtons(Fighter *this, u32 buttons) {
     if (this->itemEffect.kind != 3) {
         return buttons;
     } else if (Fight_isRoundOver(Fighter_getScene(this))) {
@@ -1188,42 +1188,43 @@ u32 func_800C9938(Fighter *this, u32 buttons) {
     }
     if (this->itemEffect.timer & 4) {
         if (this->itemEffect.timer & 2) {
-            return 0x8000;
+            return PAD_LEFT;
         }
-        return 0x2000;
+        return PAD_RIGHT;
     }
     return buttons;
 }
 
-void func_800C811C(Fighter *this);
+void emitTypeEffectPuff(Fighter *this);
 
-/* Runs the fighter's timed thing at 0x478: counts it down and clears it at 0, or as soon as func_80079E2C is not
- * 13, 14, 16 or 17; else on even frames, while its kind is 1 to 3, calls func_800C811C. */
-void func_800C99B0(Fighter *this) {
-    s32 timer = this->unk478.timer;
+/* Runs the fighter's type effect (started by Fighter_takeHit with the hit's type for 60 frames): counts it down
+ * and clears it at 0, or as soon as its body clip (Fighter_getClip) is not FIGHTER_CLIP_FLINCH, _AIR_FLINCH,
+ * _KNOCKED_DOWN or _DOWN; else on even frames, while its kind is 1 to 3, puffs a particle (emitTypeEffectPuff). */
+void updateTypeEffect(Fighter *this) {
+    s32 timer = this->typeEffect.timer;
 
     if (timer != 0) {
         timer--;
-        this->unk478.timer = timer;
+        this->typeEffect.timer = timer;
         if (timer == 0) {
-            func_80077508(this);
+            Fighter_clearTypeEffect(this);
             return;
         }
         if (Fight_isRoundOver(Fighter_getScene(this))) {
             return;
         }
-        switch (func_80079E2C(this)) {
+        switch (Fighter_getClip(this)) {
         default:
-            func_80077508(this);
+            Fighter_clearTypeEffect(this);
             break;
-        case 13:
-        case 14:
-        case 16:
-        case 17:
+        case FIGHTER_CLIP_FLINCH:
+        case FIGHTER_CLIP_AIR_FLINCH:
+        case FIGHTER_CLIP_KNOCKED_DOWN:
+        case FIGHTER_CLIP_DOWN:
             /* The match depends on the nested tests: one && condition is folded into an unsigned range test. */
-            if (this->unk478.kind < 4) {
-                if (this->unk478.kind > 0 && !(this->unk478.timer & 1)) {
-                    func_800C811C(this);
+            if (this->typeEffect.kind < 4) {
+                if (this->typeEffect.kind > 0 && !(this->typeEffect.timer & 1)) {
+                    emitTypeEffectPuff(this);
                 }
             }
             break;
@@ -1232,9 +1233,9 @@ void func_800C99B0(Fighter *this) {
 }
 
 /* Constructs an entity of D_8006DB20: Item_init with the same arguments. */
-Entity *func_800C9A88(Entity *this, ItemSpawner *arg1, s32 arg2, Fight *arg3, s32 arg4, Vec3 *arg5,
-                      s32 arg6) {
-    Item_init(this, arg1, arg2, arg3, arg4, arg5, arg6);
+Entity *func_800C9A88(Entity *this, ItemSpawner *spawner, s32 slot, Fight *fight, s32 kind, Vec3 *position,
+                      s32 life) {
+    Item_init(this, spawner, slot, fight, kind, position, life);
     this->vtable = &D_8006DB20;
     return this;
 }
@@ -1244,112 +1245,113 @@ void func_800C9AD4(void *this, s32 arg) {
     Item_tick(this, arg);
 }
 
-/* The entity class of virtual table D_8006DAF0 (func_800C9AF4), derived from Item_init's. */
-typedef struct Unk800C9AF4 {
+/* A hidden item (HiddenItem_init, virtual table HIDDEN_ITEM_VTABLE; kinds 2 and 4 to 7), derived from Item: made half
+ * a turn round, its back shown, until a hit reveals it; it turns back face up and only then can be taken. */
+typedef struct HiddenItem {
     /* 0x00 */ Item base;
-    /* 0xC4 */ s32 unkC4;
-} Unk800C9AF4;
+    /* 0xC4 */ s32 revealed; /* HiddenItem_reveal */
+} HiddenItem;
 
-/* Constructs an entity of D_8006DAF0: Item_init with the same arguments, 0xB8 moved by 0x800, then
- * Item_setSlotFlags with bit 1. */
-Unk800C9AF4 *func_800C9AF4(Unk800C9AF4 *this, ItemSpawner *arg1, s32 arg2, Fight *arg3, s32 arg4, Vec3 *arg5,
-                           s32 arg6) {
-    Item_init(&this->base.entity, arg1, arg2, arg3, arg4, arg5, arg6);
-    this->base.entity.vtable = &D_8006DAF0;
-    this->unkC4 = 0;
-    this->base.unkB8 += 0x800;
-    Item_setSlotFlags(&this->base, 2);
+/* Constructs a hidden item: Item_init with the same arguments, turned half round (angle + 0x800), its slot's
+ * ITEM_SLOT_HIDDEN bit set. */
+HiddenItem *HiddenItem_init(HiddenItem *this, ItemSpawner *spawner, s32 slot, Fight *fight, s32 kind,
+                            Vec3 *position, s32 life) {
+    Item_init(&this->base.entity, spawner, slot, fight, kind, position, life);
+    this->base.entity.vtable = &HIDDEN_ITEM_VTABLE;
+    this->revealed = 0;
+    this->base.angle += 0x800;
+    Item_setSlotFlags(&this->base, ITEM_SLOT_HIDDEN);
     return this;
 }
 
-/* The first method of the class of virtual table D_8006DAF0: turns 0xB8 by 0x200 (of 0x1000) while 0xC4 is set and
- * it is not 0, then Item_tick. */
-void func_800C9B5C(Unk800C9AF4 *this, s32 arg) {
-    if (this->unkC4 && this->base.unkB8) {
-        this->base.unkB8 = (this->base.unkB8 + 0x200) & 0xFFF;
+/* The hidden item's tick: once revealed, turns it by 0x200 (of 0x1000) a frame until it is face up, then Item_tick. */
+void HiddenItem_tick(HiddenItem *this, s32 arg) {
+    if (this->revealed && this->base.angle) {
+        this->base.angle = (this->base.angle + 0x200) & 0xFFF;
     }
     Item_tick(&this->base, arg);
 }
 
 void Item_touch(Item *this, CollisionSphere *arg);
-void func_800C9C58(Unk800C9AF4 *this);
+void HiddenItem_reveal(HiddenItem *this);
 
-/* The item box's touch (slot 0x20 of D_8006DAF0): while closed (0xC4 and 0xB4 clear), a touch that is not an
- * item's, nor a fighter's that func_800C8F7C refuses, opens it (func_800C9C58); once open, Item_touch when 0xB8
- * is 0. */
-void func_800C9BA4(Unk800C9AF4 *this, CollisionSphere *arg) {
-    if (this->unkC4 == 0 && this->base.expiring == 0) {
+/* The hidden item's touch (slot 0x20 of HIDDEN_ITEM_VTABLE): while hidden (and not expiring), a touch that is not an
+ * item's, nor that of a fighter who is not attacking (Item_isAttackedBy), reveals it (HiddenItem_reveal); once
+ * revealed, Item_touch when it is face up (angle 0). */
+void HiddenItem_touch(HiddenItem *this, CollisionSphere *arg) {
+    if (this->revealed == 0 && this->base.expiring == 0) {
         /* The match depends on a switch over the entity kinds with three cases: the game's compare tree has
          * 0x20000 at its root (tests ==, then > to the default arm, then 0x10000), which gcc builds only from a
          * third case above 0x20000 that shares the default arm. The kinds above it are ENTITY_KIND_FIGHTER_OBJECT
          * (0x30000) and ENTITY_KIND_STAGE_OBJECT (0x40000), both with collision spheres, and either compiles the
-         * same; the case names the first, whose touch opens the box like the default. Item_touch has the same
+         * same; the case names the first, whose touch reveals the item like the default. Item_touch has the same
          * tree. */
         switch (getToucherKind(this, arg)) {
         case ENTITY_KIND_ITEM:
             break;
         case ENTITY_KIND_FIGHTER:
-            if (!func_800C8F7C(&this->base, getHitFighter(arg))) {
+            if (!Item_isAttackedBy(&this->base, getHitFighter(arg))) {
                 break;
             }
             /* fallthrough */
         case ENTITY_KIND_FIGHTER_OBJECT:
         default:
-            func_800C9C58(this);
+            HiddenItem_reveal(this);
             break;
         }
-    } else if (this->base.unkB8 == 0) {
+    } else if (this->base.angle == 0) {
         Item_touch(&this->base, arg);
     }
 }
 
-/* Opens the item box: sets 0xC4, disables its part for 30 frames, 150 more frames of life, and clears its
- * slot's closed bit (Item_clearSlotFlags with 2). */
-void func_800C9C58(Unk800C9AF4 *this) {
-    this->unkC4 = 1;
+/* Reveals the hidden item: its part disabled for 30 frames, 150 more frames of life, its slot's ITEM_SLOT_HIDDEN
+ * bit cleared. */
+void HiddenItem_reveal(HiddenItem *this) {
+    this->revealed = 1;
     this->base.partDelay = 30;
     this->base.part.flags.bits.disabled = 1;
     this->base.life += 150;
-    Item_clearSlotFlags(&this->base, 2);
+    Item_clearSlotFlags(&this->base, ITEM_SLOT_HIDDEN);
 }
 
-/* Constructs an entity of D_8006DAC0: Item_init with the same arguments. */
-Entity *func_800C9CA0(Entity *this, ItemSpawner *arg1, s32 arg2, Fight *arg3, s32 arg4, Vec3 *arg5,
-                      s32 arg6) {
-    Item_init(this, arg1, arg2, arg3, arg4, arg5, arg6);
-    this->vtable = &D_8006DAC0;
+/* Constructs a healing item (kinds 11 to 13, virtual table HEAL_ITEM_VTABLE): Item_init with the same arguments. */
+Entity *HealItem_init(Entity *this, ItemSpawner *spawner, s32 slot, Fight *fight, s32 kind, Vec3 *position,
+                      s32 life) {
+    Item_init(this, spawner, slot, fight, kind, position, life);
+    this->vtable = &HEAL_ITEM_VTABLE;
     return this;
 }
 
-/* The first method of the class of virtual table D_8006DAC0: Item_tick. */
-void func_800C9CEC(void *this, s32 arg) {
+/* The healing item's tick: Item_tick. */
+void HealItem_tick(void *this, s32 arg) {
     Item_tick(this, arg);
 }
 
-/* The entity class of virtual table D_8006DA90 (func_800C9D0C), derived from Item_init's: four particles that
- * rise from a point up and to the right of the item while it is 60 to 150 frames old (func_800C9D74). */
-typedef struct Unk800C9D0CParticle {
+/* A bomb item (BombItem_init, virtual table BOMB_ITEM_VTABLE; kind 14), derived from Item: four particles rise from a
+ * point up and to the right of it while it is 60 to 150 frames old; set off by a fighter's touch or at 150 frames, it
+ * bursts (ParticleBurst, sound 0x4D, its sphere's radius 0x100) and for 3 frames knocks down the fighters it touches
+ * (BombItem_tick, BombItem_touch). */
+typedef struct BombItemParticle {
     /* 0x00 */ s16 active;
     /* 0x02 */ s16 frame; /* 0-3, the row of its 16x16 cell; it ends at 4 */
     /* 0x04 */ VECTOR position;
     /* 0x14 */ VECTOR velocity;
-} Unk800C9D0CParticle; /* size 0x24 */
+} BombItemParticle; /* size 0x24 */
 
-typedef struct Unk800C9D0C {
+typedef struct BombItem {
     /* 0x00 */ Item base;
-    /* 0xC4 */ s32 unkC4; /* 3 once a fighter set it off (func_800CA028) */
-    /* 0xC8 */ Unk800C9D0CParticle particles[4];
-} Unk800C9D0C;
+    /* 0xC4 */ s32 blastFrames; /* 3 once set off (BombItem_touch, or BombItem_tick at 150 frames), then down to 0 */
+    /* 0xC8 */ BombItemParticle particles[4];
+} BombItem;
 
-/* Constructs an entity of D_8006DA90: Item_init with the same arguments, then clears the first halfword of
- * its four records, the last first. */
-Unk800C9D0C *func_800C9D0C(Unk800C9D0C *this, ItemSpawner *arg1, s32 arg2, Fight *arg3, s32 arg4, Vec3 *arg5,
-                           s32 arg6) {
+/* Constructs a bomb item: Item_init with the same arguments, not set off, its four particles inactive. */
+BombItem *BombItem_init(BombItem *this, ItemSpawner *spawner, s32 slot, Fight *fight, s32 kind, Vec3 *position,
+                        s32 life) {
     s32 i;
 
-    Item_init(&this->base.entity, arg1, arg2, arg3, arg4, arg5, arg6);
-    this->base.entity.vtable = &D_8006DA90;
-    this->unkC4 = 0;
+    Item_init(&this->base.entity, spawner, slot, fight, kind, position, life);
+    this->base.entity.vtable = &BOMB_ITEM_VTABLE;
+    this->blastFrames = 0;
     /* The match depends on the loop running from the last record (the game clears 0x134 first). */
     for (i = 3; i >= 0; i--) {
         this->particles[i].active = 0;
@@ -1357,32 +1359,32 @@ Unk800C9D0C *func_800C9D0C(Unk800C9D0C *this, ItemSpawner *arg1, s32 arg2, Fight
     return this;
 }
 
-INCLUDE_ASM("game/nonmatchings/game_0i", func_800C9D74);
+INCLUDE_ASM("game/nonmatchings/game_0i", BombItem_tick);
 
-/* The trap item's touch (slot 0x20 of D_8006DA90). Before it goes off (0xC4 clear): another item's touch does
- * nothing, a fighter's knocks it away when func_800C8F7C says so and else sets it off, anything else stops it
- * (func_800C8F34). Once set off, a fighter's touch knocks that fighter down away from its facing (a hit of level 1,
- * damage 0x1800, pushed by its mass), and every touch disables the item's part. The switches have Item_touch's
+/* The bomb item's touch (slot 0x20 of BOMB_ITEM_VTABLE). Before it goes off: another item's touch does nothing, an
+ * attacking fighter's knocks it away (Item_isAttackedBy) and any other fighter's sets it off, anything else pushes it
+ * (Item_applyKnockback). Once set off, a fighter's touch knocks that fighter down away from its facing (a hit of level
+ * 1, damage 0x1800, pushed by its mass), and every touch disables the item's part. The switches have Item_touch's
  * three-case tree. The match depends on the backward push kept as an s64 across Fighter_getFacing and on both push
  * components computed into locals before the stores. */
-void func_800CA028(Unk800C9D0C *this, CollisionSphere *sphere) {
-    if (this->unkC4 == 0) {
+void BombItem_touch(BombItem *this, CollisionSphere *sphere) {
+    if (this->blastFrames == 0) {
         switch (getToucherKind(this, sphere)) {
         case ENTITY_KIND_ITEM:
             break;
         case ENTITY_KIND_FIGHTER: {
             Fighter *fighter = (Fighter *)getHitFighter(sphere);
 
-            if (func_800C8F7C(&this->base, &fighter->entity)) {
+            if (Item_isAttackedBy(&this->base, &fighter->entity)) {
                 Item_knockAway(&this->base, fighter);
             } else {
-                this->unkC4 = 3;
+                this->blastFrames = 3;
             }
             break;
         }
         case ENTITY_KIND_FIGHTER_OBJECT:
         default:
-            func_800C8F34(&this->base);
+            Item_applyKnockback(&this->base);
             break;
         }
         return;
@@ -1401,7 +1403,7 @@ void func_800CA028(Unk800C9D0C *this, CollisionSphere *sphere) {
         push.vy = y;
         push.vz = 0;
         Fighter_takeHit(fighter, HIT_FLAG_KNOCK_DOWN | 0x1001800, &push, 0);
-        this->unkC4 = 3;
+        this->blastFrames = 3;
         break;
     }
     case ENTITY_KIND_FIGHTER_OBJECT:
@@ -1411,7 +1413,7 @@ void func_800CA028(Unk800C9D0C *this, CollisionSphere *sphere) {
     this->base.part.flags.bits.disabled = 1;
 }
 
-INCLUDE_ASM("game/nonmatchings/game_0i", func_800CA1B4);
+INCLUDE_ASM("game/nonmatchings/game_0i", BombItem_draw);
 
 /* The HUD popup of an item taken (ItemPopup_init, virtual table ITEM_POPUP_VTABLE): it rises by the fighter's side
  * from (0x30 or 0x110, 0x130) to 0x78, waits 12 frames, and flies off. */
@@ -1587,80 +1589,83 @@ void ItemEffectIcon_draw(ItemEffectIcon *this, Camera *camera) {
     AddPrim(ot, poly);
 }
 
-/* The entity class of virtual table D_8006DA18 (func_800CAACC): follows the point (func_8007A650) of the fighter it
- * keeps the handle of for 8 frames, while 0x3C and 0x40 move in opposite directions (which by unk1C). */
-typedef struct Unk800CAACC {
+/* The aura of item effects 1 and 2 (ItemEffectAura_init, virtual table ITEM_EFFECT_AURA_VTABLE): for 8 frames, four
+ * quads round the point (Fighter_getTopPosition) of the fighter it keeps the handle of, size away from it, in its color
+ * times brightness (ItemEffectAura_draw): growing as it fades, or shrinking as it brightens. */
+typedef struct ItemEffectAura {
     /* 0x00 */ Entity entity;
     /* 0x18 */ u32 fighterHandle;
-    /* 0x1C */ s32 unk1C;
-    /* 0x20 */ s32 unk20;
-    /* 0x24 */ s32 unk24;
-    /* 0x28 */ s32 unk28;
+    /* 0x1C */ s32 shrinking;
+    /* 0x20 */ s32 red;
+    /* 0x24 */ s32 green;
+    /* 0x28 */ s32 blue;
     /* 0x2C */ Vec3 position;
     /* 0x38 */ u8 unk38[0x3C - 0x38];
-    /* 0x3C */ s32 unk3C;
-    /* 0x40 */ s32 unk40;
+    /* 0x3C */ s32 size;
+    /* 0x40 */ s32 brightness; /* 0x80 is the color itself */
     /* 0x44 */ s32 frame;
-} Unk800CAACC;
+} ItemEffectAura;
 
-/* Constructs an entity of D_8006DA18 for fighter at its point, 0x3C and 0x40 starting at 0 and
- * 0x80 when arg2 is 0, else at 0x140 and 0. */
-Unk800CAACC *func_800CAACC(Unk800CAACC *this, Fighter *fighter, s32 arg2, s32 arg3, s32 arg4, s32 arg5) {
+/* Constructs an item effect aura round fighter: growing from size 0 at full brightness, or shrinking from 0x140 out of
+ * the dark. */
+ItemEffectAura *ItemEffectAura_init(ItemEffectAura *this, Fighter *fighter, s32 shrinking, s32 red, s32 green,
+                                    s32 blue) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_8006DA18;
+    this->entity.vtable = &ITEM_EFFECT_AURA_VTABLE;
     this->fighterHandle = entityGetHandle(&fighter->entity);
-    this->unk1C = arg2;
-    this->unk20 = arg3;
-    this->unk24 = arg4;
-    this->unk28 = arg5;
-    func_8007A650(fighter, &this->position);
+    this->shrinking = shrinking;
+    this->red = red;
+    this->green = green;
+    this->blue = blue;
+    Fighter_getTopPosition(fighter, &this->position);
     this->frame = 0;
-    if (this->unk1C == 0) {
-        this->unk3C = 0;
-        this->unk40 = 0x80;
+    if (this->shrinking == 0) {
+        this->size = 0;
+        this->brightness = 0x80;
     } else {
-        this->unk3C = 0x140;
-        this->unk40 = 0;
+        this->size = 0x140;
+        this->brightness = 0;
     }
     return this;
 }
 
-/* The destructor of the entity class of vtable D_8006DA18, which func_800CAACC installs. */
-void func_800CAB94(Entity *this, s32 flags) {
-    this->vtable = &D_8006DA18;
+/* The destructor of the entity class of vtable ITEM_EFFECT_AURA_VTABLE, which ItemEffectAura_init installs. */
+void ItemEffectAura_destroy(Entity *this, s32 flags) {
+    this->vtable = &ITEM_EFFECT_AURA_VTABLE;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* The tick of Unk800CAACC: deletes it once its fighter is gone or after 8 frames, else moves 0x3C by 0x28 and 0x40
- * by 0x10 (in opposite directions, by unk1C) and takes the fighter's point again. */
-void func_800CABE8(Unk800CAACC *this) {
+/* The aura's tick: deletes it once its fighter is gone or after 8 frames, else grows it by 0x28 as it darkens by 0x10
+ * (or the other way round when shrinking) and takes the fighter's point again. */
+void ItemEffectAura_tick(ItemEffectAura *this) {
     Fighter *fighter = (Fighter *)getEntityByHandle(this->fighterHandle);
 
     if (fighter == NULL || this->frame >= 8) {
         entityDelete(&this->entity);
     } else {
-        if (this->unk1C == 0) {
-            this->unk3C += 0x28;
-            this->unk40 -= 0x10;
+        if (this->shrinking == 0) {
+            this->size += 0x28;
+            this->brightness -= 0x10;
         } else {
-            this->unk3C -= 0x28;
-            this->unk40 += 0x10;
+            this->size -= 0x28;
+            this->brightness += 0x10;
         }
-        func_8007A650(fighter, &this->position);
+        Fighter_getTopPosition(fighter, &this->position);
         this->frame++;
     }
 }
 
-INCLUDE_ASM("game/nonmatchings/game_0i", func_800CACB4);
+INCLUDE_ASM("game/nonmatchings/game_0i", ItemEffectAura_draw);
 
-/* Constructs an entity of the class of virtual table D_8006D9F0, derived from func_800C3CFC's at pos. */
-Unk800C3CFC *func_800CAEF0(Unk800C3CFC *this, Vec3 *pos, s32 arg2, s32 arg3) {
-    func_800C3CFC(this, pos, arg2, arg3);
-    this->entity.vtable = &D_8006D9F0;
-    this->unk50 = 8;
+/* Constructs the flare of item effects 4 to 6 (virtual table ITEM_EFFECT_FLARE_VTABLE): a Flare at pos with a life of
+ * 8 frames. */
+Flare *ItemEffectFlare_init(Flare *this, Vec3 *pos, s32 size, s32 color) {
+    Flare_init(this, pos, size, color);
+    this->entity.vtable = &ITEM_EFFECT_FLARE_VTABLE;
+    this->life = 8;
     return this;
 }
 
@@ -1703,11 +1708,11 @@ void ItemProjectile_hit(Projectile *this, CollisionSphere *sum) {
 
 INCLUDE_ASM("game/nonmatchings/game_0i", ItemProjectile_draw);
 
-struct Unk800CB338 *func_800CB338(struct Unk800CB338 *this, VECTOR *position, VECTOR *velocity, s32 index,
-                                  s32 angle);
+struct ItemProjectilePiece *ItemProjectilePiece_init(struct ItemProjectilePiece *this, VECTOR *position,
+                                                     VECTOR *velocity, s32 index, s32 angle);
 
-/* Throws a piece (func_800CB338, 0x60 bytes) from the position, a quarter of the velocity backwards in x and y with
- * up to 8 either way at random, as a sibling. */
+/* Throws a piece (ItemProjectilePiece_init, 0x60 bytes) from the position, a quarter of the velocity backwards in x
+ * and y with up to 8 either way at random, as a sibling. */
 void ItemProjectile_throwPiece(ItemProjectile *this) {
     VECTOR velocity;
     Entity *child;
@@ -1724,39 +1729,41 @@ void ItemProjectile_throwPiece(ItemProjectile *this) {
     velocity.vy += (mersenneTwisterGenerate(&RANDOM) & 0xF) - 8;
     child = allocEntityMemory(0x60);
     if (child != NULL) {
-        func_800CB338(entityOperatorNewAt(0x60, child), (VECTOR *)&this->base.position, &velocity, this->index,
-                      this->angle);
+        ItemProjectilePiece_init(entityOperatorNewAt(0x60, child), (VECTOR *)&this->base.position, &velocity,
+                                 this->index, this->angle);
     }
     entityAddSibling(&this->base.parts.entity, child);
 }
 
-/* The entity class of virtual table D_8006D980 (func_800CB338): a sprite of Particle with a frame of
- * ITEM_PROJECTILE_PIECE_ANIMS and an angle. */
-typedef struct Unk800CB338 {
+/* A piece the item projectile throws behind it (ItemProjectilePiece_init, virtual table ITEM_PROJECTILE_PIECE_VTABLE):
+ * a Particle on its projectile's row of ITEM_PROJECTILE_PIECE_ANIMS, drawn turned by its angle. */
+typedef struct ItemProjectilePiece {
     /* 0x00 */ Particle base;
     /* 0x58 */ s32 index;
     /* 0x5C */ s32 angle;
-} Unk800CB338;
+} ItemProjectilePiece;
 
 extern SpriteAnimRow ITEM_PROJECTILE_PIECE_ANIMS[];
-extern EntityVtable D_8006D980;
+extern EntityVtable ITEM_PROJECTILE_PIECE_VTABLE;
 
 INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_PROJECTILE_PIECE_ANIMS);
 
-/* Constructs an entity of D_8006D980: Particle_init with frame index of ITEM_PROJECTILE_PIECE_ANIMS, size 0x80 and
- * color 0x404040. */
-Unk800CB338 *func_800CB338(Unk800CB338 *this, VECTOR *position, VECTOR *velocity, s32 index, s32 angle) {
+/* Constructs a projectile piece: Particle_init on row index of ITEM_PROJECTILE_PIECE_ANIMS, size 0x80 and color
+ * 0x404040. */
+ItemProjectilePiece *ItemProjectilePiece_init(ItemProjectilePiece *this, VECTOR *position, VECTOR *velocity, s32 index,
+                                              s32 angle) {
     /* The match depends on the table's address taken into a local first (the game computes it before index * 20). */
     SpriteAnimRow *frames = ITEM_PROJECTILE_PIECE_ANIMS;
 
     Particle_init(&this->base, &frames[index], position, velocity, 0x80, 0x404040, 0);
-    this->base.entity.vtable = &D_8006D980;
+    this->base.entity.vtable = &ITEM_PROJECTILE_PIECE_VTABLE;
     this->index = index;
     this->angle = angle;
     return this;
 }
 
-INCLUDE_ASM("game/nonmatchings/game_0i", func_800CB3CC);
+/* The piece's draw: its sprite turned by its angle about z (Particle_buildShape). */
+INCLUDE_ASM("game/nonmatchings/game_0i", ItemProjectilePiece_draw);
 
 /* The destructor of the class of virtual table ITEM_HIT_LISTENER_VTABLE: CollisionOwner's, inlined. */
 void ItemHitListener_destroy(CollisionOwner *this, s32 flags) {
@@ -1767,7 +1774,7 @@ void ItemHitListener_destroy(CollisionOwner *this, s32 flags) {
 }
 
 /* Constructs an item's hit listener for item (Item_init builds the same inline). */
-ItemHitListener *ItemHitListener_init(ItemHitListener *this, Unk800C8DFC *item) {
+ItemHitListener *ItemHitListener_init(ItemHitListener *this, ItemView *item) {
     this->base.vtable = ITEM_HIT_LISTENER_VTABLE;
     this->item = item;
     return this;
@@ -1781,32 +1788,32 @@ void func_800CB554(Item *this, s32 flags) {
     }
 }
 
-/* The destructor of the entity class of vtable D_8006DAF0, which func_800C9AF4 installs. */
-void func_800CB59C(Item *this, s32 flags) {
+/* The destructor of the entity class of vtable HIDDEN_ITEM_VTABLE, which HiddenItem_init installs. */
+void HiddenItem_destroy(Item *this, s32 flags) {
     Item_destroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* The destructor of the entity class of vtable D_8006DAC0, which func_800C9CA0 installs. */
-void func_800CB5E4(Item *this, s32 flags) {
+/* The destructor of the entity class of vtable HEAL_ITEM_VTABLE, which HealItem_init installs. */
+void HealItem_destroy(Item *this, s32 flags) {
     Item_destroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* The destructor of the entity class of vtable D_8006DA90, which func_800C9D0C installs. */
-void func_800CB62C(Item *this, s32 flags) {
+/* The destructor of the entity class of vtable BOMB_ITEM_VTABLE, which BombItem_init installs. */
+void BombItem_destroy(Item *this, s32 flags) {
     Item_destroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* The destructor of the entity class of vtable D_8006D9F0, which func_800CAEF0 installs. */
-void func_800CB674(Entity *this, s32 flags) {
+/* The destructor of the entity class of vtable ITEM_EFFECT_FLARE_VTABLE, which ItemEffectFlare_init installs. */
+void ItemEffectFlare_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1836,7 +1843,7 @@ void ItemProjectile_destroy(UnkPartsEntity38 *this, s32 flags) {
 
 /* A copy of the destructor of the entity class of vtable PARTICLE_VTABLE, which Particle_init,
  * Particle_initById and Particle_initStill install: game has 15 identical ones. */
-void func_800CB75C(Entity *this, s32 flags) {
+void ItemProjectilePiece_destroy(Entity *this, s32 flags) {
     this->vtable = &PARTICLE_VTABLE;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
@@ -1844,16 +1851,16 @@ void func_800CB75C(Entity *this, s32 flags) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/game_0i", D_8006D980);
+INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_PROJECTILE_PIECE_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_PROJECTILE_HIT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_PROJECTILE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0i", D_8006D9F0);
-INCLUDE_RODATA("game/nonmatchings/game_0i", D_8006DA18);
+INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_EFFECT_FLARE_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_EFFECT_AURA_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_EFFECT_ICON_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_POPUP_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0i", D_8006DA90);
-INCLUDE_RODATA("game/nonmatchings/game_0i", D_8006DAC0);
-INCLUDE_RODATA("game/nonmatchings/game_0i", D_8006DAF0);
+INCLUDE_RODATA("game/nonmatchings/game_0i", BOMB_ITEM_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/game_0i", HEAL_ITEM_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/game_0i", HIDDEN_ITEM_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/game_0i", D_8006DB20);
 INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_HIT_LISTENER_VTABLE);

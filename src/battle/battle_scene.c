@@ -31,7 +31,7 @@ void Fight_run(Fight *object);
 void Fight_showContinue(Fight *this);
 void Fight_playIntro(Fight *this);
 s32 Fight_playRound(Fight *this);
-void func_80071894(Fight *this, s32 side);
+void Fight_playKnockOutWin(Fight *this, s32 side);
 void Fight_playTimeUpWin(Fight *this, s32 side);
 void Fight_playDoubleKnockOut(Fight *this);
 void Fight_playDraw(Fight *this);
@@ -64,9 +64,9 @@ extern VtableEntry FIGHT_VTABLE[];
 void runFightThread(s32 unused, Fight *fight);
 
 /* Constructs the fight: its thread (runFightThread, 0x2000 of stack), the entity groups, the groups, the look-at
- * and both cameras, the empty shape lists, the transform at 0x25C, the continue screen's lerps, the background and
+ * and both cameras, the empty shape lists, the map's transform, the continue screen's lerps, the background and
  * the random generator; it becomes CURRENT_FIGHT. The camera gets its view and the fight's lights; both input
- * histories and the map's mesh scene are made, no side has a computer controller nor a chara yet, func_8006F1C4
+ * histories and the map's mesh scene are made, no side has a computer controller nor a chara yet, Fight_setMapAngle
  * with 0, five rounds at most and two wins needed, no wins nor gauges. Seeds the random generator and applies the
  * save's button maps. The match depends on GAME_STATE taken through a local pointer for the button maps. */
 Fight *Fight_init(Fight *this) {
@@ -74,7 +74,7 @@ Fight *Fight_init(Fight *this) {
     threadInit(&this->thread, runFightThread, 0x2000, this, 0);
     entityGroupInit(&this->stageEntities);
     entityGroupInit(&this->entities);
-    entityGroupInit(&this->unk5C);
+    entityGroupInit(&this->evolutionEntities);
     groupInit(&this->fighterGroup);
     groupInit(&this->unkCC);
     lookAtInit(&this->lookAt);
@@ -86,7 +86,7 @@ Fight *Fight_init(Fight *this) {
     this->side0Shapes.prev = &this->side0Shapes;
     this->stageShapes.next = &this->stageShapes;
     this->stageShapes.prev = &this->stageShapes;
-    transformInit((Transform *)this->unk25C);
+    transformInit(&this->mapTransform);
     *(s32 *)this->unk2B4 = 0;
     lerpInit(&this->continueDistance, 0);
     lerpInit(&this->continueTilt, 0);
@@ -108,7 +108,7 @@ Fight *Fight_init(Fight *this) {
     this->controllers[0] = NULL;
     this->controllers[1] = NULL;
     this->meshScene = meshSceneInit(operatorNew(0x10C));
-    func_8006F1C4(this, 0);
+    Fight_setMapAngle(this, 0);
     this->charas[0] = NULL;
     this->charas[1] = NULL;
     this->charas[2] = NULL;
@@ -158,9 +158,9 @@ s32 Fight_getWins(Fight *this, s32 side) {
     return this->wins[side];
 }
 
-/* Returns the vector at 0x2A4. */
-VECTOR *func_8006EFFC(Fight *this) {
-    return &this->unk2A4;
+/* Returns the fight's up vector, (0, -0x1000, 0); no caller. */
+VECTOR *Fight_getUp(Fight *this) {
+    return &this->up;
 }
 
 /* Returns a random number from the fight's own generator. */
@@ -199,24 +199,25 @@ Entity *Fight_addEntity(Fight *this, Entity *entity) {
     return entity;
 }
 
-/* Adds an entity to the group at 0x5C; returns the group. */
-EntityGroup *func_8006F0E4(Fight *this, Entity *entity) {
-    return entityGroupAppend(&this->unk5C, entity);
+/* Adds the evolving fighter's entity to the group the fight waits on; returns the group. */
+EntityGroup *Fight_addEvolutionEntity(Fight *this, Entity *entity) {
+    return entityGroupAppend(&this->evolutionEntities, entity);
 }
 
-/* Whether the group at 0x5C holds any entity. */
-s32 func_8006F104(Fight *this) {
-    return entityGroupGetCount(&this->unk5C) != 0;
+/* Whether an evolution scene plays (its group holds any entity): the fight waits meanwhile. */
+s32 Fight_isEvolutionPlaying(Fight *this) {
+    return entityGroupGetCount(&this->evolutionEntities) != 0;
 }
 
-/* Sets bit 2 of the flags to flag (set when a round ends). */
-void func_8006F124(Fight *this, s32 flag) {
-    this->flags = (this->flags & ~4) | ((flag & 1) << 2);
+/* Sets or clears FIGHT_FLAG_ROUND_ENDING (set once the round has its result, cleared when the next starts). */
+void Fight_setRoundEnding(Fight *this, s32 flag) {
+    this->flags = (this->flags & ~FIGHT_FLAG_ROUND_ENDING) | ((flag & 1) << 2);
 }
 
-/* Whether bit 2 of the flags is set or the group at 0x5C holds any entity (func_8006F104). */
-s32 func_8006F144(Fight *this) {
-    return ((this->flags >> 2) & 1) || func_8006F104(this);
+/* Whether the round's play is held: it is ending (FIGHT_FLAG_ROUND_ENDING) or an evolution scene plays; the stages
+ * stop their scenery's events meanwhile. */
+s32 Fight_isPlayHeld(Fight *this) {
+    return ((this->flags >> 2) & 1) || Fight_isEvolutionPlaying(this);
 }
 
 /* Whether the round is over (FIGHT_FLAG_ROUND_OVER). */
@@ -234,7 +235,9 @@ MeshScene *Fight_getMeshScene(Fight *this) {
     return this->meshScene;
 }
 
-INCLUDE_ASM("game/nonmatchings/battle_scene", func_8006F1C4);
+/* Turns the map by angle about z (its parent transform, which the map hangs from) and sets the up vector,
+ * (0, -0x1000, 0), as the terrain's up (setTerrainUp). */
+INCLUDE_ASM("game/nonmatchings/battle_scene", Fight_setMapAngle);
 
 
 void Fight_destroySides(Fight *this);
@@ -292,7 +295,7 @@ void Fight_destroy(Fight *this, s32 flags) {
     cameraDestroy(&this->camera, 2);
     groupDestroy(&this->unkCC, 2);
     groupDestroy(&this->fighterGroup, 2);
-    entityGroupDestroy(&this->unk5C, 2);
+    entityGroupDestroy(&this->evolutionEntities, 2);
     entityGroupDestroy(&this->entities, 2);
     entityGroupDestroy(&this->stageEntities, 2);
     threadDestroy(&this->thread, 2);
@@ -302,27 +305,27 @@ void Fight_destroy(Fight *this, s32 flags) {
 }
 
 /* by character: the tint of its other colors (FighterSetup.altColor) */
-extern HsvColor D_80064F44[];
+extern HsvColor ALT_COLOR_TINTS[];
 /* the tint that leaves the colors as they are */
-extern HsvColor D_80064F40;
+extern HsvColor NO_TINT;
 
 static inline HsvColor *getTint(HsvColor *table, s32 character) {
     return &table[character];
 }
 
-INCLUDE_RODATA("game/nonmatchings/battle_scene", D_80064D38);
+INCLUDE_RODATA("game/nonmatchings/battle_scene", FIGHTER_CLUT_RECT);
 
 /* the CLUT rectangle of the fighters' palettes in VRAM (side 0's row, then the alternatives) */
-extern RECT D_80064D38;
+extern RECT FIGHTER_CLUT_RECT;
 void shiftColors(u16 *src, u16 *dst, u32 count, HsvColor *shift);
 
 /* The other colors of the character and of its evolution (CHARACTER_EVOLUTIONS): reads the palette row at
- * D_80064D38 from VRAM and loads it, tinted by each one's D_80064F44, into the next two rows. With FIGHTER_PARAMS
- * flag bit 0 the evolution's tint goes first (none when it has none), else the character's. */
-void func_8006F414(s32 character) {
+ * FIGHTER_CLUT_RECT from VRAM and loads it, tinted by each one's ALT_COLOR_TINTS, into the next two rows. With
+ * FIGHTER_PARAMS flag bit 0 the evolution's tint goes first (none when it has none), else the character's. */
+void loadAltColorPalettes(s32 character) {
     u16 *clut = mainHeapAllocBest(0x200);
     u16 *tinted = mainHeapAllocBest(0x200);
-    RECT rect = D_80064D38;
+    RECT rect = FIGHTER_CLUT_RECT;
     s32 other;
 
     StoreImage2(&rect, (u_long *)clut);
@@ -338,11 +341,11 @@ void func_8006F414(s32 character) {
     rect.y++;
     if (other >= 0) {
         /* The match depends on the table passed through getTint. */
-        shiftColors(clut, tinted, 0x100, getTint(D_80064F44, other));
+        shiftColors(clut, tinted, 0x100, getTint(ALT_COLOR_TINTS, other));
         LoadImage2(&rect, (u_long *)tinted);
     }
     rect.y++;
-    shiftColors(clut, tinted, 0x100, getTint(D_80064F44, character));
+    shiftColors(clut, tinted, 0x100, getTint(ALT_COLOR_TINTS, character));
     LoadImage2(&rect, (u_long *)tinted);
     mainHeapFree(tinted);
     mainHeapFree(clut);
@@ -415,10 +418,10 @@ void Fight_loadCharacterEffectTim(s32 character, s32 side) {
 /* the background's CLUT and image rectangles in VRAM */
 extern RECT D_80064DDC;
 extern RECT D_80064DE4;
-void func_8006F414(s32 character);
+void loadAltColorPalettes(s32 character);
 void Fight_createSides(Fight *this);
 
-/* Loads the fight: each side's alternative colors (func_8006F414), the effect TIMs, the map (map/mapNN.dmm), and
+/* Loads the fight: each side's alternative colors (loadAltColorPalettes), the effect TIMs, the map (map/mapNN.dmm), and
  * unless the arena is the basketball or target bonus game, the tamers' evolution TIMs; then the characters' effect TIMs
  * and charas, the evolved forms' too, the background sprite, and the sides (Fight_createSides). */
 void Fight_load(Fight *this) {
@@ -429,10 +432,10 @@ void Fight_load(Fight *this) {
     s32 evolved0 = CHARACTER_EVOLUTIONS[character0];
     s32 evolved1 = CHARACTER_EVOLUTIONS[character1];
     s32 alt0 = state->fighters[0].altColor;
-    HsvColor *tint0 = alt0 ? getTint(D_80064F44, character0) : &D_80064F40;
-    HsvColor *evolvedTint0 = alt0 ? getTint(D_80064F44, evolved0) : &D_80064F40;
-    HsvColor *tint1 = alt1 ? getTint(D_80064F44, character1) : &D_80064F40;
-    HsvColor *evolvedTint1 = alt1 ? getTint(D_80064F44, evolved1) : &D_80064F40;
+    HsvColor *tint0 = alt0 ? getTint(ALT_COLOR_TINTS, character0) : &NO_TINT;
+    HsvColor *evolvedTint0 = alt0 ? getTint(ALT_COLOR_TINTS, evolved0) : &NO_TINT;
+    HsvColor *tint1 = alt1 ? getTint(ALT_COLOR_TINTS, character1) : &NO_TINT;
+    HsvColor *evolvedTint1 = alt1 ? getTint(ALT_COLOR_TINTS, evolved1) : &NO_TINT;
     u32 *file;
     union {
         char path[0x40];
@@ -440,10 +443,10 @@ void Fight_load(Fight *this) {
     } buf;
 
     if (alt0) {
-        func_8006F414(character0);
+        loadAltColorPalettes(character0);
     }
     if (alt1) {
-        func_8006F414(character1);
+        loadAltColorPalettes(character1);
     }
     file = loadFile("effect/effect.tim");
     uploadTims(file);
@@ -523,7 +526,7 @@ void Fight_destroySides(Fight *this) {
     this->gauges[0] = this->sides[0]->gauge;
     this->gauges[1] = this->sides[1]->gauge;
     entityGroupDestroyAll(&this->entities);
-    entityGroupDestroyAll(&this->unk5C);
+    entityGroupDestroyAll(&this->evolutionEntities);
     if (this->sides[0] != NULL) {
         this->sides[0]->vtable[1].func((u8 *)this->sides[0] + this->sides[0]->vtable[1].delta, DESTROY_DELETE);
     }
@@ -572,8 +575,8 @@ Fighter *Fight_getFighter(Fight *this, s32 side) {
     return this->sides[side]->current;
 }
 
-/* Sets the arena's bounds (the stages pass their own), and 0x35C to half the smaller of the width and 4/3 of
- * the height. */
+/* Sets the arena's bounds (the stages pass their own), and maxViewHalfWidth to half the smaller of the width and
+ * 4/3 of the height. */
 void Fight_setBounds(Fight *this, s32 left, s32 right, s32 top, s32 bottom, s32 depth) {
     s32 size = ((bottom - top) << 2) / 3;
 
@@ -585,7 +588,7 @@ void Fight_setBounds(Fight *this, s32 left, s32 right, s32 top, s32 bottom, s32 
     if (right - left < size) {
         size = right - left;
     }
-    this->unk35C = size >> 1;
+    this->maxViewHalfWidth = size >> 1;
 }
 
 /* Fighter_setPosition through an inline. The match depends on it: the inline's parameter is the one pseudo for
@@ -595,9 +598,9 @@ static inline void placeFighter(Fighter *fighter, Vec3 *position) {
 }
 
 /* Starts a round: clears the display, adds both sides' fighters to the fighters' group and the entities, puts them
- * at the arena's start positions and runs func_8007F730 on both sides; the camera's eye goes to (0, 0, -0x6400)
+ * at the arena's start positions and runs BattleSide_startRound on both sides; the camera's eye goes to (0, 0, -0x6400)
  * and its target to 0. Clears the frame count and sets the time left (3000 frames, or 1 with no time limit),
- * clears the bonus mode and bit 0 of unk318 and bit 2 of the flags, freezes the fighters, stops the clock, starts
+ * clears the bonus mode and bit 0 of unk318 and FIGHT_FLAG_ROUND_ENDING, freezes the fighters, stops the clock, starts
  * the wipe at 0x20 and resets the camera focus and the pause menu, then clears FIGHT_FLAG_ROUND_OVER and
  * FIGHT_FLAG_SLOW. The match depends on the time left set in an if/else and the two flags cleared one by one.
  * (JP's pause menu has no pausePage.) */
@@ -623,8 +626,8 @@ void Fight_startRound(Fight *this) {
     position.vy = start[1].vy;
     position.vz = 0;
     placeFighter(fighter1, &position);
-    func_8007F730(this->sides[0]);
-    func_8007F730(this->sides[1]);
+    BattleSide_startRound(this->sides[0]);
+    BattleSide_startRound(this->sides[1]);
     this->eye.vx = 0;
     this->eye.vy = 0;
     this->eye.vz = -0x6400;
@@ -632,14 +635,14 @@ void Fight_startRound(Fight *this) {
     this->target.vy = 0;
     this->target.vz = 0;
     this->steps = 0;
-    if (func_8001DECC(&GAME_STATE)) {
+    if (gameStateHasNoTimeLimit(&GAME_STATE)) {
         this->timeLeft = 1;
     } else {
         this->timeLeft = 3000;
     }
     this->modeFlags &= ~FIGHT_MODE_BONUS;
     this->unk318 &= ~1;
-    func_8006F124(this, 0);
+    Fight_setRoundEnding(this, 0);
     Fight_freezeFighters(this);
     Fight_holdClock(this);
     this->wipe = 0x20;
@@ -661,12 +664,12 @@ void *Fight_createController(void *this, s32 side, BattleSide *battleSide) {
 void Fight_finishStep(Fight *this);
 void Fight_updateSides(Fight *this);
 
-/* A frame of the fight: switches to its thread for one frame, then ticks the group at 0x5C (with no input for
+/* A frame of the fight: switches to its thread for one frame, then ticks the evolution scene's group (with no input for
  * either side) while it holds any entity, else updates the sides and ticks the stage entities. */
 void Fight_tick(Fight *this) {
     threadSwitchTo(&this->thread, 0);
-    if (func_8006F104(this)) {
-        entityGroupTick(&this->unk5C, (s32)this);
+    if (Fight_isEvolutionPlaying(this)) {
+        entityGroupTick(&this->evolutionEntities, (s32)this);
         InputHistory_record(this->inputs[0], 0);
         InputHistory_record(this->inputs[1], 0);
         Fight_finishStep(this);
@@ -683,8 +686,8 @@ void runFightThread(s32 unused, Fight *fight) {
 }
 
 void Fight_readInputs(Fight *this);
-void func_800708C4(Fight *this);
-void func_800708F4(Fight *this);
+void Fight_pushFightersApart(Fight *this);
+void Fight_checkHits(Fight *this);
 void Fight_catchFalls(Fight *this);
 
 /* Reads the inputs and ticks the entities; unless the round is over or the fighters are frozen
@@ -701,8 +704,8 @@ void Fight_updateSides(Fight *this) {
     }
     entityGroupTick(&this->entities, (s32)this);
     if (!skipSides) {
-        func_800708C4(this);
-        func_800708F4(this);
+        Fight_pushFightersApart(this);
+        Fight_checkHits(this);
     }
     if (!Fight_isContinueShown(this)) {
         Fight_catchFalls(this);
@@ -710,13 +713,13 @@ void Fight_updateSides(Fight *this) {
 }
 
 s32 Controller_getButtons(Controller *this);
-u32 func_800C9938(Fighter *fighter, u32 buttons);
+u32 applyItemEffectToButtons(Fighter *fighter, u32 buttons);
 
 
 /* Reads both pads into the sides' input histories. The buttons still held from the pause are taken out of the
  * pausing side's pad until released; with FIGHT_FLAG_FREEZE both record nothing. The buttons go through the
  * players' button maps; the bonus mode keeps only some of them (arena 9 keeps others). A computer side's buttons
- * come from its controller, and outside the bonus mode item effect 3 changes them (func_800C9938). The match
+ * come from its controller, and outside the bonus mode item effect 3 changes them (applyItemEffectToButtons). The match
  * depends on the bonus mask set in an if/else on arena != 9. */
 void Fight_readInputs(Fight *this) {
     PadManager *pads = PAD_MANAGER_INSTANCE;
@@ -770,10 +773,10 @@ void Fight_readInputs(Fight *this) {
             buttons1 = Controller_getButtons(this->controllers[1]);
         }
         if (fighter0->itemEffect.kind == 3) {
-            buttons0 = func_800C9938(fighter0, buttons0);
+            buttons0 = applyItemEffectToButtons(fighter0, buttons0);
         }
         if (fighter1->itemEffect.kind == 3) {
-            buttons1 = func_800C9938(fighter1, buttons1);
+            buttons1 = applyItemEffectToButtons(fighter1, buttons1);
         }
     }
     InputHistory_record(this->inputs[0], buttons0);
@@ -805,7 +808,7 @@ void Fight_catchFalls(Fight *this) {
                 } else {
                     Fighter_faceRight(fighter, 0);
                 }
-                func_8007A650(fighter, &position);
+                Fighter_getTopPosition(fighter, &position);
                 Fight_addEntity(this, NEW_ENTITY(0x3C, ParticleBurst_init, 9, &position, 0x40, 0x20, -30, 0x80C0FF));
             }
         }
@@ -839,9 +842,9 @@ void Fight_respawnFighter(Fight *this, s32 side) {
     fighter->invulnerableFrames = 3;
 }
 
-/* Runs func_8007A158 on both sides' fighters. */
-void func_800708C4(Fight *this) {
-    func_8007A158(this->sides[0]->current, this->sides[1]->current);
+/* Pushes the two sides' fighters apart when they overlap (pushFightersApart). */
+void Fight_pushFightersApart(Fight *this) {
+    pushFightersApart(this->sides[0]->current, this->sides[1]->current);
 }
 
 s32 Fighter_getBodyBoxCount(Fighter *this);
@@ -858,7 +861,7 @@ void shapeListsCollide(ListNode *list, ListNode *others);
  * unless it is idle or the other invulnerable) through the hitOpponent slot, with a copy of the matrix of the box
  * met; then each fighter's collider against the stage's shapes and the other side's (Fighter_takeHit of what it
  * gathered), and the three shape lists against each other. */
-void func_800708F4(Fight *this) {
+void Fight_checkHits(Fight *this) {
     Fighter *fighter0;
     Fighter *fighter1;
     s32 bodyCount0;
@@ -936,13 +939,13 @@ void Fight_finishStep(Fight *this) {
 
 /* The round's result so far: a ROUND_* once a side's life runs out or the time is up, ROUND_CHALLENGER when a
  * player presses Start on a computer side, else 0 (the round goes on). While the clock is held the round goes on
- * and the frame is given back, unless save.unk8. */
+ * and the frame is given back, unless save.noTimeLimit. */
 s32 Fight_getRoundResult(Fight *this) {
     s32 life0;
     s32 life1;
 
     if ((this->flags >> 6) & 1) { /* FIGHT_FLAG_HOLD_CLOCK */
-        if (!func_8001DECC(&GAME_STATE)) {
+        if (!gameStateHasNoTimeLimit(&GAME_STATE)) {
             this->timeLeft++;
         }
         return 0;
@@ -1116,7 +1119,7 @@ void Fight_run(Fight *this) {
             other = this->sides[side ^ 1]->current;
             if (this->timeLeft > 0) {
                 soundControlPlayEcho(&SOUND_CONTROL, gameStateGetSound(&GAME_STATE, Fighter_getCharacter(other)));
-                func_80071894(this, side);
+                Fight_playKnockOutWin(this, side);
             } else {
                 soundControlPlaySound(&SOUND_CONTROL, gameStateGetSound(&GAME_STATE, Fighter_getCharacter(other)), 0);
                 Fight_playTimeUpWin(this, side);
@@ -1154,7 +1157,7 @@ void Fight_showContinue(Fight *this) {
     fighter = this->sides[side]->current;
     Fighter_setPosition(fighter, (Vec3 *)&D_80010824);
     Fighter_freeze(fighter);
-    func_80079268(fighter);
+    Fighter_requestEndPose(fighter);
     displayDisable(CURRENT_DISPLAY, 0);
     fadeControlFadeTo(&FADE_CONTROL, 0, 0x20);
     lerpStart(&this->continueDistance, 0x1800, 0);
@@ -1200,10 +1203,10 @@ void Fight_playIntro(Fight *this) {
 
 /* Plays a round until it has a result (Fight_getRoundResult), a stage stops it (ROUND_STOPPED) or the pause menu
  * quits (ROUND_QUIT); the secret opponent's coming in ends it at once with the result GAME_STATE already holds.
- * The clock runs while no entity of the group at 0x5C plays, unless save.unk8 holds it outside a bonus game. Then
+ * The clock runs while no evolution scene plays, unless save.noTimeLimit holds it outside a bonus game. Then
  * the fighters freeze, the entities finish, and the sides freeze; the result goes to GAME_STATE.roundResult. */
 s32 Fight_playRound(Fight *this) {
-    s32 holdClock = func_8001DECC(&GAME_STATE);
+    s32 holdClock = gameStateHasNoTimeLimit(&GAME_STATE);
     s32 result;
 
     if (gameStateSetSecretOpponent(&GAME_STATE)) {
@@ -1216,7 +1219,7 @@ s32 Fight_playRound(Fight *this) {
                 break;
             }
             if (!holdClock || (this->modeFlags & FIGHT_MODE_BONUS)) {
-                if (!func_8006F104(this)) {
+                if (!Fight_isEvolutionPlaying(this)) {
                     this->timeLeft--;
                 }
             }
@@ -1224,8 +1227,8 @@ s32 Fight_playRound(Fight *this) {
         }
     }
     Fight_freezeFighters(this);
-    func_8006F124(this, 1);
-    while (func_8006F104(this)) {
+    Fight_setRoundEnding(this, 1);
+    while (Fight_isEvolutionPlaying(this)) {
         Fight_waitFrames(this, 0);
     }
     this->flags |= FIGHT_FLAG_ROUND_OVER;
@@ -1253,7 +1256,7 @@ static inline s32 countDown(s32 *timer) {
  * the winner's music; the winner takes its win pose, the fight waits up to 120 frames for the voice, then shows the
  * win message and waits for it. The match depends on the countdown inline (USA) and on a second counter for the
  * voice's wait, set right before its loop. */
-void func_80071894(Fight *this, s32 side) {
+void Fight_playKnockOutWin(Fight *this, s32 side) {
     Fighter *winner;
     Vec3 position;
     s32 slow;
@@ -1302,9 +1305,9 @@ void func_80071894(Fight *this, s32 side) {
     Fight_waitEntity(this, Fight_showWinner(this, side, (this->flags >> 7) & 1 /* FIGHT_FLAG_LAST_ROUND */), -1);
 }
 
-/* A round won on time: shows TIME UP, sets the winner's win pose (func_80079268 on the loser) and waits for the
- * message (the winner's port can skip it); unless skipped, shows the win message (Fight_showWinner), waits for it and
- * 90 frames more. */
+/* A round won on time: shows TIME UP, sets the winner's win pose (Fighter_requestEndPose on the loser) and waits for
+ * the message (the winner's port can skip it); unless skipped, shows the win message (Fight_showWinner), waits for it
+ * and 90 frames more. */
 void Fight_playTimeUpWin(Fight *this, s32 side) {
     u32 handle;
     Fighter *winner;
@@ -1315,7 +1318,7 @@ void Fight_playTimeUpWin(Fight *this, s32 side) {
     winner = this->sides[side]->current;
     loser = this->sides[side ^ 1]->current;
     Fighter_requestWinPose(winner);
-    func_80079268(loser);
+    Fighter_requestEndPose(loser);
     if (!Fight_waitHandle(this, handle, side)) {
         Fight_waitEntity(this, Fight_showWinner(this, side, (this->flags >> 7) & 1 /* FIGHT_FLAG_LAST_ROUND */), -1);
         Fight_waitFrames(this, 90);
@@ -1331,7 +1334,8 @@ void Fight_playDoubleKnockOut(Fight *this) {
         this, Fight_addEntity(this, BattleMessage_init(entityOperatorNew(0x59C), BATTLE_MESSAGE_DOUBLE_KO, 0)), -1);
 }
 
-/* A draw: as Fight_playDoubleKnockOut but with the DRAW GAME message, after func_80079268 on both sides' fighters. */
+/* A draw: as Fight_playDoubleKnockOut but with the DRAW GAME message, after Fighter_requestEndPose on both sides'
+ * fighters. */
 void Fight_playDraw(Fight *this) {
     Fighter *fighter0;
     Fighter *fighter1;
@@ -1341,8 +1345,8 @@ void Fight_playDraw(Fight *this) {
     /* The match depends on reading both fighters before the calls. */
     fighter0 = this->sides[0]->current;
     fighter1 = this->sides[1]->current;
-    func_80079268(fighter0);
-    func_80079268(fighter1);
+    Fighter_requestEndPose(fighter0);
+    Fighter_requestEndPose(fighter1);
     Fight_waitEntity(
         this, Fight_addEntity(this, BattleMessage_init(entityOperatorNew(0x59C), BATTLE_MESSAGE_DRAW_GAME, 0)), -1);
 }
@@ -1357,8 +1361,8 @@ void Fight_playInterruption(Fight *this) {
     soundControlPlaySound(&SOUND_CONTROL, 0x8007, 0);
     fighter0 = this->sides[0]->current;
     fighter1 = this->sides[1]->current;
-    func_80079268(fighter0);
-    func_80079268(fighter1);
+    Fighter_requestEndPose(fighter0);
+    Fighter_requestEndPose(fighter1);
     Fight_waitEntity(
         this,
         Fight_addEntity(this, BattleMessage_init(entityOperatorNew(0x59C), BATTLE_MESSAGE_NEW_CHALLENGER, 0)),
@@ -1568,10 +1572,10 @@ void Fight_drawWorld(void *arg) {
     sceneObjectDrawInView(&this->unkCC.object, &this->camera);
     sceneObjectDrawInView(&this->meshScene->group.object, &this->camera);
     if (!(this->unk318 & 1) || Fight_isRoundOver(this)) {
-        entityGroupDraw(&this->unk5C, (s32)&this->camera2);
+        entityGroupDraw(&this->evolutionEntities, (s32)&this->camera2);
         entityGroupDraw(&this->entities, (s32)&this->camera2);
     } else {
-        entityGroupDraw(&this->unk5C, (s32)&this->camera);
+        entityGroupDraw(&this->evolutionEntities, (s32)&this->camera);
         entityGroupDraw(&this->entities, (s32)&this->camera);
     }
     entityGroupDraw(&this->stageEntities, (s32)&this->camera);
@@ -1850,7 +1854,7 @@ s32 castMapRay(Vec3 *to, Vec3 *from) {
 
 /* Whether the segment from start to end hits the collision lines (TerrainProbe_cast with a temporary TerrainProbe,
  * which also moves the link it hits to the front of COLLISION_LINKS). */
-s32 func_80072FE0(Vec3 *start, Vec3 *end) {
+s32 testMapRay(Vec3 *start, Vec3 *end) {
     TerrainProbe probe;
 
     TerrainProbe_init(&probe);
@@ -1871,7 +1875,7 @@ static inline void setDebugPoint(SVECTOR *point, s16 x, s16 y) {
  * `shape` once its ends are set (kept in a saved register for both buildLineF2 calls), and the ends set through
  * setDebugPoint's s16 parameters (plain copies load with lh, the sums with lhu in 16 bits; s32 parameters give lh
  * and SImode sums). */
-void func_80073024(Fight *this, MATRIX *model, SVECTOR *point) {
+void Fight_drawDebugMark(Fight *this, MATRIX *model, SVECTOR *point) {
     LineF2Shape line;
     SVECTOR start;
     SVECTOR end;
@@ -1895,10 +1899,10 @@ void func_80073024(Fight *this, MATRIX *model, SVECTOR *point) {
     PRIM_BUFFER_FREE = buildLineF2(shape, packet, ot, 0x10);
 }
 
-/* A debug drawing with no caller: marks from and to (func_80073024, under model) and joins them with a line of a
- * random color, in their x and z. Built as func_80073024 builds its lines (the same shape pointer, kept in s0
+/* A debug drawing with no caller: marks from and to (Fight_drawDebugMark, under model) and joins them with a line of a
+ * random color, in their x and z. Built as Fight_drawDebugMark builds its lines (the same shape pointer, kept in s0
  * across Fight_random). */
-void func_80073130(Fight *this, MATRIX *model, SVECTOR *from, SVECTOR *to) {
+void Fight_drawDebugSegment(Fight *this, MATRIX *model, SVECTOR *from, SVECTOR *to) {
     LineF2Shape line;
     SVECTOR start;
     SVECTOR end;
@@ -1906,8 +1910,8 @@ void func_80073130(Fight *this, MATRIX *model, SVECTOR *from, SVECTOR *to) {
     u_long *ot;
     u8 *packet;
 
-    func_80073024(this, model, from);
-    func_80073024(this, model, to);
+    Fight_drawDebugMark(this, model, from);
+    Fight_drawDebugMark(this, model, to);
     ot = D_8005F844;
     packet = PRIM_BUFFER_FREE;
     line.flags = 0;
@@ -1985,9 +1989,9 @@ s32 Fight_getArena(Fight *this) {
     return this->arena;
 }
 
-/* Returns the word at 0x258 (no caller). */
-s32 func_800733A8(Fight *this) {
-    return this->unk258;
+/* Returns the map's turn about z (no caller). */
+s32 Fight_getMapAngle(Fight *this) {
+    return this->mapAngle;
 }
 
 /* Returns the fight Fight_init constructed last. */
@@ -1996,7 +2000,7 @@ Fight *getCurrentFight(void) {
 }
 
 INCLUDE_RODATA("game/nonmatchings/battle_scene", FIGHT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/battle_scene", D_80064F40);
-INCLUDE_RODATA("game/nonmatchings/battle_scene", D_80064F44);
+INCLUDE_RODATA("game/nonmatchings/battle_scene", NO_TINT);
+INCLUDE_RODATA("game/nonmatchings/battle_scene", ALT_COLOR_TINTS);
 INCLUDE_RODATA("game/nonmatchings/battle_scene", ARENA_START_POSITIONS);
 INCLUDE_RODATA("game/nonmatchings/battle_scene", ARENA_RESPAWN_POSITIONS);

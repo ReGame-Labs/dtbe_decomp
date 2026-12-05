@@ -17,7 +17,7 @@ struct ImpmonSpecial1Projectile *ImpmonSpecial1Projectile_init(struct ImpmonSpec
 extern EntityVtable IMPMON_SPECIAL2_HITBOX_VTABLE;
 extern EntityVtable IMPMON_SPECIAL2_EFFECT_VTABLE;
 extern EntityVtable IMPMON_INTRO_EFFECT_VTABLE;
-extern EntityVtable D_800697A4;
+extern EntityVtable IMPMON_SPECIAL1_PARTICLE_VTABLE;
 extern EntityVtable IMPMON_VTABLE;
 
 /* The intro's effect (0x58 bytes): grows at the character's point 3, then flies toward the opponent and fades. */
@@ -79,11 +79,11 @@ void Impmon_handleInput(Impmon *this, void *input) {
     if (this->throwCooldown != 0) {
         this->throwCooldown--;
     }
-    if (func_80079E2C(Fighter_getOpponent(&this->base)) == 15) {
+    if (Fighter_getClip(Fighter_getOpponent(&this->base)) == 15) {
         this->throwCooldown = 30;
     }
     if (this->throwCooldown != 0) {
-        clip = func_80079E2C(&this->base);
+        clip = Fighter_getClip(&this->base);
         /* The match depends on the two tests being nested ifs: && folds them into one range test. */
         if (clip < FIGHTER_CLIP_ATTACK3) {
             if (clip >= FIGHTER_CLIP_ATTACK1) {
@@ -129,7 +129,7 @@ void Impmon_attack3(Fighter *this, s32 frame) {
 void Impmon_throw(Impmon *this, s32 frame) {
     Fighter *opponent;
 
-    func_80079AE4(&this->base);
+    Fighter_lockSteering(&this->base);
     Fighter_throw(&this->base, frame);
     if (frame == 0 && this->throwCooldown != 0) {
         Fighter_stopActionClip(&this->base);
@@ -296,7 +296,8 @@ typedef struct ImpmonSpecial2Effect {
     /* 0x50 */ s16 vramY;
 } ImpmonSpecial2Effect;
 
-ImpmonSpecial2Effect *ImpmonSpecial2Effect_init(ImpmonSpecial2Effect *this, Fighter *fighter, Vec3 *position, s32 facing,
+ImpmonSpecial2Effect *ImpmonSpecial2Effect_init(ImpmonSpecial2Effect *this, Fighter *fighter, Vec3 *position,
+                                                s32 facing,
                                                 Fight *fight);
 
 /* Spawns the special move 2's effect 384 in front of the fighter and 16 up, with its facing. */
@@ -365,7 +366,7 @@ void ImpmonThrowParticle_draw(Particle *this, s32 arg) {
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, ot, camera->zShift + 1);
 }
 
-/* The special move 1's projectile (0xD4 bytes, a Projectile): every other frame it sheds func_800938A4's
+/* The special move 1's projectile (0xD4 bytes, a Projectile): every other frame it sheds ImpmonSpecial1Particle_init's
  * particles. */
 typedef struct ImpmonSpecial1Projectile {
     /* 0x00 */ Projectile base;
@@ -394,10 +395,10 @@ ImpmonSpecial1Projectile *ImpmonSpecial1Projectile_init(ImpmonSpecial1Projectile
     Hit_set(&this->base.parts.base, 0x5A81800, 2);
     return this;
 }
-Entity *func_800938A4(Entity *this, s32 arg1, VECTOR *pos, VECTOR *vel);
+Entity *ImpmonSpecial1Particle_init(Entity *this, s32 arg1, VECTOR *pos, VECTOR *vel);
 
-/* Every other frame sheds a particle (func_800938A4) at its position, drifting back at a sixteenth of its speed and up
- * or down by -8..7 at random; unkC8 counts 0 to 5; then Projectile_tick. */
+/* Every other frame sheds a particle (ImpmonSpecial1Particle_init) at its position, drifting back at a sixteenth of its
+ * speed and up or down by -8..7 at random; unkC8 counts 0 to 5; then Projectile_tick. */
 void ImpmonSpecial1Projectile_tick(ImpmonSpecial1Projectile *this, s32 arg) {
     VECTOR velocity;
     Entity *child;
@@ -408,7 +409,8 @@ void ImpmonSpecial1Projectile_tick(ImpmonSpecial1Projectile *this, s32 arg) {
         velocity.vx = -this->base.velocity.vx >> 4;
         child = allocEntityMemory(0x58);
         if (child != NULL) {
-            func_800938A4(entityOperatorNewAt(0x58, child), (s32)this->fighter, (VECTOR *)&this->base.position,
+            ImpmonSpecial1Particle_init(entityOperatorNewAt(0x58, child), (s32)this->fighter,
+                                        (VECTOR *)&this->base.position,
                           &velocity);
         }
         entityAddSibling(&this->base.parts.entity, child);
@@ -464,7 +466,7 @@ void ImpmonSpecial1Projectile_draw(ImpmonSpecial1Projectile *this, s32 arg) {
         corners[1].vx = corners[3].vx = (s16)p.vx + side * r;
         corners[2].vy = corners[3].vy = (s16)p.vy + r;
         corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = (s16)p.vz;
-        vramY = this->base.unkBC;
+        vramY = this->base.vramY;
         UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = u;
         UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = u + 0x1F;
         UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0;
@@ -487,17 +489,17 @@ void ImpmonSpecial1Projectile_draw(ImpmonSpecial1Projectile *this, s32 arg) {
     }
 }
 
-/* Constructs an entity of D_800697A4: Particle_initById with entry 9 of PARTICLE_ANIMS, 0x19 and 0x202080. */
-Entity *func_800938A4(Entity *this, s32 arg1, VECTOR *pos, VECTOR *vel) {
+/* Constructs the special move 1's particle: Particle_initById with entry 9 of PARTICLE_ANIMS, 0x19 and 0x202080. */
+Entity *ImpmonSpecial1Particle_init(Entity *this, s32 arg1, VECTOR *pos, VECTOR *vel) {
     Particle_initById((Particle *)this, 9, pos, vel, 0x19, 0x202080, 0);
-    this->vtable = &D_800697A4;
+    this->vtable = &IMPMON_SPECIAL1_PARTICLE_VTABLE;
     return this;
 }
 
-/* The tick of D_800697A4's entity: nine times moves it by its velocity and fades its red (128 - 16 a step, green
+/* The special move 1's particle's tick: nine times moves it by its velocity and fades its red (128 - 16 a step, green
  * and blue a quarter of it), then deletes it.
  * The match depends on the unit's -fno-cse-follow-jumps (Makefile): the else block reloads unk54. */
-void func_800938F4(Particle *this, s32 arg) {
+void ImpmonSpecial1Particle_tick(Particle *this, s32 arg) {
     if (this->age >= 9) {
         entityDelete(&this->entity);
     } else {
@@ -524,7 +526,7 @@ void func_800938F4(Particle *this, s32 arg) {
  * with buildPolyFT4.
  * The match depends on the view matrix in a local and on the whole body in a do { } while (0) block opened before
  * the GTE load (without either, this and the scratchpad base swap $a2/$a3, or ot is read before the load). */
-void func_800939B0(Particle *this, s32 arg) {
+void ImpmonSpecial1Particle_draw(Particle *this, s32 arg) {
     Camera *camera = (Camera *)arg;
     MATRIX *view = SCRATCH_VIEW_MATRIX;
     VECTOR p;
@@ -742,7 +744,8 @@ void ImpmonIntroEffect_draw(ImpmonIntroEffect *this, Camera *camera) {
 
 /* Builds the special move 2's effect for fighter at position, facing as given: 30 wide, 120 high, turned 0, with no
  * hitbox yet (the first comes the next tick). */
-ImpmonSpecial2Effect *ImpmonSpecial2Effect_init(ImpmonSpecial2Effect *this, Fighter *fighter, Vec3 *position, s32 facing,
+ImpmonSpecial2Effect *ImpmonSpecial2Effect_init(ImpmonSpecial2Effect *this, Fighter *fighter, Vec3 *position,
+                                                s32 facing,
                                                 Fight *fight) {
     s32 x, y, z;
 
@@ -798,7 +801,8 @@ typedef struct ImpmonSpecial2Hitbox {
     /* 0xD0 */ u16 vramY;
 } ImpmonSpecial2Hitbox;
 
-ImpmonSpecial2Hitbox *ImpmonSpecial2Hitbox_init(ImpmonSpecial2Hitbox *this, Fighter *fighter, Vec3 *position, s32 facing,
+ImpmonSpecial2Hitbox *ImpmonSpecial2Hitbox_init(ImpmonSpecial2Hitbox *this, Fighter *fighter, Vec3 *position,
+                                                s32 facing,
                                                 s32 index, Fight *fight);
 
 /* Spawns a hitbox every hitboxDelay frames (half the count so far, plus 1) until the move stops or 150 frames
@@ -842,7 +846,8 @@ void ImpmonSpecial2Effect_spawnHitbox(ImpmonSpecial2Effect *this) {
 
     hitbox = allocEntityMemory(0xD4);
     if (hitbox != NULL) {
-        ImpmonSpecial2Hitbox_init(entityOperatorNewAt(0xD4, hitbox), &this->fighter->base, &this->position, this->facing,
+        ImpmonSpecial2Hitbox_init(entityOperatorNewAt(0xD4, hitbox), &this->fighter->base, &this->position,
+                                  this->facing,
                                   this->hitboxCount++, this->fight);
     }
     entityAddSibling(&this->entity, hitbox);
@@ -928,11 +933,12 @@ void ImpmonSpecial2Effect_draw(ImpmonSpecial2Effect *this, Camera *camera) {
     PRIM_BUFFER_FREE = packet;
 }
 
-/* Builds the special move 2 hitbox of fighter at position, with the facing and the index of the effect's count: a sphere
- * of radius 0x60 in the fight's list for its side, disabled at first, knocking back 3276 along the facing. It starts
- * going up and a little forward at random (x -16..15, y -80..-49, picture row 0-3), waits index ticks once the move has
- * stopped; an even index raises its hit's kind to 1 (unkC0 is 1). */
-ImpmonSpecial2Hitbox *ImpmonSpecial2Hitbox_init(ImpmonSpecial2Hitbox *this, Fighter *fighter, Vec3 *position, s32 facing, s32 index,
+/* Builds the special move 2 hitbox of fighter at position, with the facing and the index of the effect's count: a
+ * sphere of radius 0x60 in the fight's list for its side, disabled at first, knocking back 3276 along the facing. It
+ * starts going up and a little forward at random (x -16..15, y -80..-49, picture row 0-3), waits index ticks once the
+ * move has stopped; an even index raises its hit's kind to 1 (unkC0 is 1). */
+ImpmonSpecial2Hitbox *ImpmonSpecial2Hitbox_init(ImpmonSpecial2Hitbox *this, Fighter *fighter, Vec3 *position,
+                                                s32 facing, s32 index,
                                                 Fight *fight) {
     VECTOR knockback;
     s32 x, y, z;
@@ -980,7 +986,8 @@ ImpmonSpecial2Hitbox *ImpmonSpecial2Hitbox_init(ImpmonSpecial2Hitbox *this, Figh
     return this;
 }
 
-/* The destructor of the UnkPartsEntity3C class of vtable IMPMON_SPECIAL2_HITBOX_VTABLE, which ImpmonSpecial2Hitbox_init installs. */
+/* The destructor of the UnkPartsEntity3C class of vtable IMPMON_SPECIAL2_HITBOX_VTABLE, which ImpmonSpecial2Hitbox_init
+ * installs. */
 void ImpmonSpecial2Hitbox_destroy(UnkPartsEntity3C *this, s32 flags) {
     ListNode *node;
 
@@ -999,11 +1006,11 @@ void ImpmonSpecial2Hitbox_destroy(UnkPartsEntity3C *this, s32 flags) {
     }
 }
 
-/* The hitbox's frame: moves by the velocity, the sphere with it. While the move runs the velocity's y eases by 8 to 0 and
- * then the x stops; once it has stopped the x halves while delay (2 less a tick) lasts and then grows by 8 along the
- * facing, y 0. distance adds up |x|: under 0x800 the width grows by 4 up to 0x20, then it shrinks by 12 and the hitbox
- * deletes itself at 0; from 0x20 the sphere is enabled. When it touches something it sheds a spark (a sixteenth of its
- * velocity) and deletes itself; otherwise width2 follows (twice the width) and shade grows by 2 up to 0xC0. */
+/* The hitbox's frame: moves by the velocity, the sphere with it. While the move runs the velocity's y eases by 8 to 0
+ * and then the x stops; once it has stopped the x halves while delay (2 less a tick) lasts and then grows by 8 along
+ * the facing, y 0. distance adds up |x|: under 0x800 the width grows by 4 up to 0x20, then it shrinks by 12 and the
+ * hitbox deletes itself at 0; from 0x20 the sphere is enabled. When it touches something it sheds a spark (a sixteenth
+ * of its velocity) and deletes itself; otherwise width2 follows (twice the width) and shade grows by 2 up to 0xC0. */
 void ImpmonSpecial2Hitbox_tick(ImpmonSpecial2Hitbox *this) {
     VECTOR velocity;
     VECTOR *vel;
@@ -1118,7 +1125,7 @@ void ImpmonSpecial1Projectile_destroy(UnkPartsEntity38 *this, s32 flags) {
 
 /* A copy of the destructor of the entity class of vtable PARTICLE_VTABLE, which Particle_init,
  * Particle_initById and Particle_initStill install: game has 15 identical ones. */
-void func_80094EBC(Entity *this, s32 flags) {
+void ImpmonSpecial1Particle_destroy(Entity *this, s32 flags) {
     this->vtable = &PARTICLE_VTABLE;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
@@ -1129,7 +1136,7 @@ void func_80094EBC(Entity *this, s32 flags) {
 INCLUDE_RODATA_ALIGN8("game/nonmatchings/fighters/impmon", IMPMON_SPECIAL2_HITBOX_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/impmon", IMPMON_SPECIAL2_EFFECT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/impmon", IMPMON_INTRO_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/impmon", D_800697A4);
+INCLUDE_RODATA("game/nonmatchings/fighters/impmon", IMPMON_SPECIAL1_PARTICLE_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/impmon", IMPMON_SPECIAL1_PROJECTILE_HIT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/impmon", IMPMON_SPECIAL1_PROJECTILE_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/impmon", IMPMON_THROW_PARTICLE_VTABLE);

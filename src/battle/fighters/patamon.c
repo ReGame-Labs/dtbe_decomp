@@ -12,14 +12,14 @@
 #include "gte.h"
 
 extern FaceEntry PATAMON_FACES[];
-extern EntityVtable D_8006A784;
+extern EntityVtable PATAMON_SPECIAL2_EFFECT_VTABLE;
 extern EntityVtable PATAMON_SPECIAL1_EFFECT_VTABLE;
 extern EntityVtable PATAMON_VTABLE;
-extern s16 D_800D338C[][4];
+extern s16 PATAMON_THROW_OFFSETS[][4];
 extern const VECTOR D_8006A774;
-void func_800A1760(Patamon *this, Fighter *fighter);
+void Patamon_moveAlongLine(Patamon *this, Fighter *fighter);
 struct PatamonSpecial1Hitbox *PatamonSpecial1Hitbox_init(struct PatamonSpecial1Hitbox *this, Fighter *fighter,
-                                                          Vec3 *position, VECTOR *velocity, Fight *fight);
+                                                         Vec3 *position, VECTOR *velocity, Fight *fight);
 
 /* Builds Patamon: a Fighter with its own vtable and faces. */
 Patamon *Patamon_init(Patamon *this) {
@@ -43,15 +43,15 @@ void Patamon_destroy(Entity *this, s32 flags) {
 void Patamon_endMove(void) {
 }
 
-void func_800A11B0(Patamon *this);
+void Patamon_setIntroOffset(Patamon *this);
 
 /* getSin (engine/math/sin_cos.c), inline. */
 static inline s16 getSinInline(s32 angle) {
     return COS_SIN_TABLE[angle & 0xFFF].sin;
 }
 
-/* The intro: for 48 frames 0x3C8 eases along a sine from 0x1400 behind and 0xA00 up to (0, 0) (func_800A11B0), then
- * is cleared. */
+/* The intro: for 48 frames 0x3C8 eases along a sine from 0x1400 behind and 0xA00 up to (0, 0) (Patamon_setIntroOffset),
+ * then is cleared. */
 void Patamon_intro(Patamon *this, s32 frame) {
     if (frame == 0) {
         this->unk4B8 = 0;
@@ -69,7 +69,7 @@ void Patamon_intro(Patamon *this, s32 frame) {
     if (frame < 48) {
         /* The match depends on getSin's inline (the table read in place computes its address first). */
         this->unk4B8 = getSinInline(frame * 21);
-        func_800A11B0(this);
+        Patamon_setIntroOffset(this);
     } else {
         this->base.unk3C8.vx = 0;
         this->base.unk3C8.vy = 0;
@@ -79,20 +79,20 @@ void Patamon_intro(Patamon *this, s32 frame) {
 }
 
 /* Sets out's x and y to the point at t (4.12) of the way from from to to. */
-void func_800A1160(Patamon *this, VECTOR *from, VECTOR *to, s32 t, VECTOR *out) {
+void Patamon_lerpXY(Patamon *this, VECTOR *from, VECTOR *to, s32 t, VECTOR *out) {
     out->vx = from->vx + (((to->vx - from->vx) * t) >> 12);
     out->vy = from->vy + (((to->vy - from->vy) * t) >> 12);
 }
 
-/* Clamps 0x4B8 to 0..0x1000 and puts the character's 0x3C8 that far from 0x4CC to 0x4DC (func_800A1160). */
-void func_800A11B0(Patamon *this) {
+/* Clamps 0x4B8 to 0..0x1000 and puts the character's 0x3C8 that far from 0x4CC to 0x4DC (Patamon_lerpXY). */
+void Patamon_setIntroOffset(Patamon *this) {
     if (this->unk4B8 < 0) {
         this->unk4B8 = 0;
     }
     if (this->unk4B8 > 0x1000) {
         this->unk4B8 = 0x1000;
     }
-    func_800A1160(this, &this->unk4CC, &this->unk4DC, this->unk4B8, &this->base.unk3C8);
+    Patamon_lerpXY(this, &this->unk4CC, &this->unk4DC, this->unk4B8, &this->base.unk3C8);
 }
 
 /* Patamon's throw (move 11): grabs the opponent and moves them along a line from 0x4CC to 0x4DC,
@@ -110,7 +110,7 @@ void Patamon_throw(Patamon *this, s32 frame) {
     int var1;
     int var2;
 
-    func_80079AE4(&this->base);
+    Fighter_lockSteering(&this->base);
     var2 = 1;
     Fighter_throw(&this->base, frame);
     opponent = Fighter_getOpponent(&this->base);
@@ -119,7 +119,7 @@ void Patamon_throw(Patamon *this, s32 frame) {
     }
     facing = Fighter_getFacing(opponent);
     offsetY = Fighter_getCharacter(opponent);
-    offsetsTable = D_800D338C;
+    offsetsTable = PATAMON_THROW_OFFSETS;
     offsets = offsetsTable[offsetY];
     diff = this->unk4B4 + facing;
     diff = (diff >= 0) ? diff : -diff;
@@ -146,7 +146,7 @@ void Patamon_throw(Patamon *this, s32 frame) {
         this->unk4DC.vy -= 0x80 + offsetY;
         this->unk4B8 += 0x1A0;
         this->unk4DC.vx -= offsetX * this->unk4B4;
-        func_800A1760(this, &this->base);
+        Patamon_moveAlongLine(this, &this->base);
         return;
     }
 
@@ -189,7 +189,7 @@ void Patamon_throw(Patamon *this, s32 frame) {
         this->base.velocity.vz = 0;
         this->base.velocityPad = 0;
         this->unk4B8 += 0x4A;
-        func_800A1760(this, opponent);
+        Patamon_moveAlongLine(this, opponent);
         return;
     }
 
@@ -210,9 +210,9 @@ void Patamon_throw(Patamon *this, s32 frame) {
     }
 
     if (frame < 74) {
-        this->base.unk48C = var1;
+        this->base.dropThroughFrames = var1;
         this->unk4B8 += 0x200;
-        func_800A1760(this, &this->base);
+        Patamon_moveAlongLine(this, &this->base);
         opponent->velocity.vx = 0;
         opponent->velocity.vy = 0;
         opponent->velocity.vz = 0;
@@ -221,7 +221,7 @@ void Patamon_throw(Patamon *this, s32 frame) {
     }
 
     if (frame == 75) {
-        this->base.unk48C = 1;
+        this->base.dropThroughFrames = 1;
         Fighter_playActionClip(&this->base, 4, 0, 0, -1);
         if (this->unk4B4 > 0) {
             Fighter_faceLeft(&this->base, 0);
@@ -233,12 +233,12 @@ void Patamon_throw(Patamon *this, s32 frame) {
     }
 
     if (frame < 79) {
-        this->base.unk48C = var2;
+        this->base.dropThroughFrames = var2;
         this->unk4B8 += 0x400;
         Fighter_getPosition(opponent, (Vec3 *)&this->unk4DC);
         this->unk4DC.vy -= offsetY;
         this->unk4DC.vx -= offsetX * this->unk4B4;
-        func_800A1760(this, &this->base);
+        Patamon_moveAlongLine(this, &this->base);
         opponent->velocity.vx = 0;
         opponent->velocity.vy = 0;
         opponent->velocity.vz = 0;
@@ -268,7 +268,7 @@ void Patamon_throw(Patamon *this, s32 frame) {
             return;
         }
         this->unk4B8 += 0x100;
-        func_800A1760(this, &this->base);
+        Patamon_moveAlongLine(this, &this->base);
     }
 
     if (frame == 95) {
@@ -277,8 +277,8 @@ void Patamon_throw(Patamon *this, s32 frame) {
 }
 
 /* Clamps 0x4B8 to 0..0x1000 and sets fighter moving (0x3B4, in 1/256ths) from its position to the point
- * that far from 0x4CC to 0x4DC (func_800A1160), clearing 0x3A4..0x3B0 and 0x3BC. */
-void func_800A1760(Patamon *this, Fighter *fighter) {
+ * that far from 0x4CC to 0x4DC (Patamon_lerpXY), clearing 0x3A4..0x3B0 and 0x3BC. */
+void Patamon_moveAlongLine(Patamon *this, Fighter *fighter) {
     Vec3 position;
     VECTOR target;
 
@@ -289,7 +289,7 @@ void func_800A1760(Patamon *this, Fighter *fighter) {
         this->unk4B8 = 0x1000;
     }
     Fighter_getPosition(fighter, &position);
-    func_800A1160(this, &this->unk4CC, &this->unk4DC, this->unk4B8, &target);
+    Patamon_lerpXY(this, &this->unk4CC, &this->unk4DC, this->unk4B8, &target);
     fighter->force.vz = 0;
     fighter->velocity.vx = 0;
     fighter->velocity.vy = 0;
@@ -317,8 +317,8 @@ void Patamon_special1(Patamon *this, s32 frame) {
     }
 }
 
-/* Special move 1 in the air: at frame 0 stops when the hitbox is still out (0x4A4), else the voice and the clip; the
- * hitbox at frame 3; before frame 17 the force brakes a sixteenth of the horizontal velocity and any fall. */
+/* Special move 1 in the air: at frame 0 stops when the hitbox is still out (special1Active), else the voice and the
+ * clip; the hitbox at frame 3; before frame 17 the force brakes a sixteenth of the horizontal velocity and any fall. */
 void Patamon_airSpecial1(Patamon *this, s32 frame) {
     if (frame == 0) {
         if (this->special1Active != 0) {
@@ -340,10 +340,10 @@ void Patamon_airSpecial1(Patamon *this, s32 frame) {
 }
 
 /* Spawns the special move 1's hitbox 64 in front of the fighter and 0x60 up, 96 a frame forward, then its sound and
- * func_80079B0C(40). */
+ * Fighter_setSpecial1Cooldown(40). */
 void Patamon_spawnSpecial1Hitbox(Fighter *this) {
     s32 facing = Fighter_getFacing(this);
-    Fight *unk228;
+    Fight *fight;
     Vec3 position;
     VECTOR velocity;
     Entity *child;
@@ -354,29 +354,29 @@ void Patamon_spawnSpecial1Hitbox(Fighter *this) {
     velocity.vz = 0;
     position.vx += facing * 64;
     position.vy -= 0x60;
-    unk228 = Fighter_getScene(this);
+    fight = Fighter_getScene(this);
     child = allocEntityMemory(0xC8);
     if (child != NULL) {
-        PatamonSpecial1Hitbox_init(entityOperatorNewAt(0xC8, child), this, &position, &velocity, unk228);
+        PatamonSpecial1Hitbox_init(entityOperatorNewAt(0xC8, child), this, &position, &velocity, fight);
     }
     Fighter_addEntity(this, child);
     Fighter_playSound(this, 0xC6);
-    func_80079B0C(this, 40);
+    Fighter_setSpecial1Cooldown(this, 40);
 }
 
-Fighter *func_800A1CDC(Fighter *this);
-s32 func_800A1D84(Fighter *this);
-void func_800A1DFC(Fighter *this);
+Fighter *Patamon_findOpponentInReach(Fighter *this);
+s32 Patamon_getSpecial2Lift(Fighter *this);
+void Patamon_spawnSpecial2Effect(Fighter *this);
 
 /* Special move 2: a lunge at the opponent. At frame 0 a push forward and up; until frame 15 (when the opponent is in
- * reach, func_800A1CDC) it is pulled along, with the hit at frame 4; at frame 15 it catches the opponent if one is in
- * reach (else the move is cut short), braking both and launching the opponent up unless it guards; then every 6
- * frames a hit until frame 31 and a copy of the effect every other frame until frame 22. */
+ * reach, Patamon_findOpponentInReach) it is pulled along, with the hit at frame 4; at frame 15 it catches the opponent
+ * if one is in reach (else the move is cut short), braking both and launching the opponent up unless it guards; then
+ * every 6 frames a hit until frame 31 and a copy of the effect every other frame until frame 22. */
 void Patamon_special2(Patamon *this, s32 frame) {
     Fighter *opponent;
     s32 push;
 
-    func_80079AE4(&this->base);
+    Fighter_lockSteering(&this->base);
     Fighter_special2(&this->base, frame);
     opponent = Fighter_getOpponent(&this->base);
     if (frame == 0) {
@@ -391,14 +391,14 @@ void Patamon_special2(Patamon *this, s32 frame) {
             Fighter_setAttackParts(&this->base, 2);
             this->base.hitDamage = 0xAC0800;
         }
-        if (func_800A1CDC(&this->base)) {
+        if (Patamon_findOpponentInReach(&this->base)) {
             s32 brake = ((s64)this->base.velocity.vx * -0x666) >> 12;
             this->base.force.vy += 0x333;
             this->base.force.vx += brake;
         }
     }
     if (frame == 15) {
-        if (func_800A1CDC(&this->base) == NULL) {
+        if (Patamon_findOpponentInReach(&this->base) == NULL) {
             Fighter_stopActionClip(&this->base);
             return;
         }
@@ -410,7 +410,7 @@ void Patamon_special2(Patamon *this, s32 frame) {
         this->base.force.vy = -(((s64)this->base.mass * 0x6388) >> 16);
         if (!Fighter_isGuarding(opponent)) {
             opponent->force.vx = -opponent->velocity.vx;
-            opponent->force.vy = -func_800A1D84(&this->base);
+            opponent->force.vy = -Patamon_getSpecial2Lift(&this->base);
         }
         this->base.hitKnockback.vx = 0;
     }
@@ -430,7 +430,7 @@ void Patamon_special2(Patamon *this, s32 frame) {
             this->base.hitKnockback.vy = -0xE38;
         }
         if (frame < 0x16 && (frame & 1) == 0) {
-            func_800A1DFC(&this->base);
+            Patamon_spawnSpecial2Effect(&this->base);
         }
     }
 }
@@ -439,9 +439,9 @@ void Patamon_special2(Patamon *this, s32 frame) {
 extern VECTOR D_80010874;
 
 /* Whether the character Fighter_getOpponent gives is in reach: when Fighter_isThrowable holds for it, what
- * func_80079E50 finds within both func_80079DD8 sizes plus 0xA0 (squared) around AXIS_Z, else around
+ * Fighter_findOpponentInCone finds within both Fighter_getRadius sizes plus 0xA0 (squared) around AXIS_Z, else around
  * D_80010874; NULL otherwise. */
-Fighter *func_800A1CDC(Fighter *this) {
+Fighter *Patamon_findOpponentInReach(Fighter *this) {
     Fighter *opponent = Fighter_getOpponent(this);
     s32 reach;
     s32 range;
@@ -449,19 +449,19 @@ Fighter *func_800A1CDC(Fighter *this) {
     if (!Fighter_isThrowable(opponent)) {
         return NULL;
     }
-    reach = func_80079DD8(this) + func_80079DD8(opponent) + 0xA0;
+    reach = Fighter_getRadius(this) + Fighter_getRadius(opponent) + 0xA0;
     range = reach * reach;
     /* The match depends on reusing opponent for the character found (a local of its own stays in $v0) */
-    opponent = func_80079E50(this, &AXIS_Z, range, 0x200);
+    opponent = Fighter_findOpponentInCone(this, &AXIS_Z, range, 0x200);
     if (opponent != NULL) {
         return opponent;
     }
-    return func_80079E50(this, &D_80010874, range, 0x200);
+    return Fighter_findOpponentInCone(this, &D_80010874, range, 0x200);
 }
 
 /* A value by the opponent's character: 0x3FFC for Patamon, 0x4718 for Renamon, Seraphimon and Wormmon, 0x4E34 for any
  * other. */
-s32 func_800A1D84(Fighter *this) {
+s32 Patamon_getSpecial2Lift(Fighter *this) {
     s32 value;
 
     switch (Fighter_getCharacter(Fighter_getOpponent(this))) {
@@ -480,16 +480,16 @@ s32 func_800A1D84(Fighter *this) {
     return value;
 }
 
-/* Creates an entity of the class of vtable D_8006A784 (0x120 bytes) with g++'s new, and hands it
- * to Fighter_addEntity. Its constructor func_800A2F64 is inlined. */
-void func_800A1DFC(Fighter *this) {
+/* Creates the special move 2's effect (0x120 bytes) with g++'s new, and hands it
+ * to Fighter_addEntity. Its constructor PatamonSpecial2Effect_init is inlined. */
+void Patamon_spawnSpecial2Effect(Fighter *this) {
     Entity *child = allocEntityMemory(0x120);
 
     if (child != NULL) {
         Entity *e = entityOperatorNewAt(0x120, child);
 
-        func_800BD490(e, this);
-        e->vtable = &D_8006A784;
+        WarGreymonSpecial2Effect_init(e, this);
+        e->vtable = &PATAMON_SPECIAL2_EFFECT_VTABLE;
     }
     Fighter_addEntity(this, child);
 }
@@ -562,13 +562,14 @@ PatamonSpecial1Hitbox *PatamonSpecial1Hitbox_init(PatamonSpecial1Hitbox *this, F
     return this;
 }
 
-/* The special move 1 hitbox's destructor: clears the fighter's special1Active and calls its func_80079B0C(1). */
+/* The special move 1 hitbox's destructor: clears the fighter's special1Active and calls its
+ * Fighter_setSpecial1Cooldown(1). */
 void PatamonSpecial1Hitbox_destroy(PatamonSpecial1Hitbox *this, s32 flags) {
     ListNode *node;
 
     this->parts.entity.vtable = &PATAMON_SPECIAL1_HITBOX_VTABLE;
     this->fighter->special1Active = 0;
-    func_80079B0C(&this->fighter->base, 1);
+    Fighter_setSpecial1Cooldown(&this->fighter->base, 1);
     this->parts.part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->parts.part.link;
@@ -813,20 +814,22 @@ void PatamonSpecial1Effect_draw(PatamonSpecial1Effect *this, Camera *camera) {
     PRIM_BUFFER_FREE = packet;
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/patamon", func_800A2C70);
+INCLUDE_ASM("game/nonmatchings/fighters/patamon", PatamonSpecial2Effect_draw);
 
-/* The destructor of the entity class of vtable D_8006A784, which func_800A1DFC and func_800A2F64 install. */
-void func_800A2F1C(Entity *this, s32 flags) {
+/* The special move 2's effect's destructor, which Patamon_spawnSpecial2Effect and PatamonSpecial2Effect_init install.
+ */
+void PatamonSpecial2Effect_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* Constructs an object of the entity class of vtable D_8006A784, which derives from func_800BD490's. */
-Entity *func_800A2F64(Entity *this, Fighter *arg) {
-    func_800BD490(this, arg);
-    this->vtable = &D_8006A784;
+/* Constructs the special move 2's effect, which derives from WarGreymon's special move 2's
+ * effect. */
+Entity *PatamonSpecial2Effect_init(Entity *this, Fighter *fighter) {
+    WarGreymonSpecial2Effect_init(this, fighter);
+    this->vtable = &PATAMON_SPECIAL2_EFFECT_VTABLE;
     return this;
 }
 
@@ -840,7 +843,7 @@ INCLUDE_RODATA("game/nonmatchings/fighters/patamon", D_8006A744);
 INCLUDE_RODATA("game/nonmatchings/fighters/patamon", D_8006A754);
 INCLUDE_RODATA("game/nonmatchings/fighters/patamon", PATAMON_FACES);
 INCLUDE_RODATA("game/nonmatchings/fighters/patamon", D_8006A774);
-INCLUDE_RODATA("game/nonmatchings/fighters/patamon", D_8006A784);
+INCLUDE_RODATA("game/nonmatchings/fighters/patamon", PATAMON_SPECIAL2_EFFECT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/patamon", PATAMON_SPECIAL1_EFFECT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/patamon", PATAMON_SPECIAL1_HITBOX_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/patamon", PATAMON_VTABLE);

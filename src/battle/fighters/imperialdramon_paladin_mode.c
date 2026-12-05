@@ -85,7 +85,7 @@ void ImperialdramonPaladinMode_special3(Imperialdramon *this, s32 frame) {
     Vec3 vec;
     s64 push;
 
-    func_80079AE4(&this->base);
+    Fighter_lockSteering(&this->base);
     Imperialdramon_special3Hold(this, frame);
     switch (frame) {
     case 0x3A:

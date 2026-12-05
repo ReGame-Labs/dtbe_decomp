@@ -15,8 +15,8 @@ BattleSide *BattleSide_init(BattleSide *this, Fighter *fighter, Fighter *evoluti
     s32 lifeMax;
 
     this->vtable = BATTLE_SIDE_VTABLE;
-    this->unkC = 0;
-    this->unk10 = 0;
+    this->holdFrames = 0;
+    this->phaseFrames = 0;
     this->swapDelay = 0;
     this->fighter = fighter;
     this->evolution = evolution;
@@ -24,10 +24,10 @@ BattleSide *BattleSide_init(BattleSide *this, Fighter *fighter, Fighter *evoluti
     lifeMax = (GAME_STATE.fighters[Fighter_getSide(fighter)].versusGauge + 1) << 13;
     this->gauge = 0;
     this->stun = 0;
-    this->unk18 = 0;
+    this->phase = 0;
     this->frozen = 0;
-    this->unk30 = 0;
-    this->unk34 = 0;
+    this->evolutionRequested = 0;
+    this->evolving = 0;
     this->lifeMax = lifeMax;
     this->life = lifeMax;
     return this;
@@ -55,10 +55,10 @@ void BattleSide_destroy(BattleSide *this, s32 flags) {
 }
 
 /* Unless frozen: takes amount off the life (down to 0) and, when the fighter can evolve (Fighter_canEvolve or
- * func_800777BC), adds half of it to the gauge. */
+ * Fighter_isSingleForm), adds half of it to the gauge. */
 void BattleSide_takeDamage(BattleSide *this, s32 amount) {
     if (this->frozen == 0) {
-        if (Fighter_canEvolve(this->current) || func_800777BC(this->current)) {
+        if (Fighter_canEvolve(this->current) || Fighter_isSingleForm(this->current)) {
             BattleSide_addGauge(this, amount / 2);
         }
         /* The match depends on amount taking the result (a new variable swaps the saved registers). */
@@ -83,8 +83,8 @@ void BattleSide_addLife(BattleSide *this, s32 amount) {
 }
 
 /* Unless frozen, adds amount << 12 to the stun count; when that wraps around, it takes the params' stunLimit
- * instead (the value func_8007F1C0 compares it with). */
-void func_8007F124(BattleSide *this, s32 amount) {
+ * instead (the value BattleSide_isStunFull compares it with). */
+void BattleSide_addStun(BattleSide *this, s32 amount) {
     s32 value;
 
     if (this->frozen == 0) {
@@ -97,17 +97,17 @@ void func_8007F124(BattleSide *this, s32 amount) {
 }
 
 /* Fills the stun count up to the params' stunLimit. */
-void func_8007F184(BattleSide *this) {
+void BattleSide_fillStun(BattleSide *this) {
     this->stun = Fighter_getParams(this->current)->stunLimit;
 }
 
 /* Clears the stun count. */
-void func_8007F1B8(BattleSide *this) {
+void BattleSide_clearStun(BattleSide *this) {
     this->stun = 0;
 }
 
 /* Whether the stun count has reached the params' stunLimit. */
-s32 func_8007F1C0(BattleSide *this) {
+s32 BattleSide_isStunFull(BattleSide *this) {
     return this->stun >= Fighter_getParams(this->current)->stunLimit;
 }
 
@@ -123,12 +123,12 @@ void BattleSide_addGauge(BattleSide *this, s32 amount) {
     this->gauge = amount;
 }
 
-void func_8007F7F4(BattleSide *this);
-void func_8007F7A0(BattleSide *this);
+void BattleSide_beginDevolution(BattleSide *this);
+void BattleSide_spawnTransformFlash(BattleSide *this);
 
 /* Each frame, unless frozen: the stun count wears off by 0x44 while it is under the params' stunLimit; when the
- * fighter's params have FIGHTER_PARAM_EVOLVED and func_800777BC does not hold, the gauge drains by 0x49, and once
- * it is empty and the fighter is not attacking, calls func_8007F7F4. */
+ * fighter's params have FIGHTER_PARAM_EVOLVED and Fighter_isSingleForm does not hold, the gauge drains by 0x49, and
+ * once it is empty and the fighter is not attacking, calls BattleSide_beginDevolution. */
 void BattleSide_tickGauges(BattleSide *this) {
     Fighter *fighter;
     u16 bits;
@@ -136,19 +136,19 @@ void BattleSide_tickGauges(BattleSide *this) {
     if (this->frozen == 0) {
         fighter = this->current;
         bits = Fighter_getParams(fighter)->flags;
-        if (!func_8007F1C0(this)) {
+        if (!BattleSide_isStunFull(this)) {
             this->stun -= 0x44;
             if (this->stun < 0) {
                 this->stun = 0;
             }
         }
-        if ((bits & FIGHTER_PARAM_EVOLVED) && !func_800777BC(fighter)) {
+        if ((bits & FIGHTER_PARAM_EVOLVED) && !Fighter_isSingleForm(fighter)) {
             this->gauge -= 0x49;
             if (this->gauge < 0) {
                 this->gauge = 0;
             }
             if (this->gauge <= 0 && Fighter_isAttackIdle(fighter)) {
-                func_8007F7F4(this);
+                BattleSide_beginDevolution(this);
             }
         }
     }
@@ -166,13 +166,13 @@ static inline s32 countDown(s32 *timer) {
 }
 
 /* The side's frame, before its fighter's (Fighter_tick); nonzero when the side takes the frame and the fighter skips
- * it. Unless frozen: when swapDelay runs out, swaps the forms. When an evolution was asked for (unk30) and the
- * opponent's side is not in its own evolution and still has life, starts the scene (unk34; unk10 is 60 frames, or 1
- * when Fighter_beginEvolutionScene says so), lowers the music and pauses it, and clears the stun. Each time unk10
- * runs out it steps unk18: shows the evolution message (40 frames), flashes (func_8007F7A0, 30 frames), then swaps
- * the forms and holds the fighter for 60 frames (unkC). While unk10 runs the side takes the frame (ending the scene
- * if its life is gone); when unkC runs out it ends the scene and brings the music back, and while it runs the
- * fighter's velocity and force stay cleared. */
+ * it. Unless frozen: when swapDelay runs out, swaps the forms. When an evolution was asked for and the opponent's
+ * side is not evolving and still has life, starts the scene (phaseFrames is 60, or 1 when
+ * Fighter_beginEvolutionScene says so), lowers the music and pauses it, and clears the stun. Each time phaseFrames
+ * runs out the next phase runs: the evolution message (40 frames), the transform flash (30 frames), then the forms
+ * swap and the fighter holds still for 60 frames (holdFrames). While phaseFrames runs the side takes the frame
+ * (ending the scene if its life is gone); when holdFrames runs out it ends the scene and brings the music back, and
+ * while it runs the fighter's velocity and force stay cleared. */
 s32 BattleSide_tick(BattleSide *this) {
     Fighter *fighter = this->current;
 
@@ -183,58 +183,58 @@ s32 BattleSide_tick(BattleSide *this) {
         BattleSide_swapCharacter(this);
         return 1;
     }
-    if (this->unk30) {
-        BattleSide *other = func_8007758C(Fighter_getOpponent(fighter));
+    if (this->evolutionRequested) {
+        BattleSide *other = Fighter_getBattleSide(Fighter_getOpponent(fighter));
 
-        if (other->unk34) {
+        if (other->evolving) {
             return 0;
         }
         if (other->life <= 0) {
             return 0;
         }
-        this->unk34 = 1;
-        this->unk30 = 0;
-        this->unk10 = Fighter_beginEvolutionScene(fighter) ? 60 : 1;
+        this->evolving = 1;
+        this->evolutionRequested = 0;
+        this->phaseFrames = Fighter_beginEvolutionScene(fighter) ? 60 : 1;
         soundControlFadeTo(&SOUND_CONTROL, 0x20, 15);
         soundControlCountPause(&SOUND_CONTROL, 1);
-        this->unk18 = 0;
-        func_8007F1B8(this);
+        this->phase = 0;
+        BattleSide_clearStun(this);
     }
-    if (countDown(&this->unk10)) {
-        switch (this->unk18) {
+    if (countDown(&this->phaseFrames)) {
+        switch (this->phase) {
         case 0:
             entityAddSibling(&this->current->entity,
                              BattleMessage_init(entityOperatorNew(0x59C), BATTLE_MESSAGE_EVOLUTION,
                                                 Fighter_getCharacter(this->current)));
-            this->unk10 = 40;
-            this->unk18++;
+            this->phaseFrames = 40;
+            this->phase++;
             break;
         case 1:
-            func_8007F7A0(this);
-            this->unk10 = 30;
-            this->unk18++;
+            BattleSide_spawnTransformFlash(this);
+            this->phaseFrames = 30;
+            this->phase++;
             break;
         case 2:
             BattleSide_swapCharacter(this);
         case 3:
-            this->unkC = 60;
-            this->unk18 = -1;
+            this->holdFrames = 60;
+            this->phase = -1;
             return 1;
         }
     }
-    if (this->unk10 > 0) {
+    if (this->phaseFrames > 0) {
         if (this->life <= 0) {
             Fighter_endEvolutionScene(fighter);
         }
         return 1;
     }
-    if (countDown(&this->unkC)) {
+    if (countDown(&this->holdFrames)) {
         Fighter_endEvolutionScene(fighter);
         soundControlFadeIn(&SOUND_CONTROL, 30);
         soundControlCountPause(&SOUND_CONTROL, 0);
-        this->unk34 = 0;
+        this->evolving = 0;
     }
-    if (this->unkC > 0) {
+    if (this->holdFrames > 0) {
         fighter->velocity.vx = 0;
         fighter->velocity.vy = 0;
         fighter->velocity.vz = 0;
@@ -290,14 +290,14 @@ s32 BattleSide_canEvolve(BattleSide *this) {
     return this->gauge > 0xFFFF;
 }
 
-/* When func_800777BC holds for the fighter, whether the gauge is full; else, when the character's params have
- * FIGHTER_PARAM_EVOLVED, whether the gauge is not empty. */
-s32 func_8007F674(BattleSide *this) {
+/* Whether R1 may start special 3 (attack 3) when the side cannot evolve: when Fighter_isSingleForm holds for the
+ * fighter, the gauge is full; else the character's params have FIGHTER_PARAM_EVOLVED and the gauge is not empty. */
+s32 BattleSide_canUseSpecial3(BattleSide *this) {
     FighterParams *tables = FIGHTER_PARAMS;
     u16 bits = tables[Fighter_getCharacter(this->current)].flags;
     s32 result;
 
-    if (func_800777BC(this->current)) {
+    if (Fighter_isSingleForm(this->current)) {
         return this->gauge > 0xFFFF;
     }
     /* The match depends on result starting at 0 (an if/else returns straight from $v0). */
@@ -308,46 +308,48 @@ s32 func_8007F674(BattleSide *this) {
     return result;
 }
 
-/* Asks for the evolution: gives the fighter a new handle (entityRenewHandle) and sets 0x30. */
-void func_8007F6FC(BattleSide *this) {
+/* Asks for the evolution (Fighter_requestEvolution): gives the fighter a new handle (entityRenewHandle);
+ * BattleSide_tick starts the scene. */
+void BattleSide_requestEvolution(BattleSide *this) {
     entityRenewHandle(&this->current->entity);
-    this->unk30 = 1;
+    this->evolutionRequested = 1;
 }
 
-/* When func_800777BC holds for the fighter and bit 1 of its params' flags is clear: func_8007F7A0, then 30 at 0x10
- * and 3 at 0x18. */
-void func_8007F730(BattleSide *this) {
+/* At the round's start (Fight_startRound, both sides): when Fighter_isSingleForm holds for the fighter and bit 1 of its
+ * params' flags is clear, the transform flash, then 30 frames to the scene's last phase (the fighter holds still). */
+void BattleSide_startRound(BattleSide *this) {
     Fighter *fighter = this->current;
 
-    if (func_800777BC(fighter) && !(Fighter_getParams(fighter)->flags & 2)) {
-        func_8007F7A0(this);
-        this->unk10 = 30;
-        this->unk18 = 3;
+    if (Fighter_isSingleForm(fighter) && !(Fighter_getParams(fighter)->flags & 2)) {
+        BattleSide_spawnTransformFlash(this);
+        this->phaseFrames = 30;
+        this->phase = 3;
     }
 }
 
 /* Plays sound 0x800E and adds TransformFlash_init's entity (0x48 bytes) for this side as a sibling of the fighter. */
-void func_8007F7A0(BattleSide *this) {
+void BattleSide_spawnTransformFlash(BattleSide *this) {
     soundControlPlaySound(&SOUND_CONTROL, 0x800E, 0);
     entityAddSibling(&this->current->entity, &TransformFlash_init(entityOperatorNew(0x48), this)->entity);
 }
 
-/* Unless swapDelay is still running: sets it to 16, plays sound 0x800F, adds func_800C4F74's entity (0x4A8 bytes)
- * for this side as a sibling of the fighter, renews the fighter's handle, calls func_80079B0C, func_80079B14 and
- * func_80079B1C with 30 on it, and clears the stun count (func_8007F1B8). */
-void func_8007F7F4(BattleSide *this) {
+/* An evolved form's gauge ran out: unless swapDelay is still running, the forms swap back in 16 frames; plays sound
+ * 0x800F, adds a TransformSphere (0x4A8 bytes) for this side as a sibling of the fighter, renews the fighter's
+ * handle, sets its three special cooldowns (Fighter_setSpecial1Cooldown, ...2..., ...3...) to 30 and clears the stun
+ * count. */
+void BattleSide_beginDevolution(BattleSide *this) {
     Fighter *fighter;
 
     if (this->swapDelay <= 0) {
         fighter = this->current;
         this->swapDelay = 16;
         soundControlPlaySound(&SOUND_CONTROL, 0x800F, 0);
-        entityAddSibling(&fighter->entity, &func_800C4F74(entityOperatorNew(0x4A8), this)->entity);
+        entityAddSibling(&fighter->entity, &TransformSphere_init(entityOperatorNew(0x4A8), this)->entity);
         entityRenewHandle(&fighter->entity);
-        func_80079B0C(fighter, 30);
-        func_80079B14(fighter, 30);
-        func_80079B1C(fighter, 30);
-        func_8007F1B8(this);
+        Fighter_setSpecial1Cooldown(fighter, 30);
+        Fighter_setSpecial2Cooldown(fighter, 30);
+        Fighter_setSpecial3Cooldown(fighter, 30);
+        BattleSide_clearStun(this);
     }
 }
 
@@ -386,7 +388,7 @@ s32 BattleSide_getGauge(BattleSide *this) {
 }
 
 /* Returns the stun count; no caller found. */
-s32 func_8007F914(BattleSide *this) {
+s32 BattleSide_getStun(BattleSide *this) {
     return this->stun;
 }
 

@@ -25,7 +25,7 @@ typedef struct ButtonSlot {
 typedef struct {
     /* 0x000 */ s32 mono; /* the sound output: mono, or stereo */
     /* 0x004 */ s32 autoSave; /* saves after the options and the runs when the progress changed */
-    /* 0x008 */ s32 unk8;
+    /* 0x008 */ s32 noTimeLimit; /* the fights' clock never runs down, but in the bonus games */
     /* 0x00C */ s32 vibration; /* the pads shake in the fights */
     /* 0x010 */ s32 level; /* of the fights (GameState.level) */
     /* 0x014 */ s16 screenX;

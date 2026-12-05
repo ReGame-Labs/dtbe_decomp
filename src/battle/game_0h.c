@@ -41,7 +41,7 @@ Projectile *Projectile_init(Projectile *this, Fighter *fighter, Vec3 *position, 
     this->distance = 0;
     this->range = range;
     this->age = 0;
-    this->unkBC = Fighter_getVramY(fighter);
+    this->vramY = Fighter_getVramY(fighter);
     dir = velocity->vx < 0 ? -1 : 1;
     knockback.vx = dir * (speed << 6);
     knockback.vy = -speed;
@@ -153,7 +153,7 @@ static inline void spawnHitSparkAt(Projectile *this, Fighter *fighter, Vec3 *pos
     if (Fighter_isGuarding(fighter)) {
         child = allocEntityMemory(0x58);
         if (child != NULL) {
-            func_8006D4D4_initSized(entityOperatorNewAt(0x58, child), (VECTOR *)position, this->maxRadius * 3 / 4,
+            GuardFlash_initInline(entityOperatorNewAt(0x58, child), (VECTOR *)position, this->maxRadius * 3 / 4,
                                     0xA0A0A0);
         }
         entityAddSibling(&this->parts.entity, child);
@@ -168,7 +168,7 @@ static inline void spawnHitSparkAt(Projectile *this, Fighter *fighter, Vec3 *pos
 }
 
 /* Spawns the spark of the projectile's hit on target halfway between the projectile and the target's point
- * (func_8007A650). The match depends on the spawn as an inline taking &position (the address stays in a saved
+ * (Fighter_getTopPosition). The match depends on the spawn as an inline taking &position (the address stays in a saved
  * register across Fighter_isGuarding). */
 void Projectile_spawnHitSpark(Projectile *this, Entity *target) {
     Fighter *fighter = (Fighter *)target;
@@ -177,27 +177,27 @@ void Projectile_spawnHitSpark(Projectile *this, Entity *target) {
     if (target == NULL) {
         return;
     }
-    func_8007A650(fighter, &position);
+    Fighter_getTopPosition(fighter, &position);
     position.vx = (position.vx + this->position.vx) >> 1;
     position.vy = (position.vy + this->position.vy) >> 1;
     position.vz = (position.vz + this->position.vz) >> 1;
     spawnHitSparkAt(this, fighter, &position);
 }
 
-/* Spawns the spark of a hit on target at its point (func_8007A650) and returns it: a guard flash (vtable
- * D_8006D4D4 on Particle_initById with frame 8, no velocity, 3/4 of size, color 0xA0A0A0) when it guards, else a
- * hit spark (HitSpark_init) turned the way of direction, 4/3 of size, color 0x808080. The match depends on the
- * guard flash built by the inlined constructor func_8006D4D4_initSized (its size is computed before ZERO_VECTOR). */
+/* Spawns the spark of a hit on target at its point (Fighter_getTopPosition) and returns it: a guard flash (frame 8, no
+ * velocity, 3/4 of size, color 0xA0A0A0) when it guards, else a hit spark (HitSpark_init) turned the way of
+ * direction, 4/3 of size, color 0x808080. The match depends on the guard flash built by the inlined constructor
+ * GuardFlash_initInline (its size is computed before ZERO_VECTOR). */
 Entity *createHitSpark(Entity *target, Vec3 *direction, s32 size) {
     Fighter *fighter = (Fighter *)target;
     Vec3 position;
     Entity *child;
 
-    func_8007A650(fighter, &position);
+    Fighter_getTopPosition(fighter, &position);
     if (Fighter_isGuarding(fighter)) {
         child = allocEntityMemory(0x58);
         if (child != NULL) {
-            func_8006D4D4_initSized(entityOperatorNewAt(0x58, child), (VECTOR *)&position, size * 3 / 4, 0xA0A0A0);
+            GuardFlash_initInline(entityOperatorNewAt(0x58, child), (VECTOR *)&position, size * 3 / 4, 0xA0A0A0);
         }
     } else {
         child = allocEntityMemory(0x48);

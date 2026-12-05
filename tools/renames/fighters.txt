@@ -938,3 +938,618 @@ func_800A3C98 Renamon_swapWithOpponent
 func_800AB09C SaintGargomon_spawnSpecial3Barrage
 D_8006B224 SAINTGARGOMON_BARRAGE_MUZZLES
 D_80068D74 HOLYDRAMON_SPECIAL1_EFFECT_OFFSET
+
+# ---- r2 (2026-12-04): the fighters' remaining own classes and helpers, by the same scheme ----
+
+# agumon.c r2: the special2 effect's draw runs func_8008391C in both states and func_80083B90 in state 1: the first
+# draws two quads mirrored about the node (size high, gap apart, the gap closing in state 0), the second one square
+# growing to 0xC0 with 4 cells
+func_8008391C AgumonSpecial2Effect_drawHalves
+func_80083B90 AgumonSpecial2Effect_drawBurst
+
+# dukemon.c r2: special3 is the only caller of both spawners. func_80085B7C's: 16 points 192 apart in a line toward
+# the facing from node 18 (the special3 hitbox's node), width eased up, held 20 frames, then thinned out (a beam);
+# func_800862C0's: 8 parts that shrink from 0x2800 to 0x1000 over and over until frame 50 (only the kind word)
+func_80084E58 Dukemon_spawnSpecial3Beam
+func_80085B7C DukemonSpecial3Beam_init
+Unk80085B7C DukemonSpecial3Beam
+D_8006870C DUKEMON_SPECIAL3_BEAM_VTABLE
+func_80085CE4 DukemonSpecial3Beam_tick
+func_80085EF4 DukemonSpecial3Beam_draw
+func_80085C90 DukemonSpecial3Beam_destroy
+func_80084EC0 Dukemon_spawnSpecial3Effect
+func_800862C0 DukemonSpecial3Effect_init
+Unk800862C0 DukemonSpecial3Effect
+D_800686E4 DUKEMON_SPECIAL3_EFFECT_VTABLE
+func_800863A0 DukemonSpecial3Effect_tick
+func_80086530 DukemonSpecial3Effect_draw
+func_8008634C DukemonSpecial3Effect_destroy
+
+# gokumon.c r2: the special3 hitbox's tick sets its sphere and hit from the pulse table (radius, height, hit flags,
+# pulse % 3) and, in state 1, spawns two particles: func_800C16F8's (Particle_init, its only caller) and a
+# Particle_initById one
+func_800C1180 GokumonSpecial3Hitbox_setPulse
+Unk8006CD70 GokumonSpecial3Pulse
+D_8006CD70 GOKUMON_SPECIAL3_PULSES
+func_800C12A4 GokumonSpecial3Hitbox_spawnParticles
+func_800C16F8 GokumonSpecial3Particle_init
+D_8006CDAC GOKUMON_SPECIAL3_PARTICLE_VTABLE
+func_800C1758 GokumonSpecial3Particle_draw
+func_800C18D0 GokumonSpecial3Particle_destroy
+
+# holydramon.c r2: special3 builds func_8008BE04's at frames 0, 2 and 4 (before the special3 effect): it follows the
+# character for 24 frames. The special2 hitbox's hit on a fighter makes one func_8008C94C (still, 24 frames) and five
+# func_8008CE68 (random velocity losing a quarter a frame, 24 frames)
+func_8008BE04 HolydramonSpecial3StartEffect_init
+Unk8008BE04 HolydramonSpecial3StartEffect
+D_80068D84 HOLYDRAMON_SPECIAL3_START_EFFECT_VTABLE
+func_8008BEB0 HolydramonSpecial3StartEffect_tick
+func_8008BF2C HolydramonSpecial3StartEffect_draw
+func_8008BE5C HolydramonSpecial3StartEffect_destroy
+func_8008C94C HolydramonSpecial2HitEffect_init
+Unk8008C94C HolydramonSpecial2HitEffect
+D_80068DFC HOLYDRAMON_SPECIAL2_HIT_EFFECT_VTABLE
+func_8008CA00 HolydramonSpecial2HitEffect_tick
+func_8008CA74 HolydramonSpecial2HitEffect_draw
+func_8008C9AC HolydramonSpecial2HitEffect_destroy
+func_8008CE68 HolydramonSpecial2Spark_init
+Unk8008CE68 HolydramonSpecial2Spark
+D_80068DD4 HOLYDRAMON_SPECIAL2_SPARK_VTABLE
+func_8008CF6C HolydramonSpecial2Spark_tick
+func_8008D028 HolydramonSpecial2Spark_draw
+func_8008CF18 HolydramonSpecial2Spark_destroy
+
+# imperialdramon.c r2: the hold's carry step (special3Hold, every frame of the carry); the special1 effect's point
+# steering (movePoints, its tick) and the angle from the centre to a point (ratan2)
+func_8008DD50 Imperialdramon_stepCarry
+func_8008F7F8 ImperialdramonSpecial1Effect_movePoints
+func_8008F9B0 ImperialdramonSpecial1Effect_getPointAngle
+# special3Hold's entities: 16 sparks (func_800C3CFC's random spark) at the fighter when it grabs, following its node
+# 12; on each pending hit a HitSpark-derived spark and 8 sparks at the opponent (their owner)
+func_8008E9B4 ImperialdramonSpecial3Spark_init
+D_80069364 IMPERIALDRAMON_SPECIAL3_SPARK_VTABLE
+func_8008EA10 ImperialdramonSpecial3Spark_tick
+func_80091908 ImperialdramonSpecial3Spark_destroy
+func_8008EA58 ImperialdramonSpecial3OpponentSpark_init
+D_8006933C IMPERIALDRAMON_SPECIAL3_OPPONENT_SPARK_VTABLE
+func_80091950 ImperialdramonSpecial3OpponentSpark_destroy
+func_800919EC ImperialdramonSpecial3HitSpark_init
+Unk800919EC ImperialdramonSpecial3HitSpark
+D_800691C4 IMPERIALDRAMON_SPECIAL3_HIT_SPARK_VTABLE
+func_80091328 ImperialdramonSpecial3HitSpark_draw
+func_80091998 ImperialdramonSpecial3HitSpark_destroy
+# stingmon.c: special3 makes 16 of the same sparks at frame 0 (its only constructor call), following its node 3
+func_800B146C StingmonSpecial3Spark_init
+D_8006BC7C STINGMON_SPECIAL3_SPARK_VTABLE
+func_800B14D0 StingmonSpecial3Spark_tick
+func_800B44D8 StingmonSpecial3Spark_destroy
+
+# impmon.c r2: the special1 projectile's tick sheds it (its only constructor call): Particle_initById, nine steps
+func_800938A4 ImpmonSpecial1Particle_init
+D_800697A4 IMPMON_SPECIAL1_PARTICLE_VTABLE
+func_800938F4 ImpmonSpecial1Particle_tick
+func_800939B0 ImpmonSpecial1Particle_draw
+func_80094EBC ImpmonSpecial1Particle_destroy
+
+# wormmon.c r2: the special1 hitbox's hit builds it (its only constructor call), derived from func_800C4F74's class
+func_800BA734 WormmonSpecial1HitEffect_init
+Unk800BA734 WormmonSpecial1HitEffect
+D_8006C6F4 WORMMON_SPECIAL1_HIT_EFFECT_VTABLE
+func_800BA7AC WormmonSpecial1HitEffect_tick
+func_800BA8AC WormmonSpecial1HitEffect_draw
+func_800BAFEC WormmonSpecial1HitEffect_destroy
+
+# beelzebumon.c, wargreymon.c, blackwargreymon.c r2
+# special1 / airSpecial1 call func_80095714 at frame 7 / 9: six Particle_initById sprites 0x280 out from the muzzle
+# (node 6), moving back in by a 32nd of the angle a frame for 5 frames: they gather at the muzzle before the shot
+func_80095714 Beelzebumon_spawnSpecial1Particles
+func_80096CFC BeelzebumonSpecial1Particle_init
+D_80069B44 BEELZEBUMON_SPECIAL1_PARTICLE_VTABLE
+func_80096DC4 BeelzebumonSpecial1Particle_tick
+func_80096E64 BeelzebumonSpecial1Particle_draw
+func_80099980 BeelzebumonSpecial1Particle_destroy
+D_80069974 BEELZEBUMON_SPECIAL1_PARTICLE_OFFSET
+# special1 / airSpecial1 call func_800957C0 with the projectile (frame 12 / 14): a Particle_init sprite at the muzzle
+# (node 6 + D_80069998) that grows by 0x33 and darkens for 5 steps: the muzzle flash
+func_800957C0 Beelzebumon_spawnSpecial1Flash
+func_80096F6C BeelzebumonSpecial1Flash_init
+Unk80096F6C BeelzebumonSpecial1Flash
+D_80069B1C BEELZEBUMON_SPECIAL1_FLASH_VTABLE
+func_80097008 BeelzebumonSpecial1Flash_tick
+func_800970A8 BeelzebumonSpecial1Flash_draw
+func_800999D4 BeelzebumonSpecial1Flash_destroy
+D_80069984 BEELZEBUMON_SPECIAL1_FLASH_ANIM
+D_80069998 BEELZEBUMON_SPECIAL1_FLASH_OFFSET
+D_80069964 BEELZEBUMON_SPECIAL1_PROJECTILE_OFFSET
+# the special1 projectile's hit (its only caller) spawns func_800969E0's entity at the opponent's point for 11
+# frames, cycling 3 cells of a 0xB3 quad: the hit flash (the file header already calls it a flash)
+func_80096984 BeelzebumonSpecial1Projectile_spawnHitFlash
+func_800969E0 BeelzebumonSpecial1HitFlash_init
+Unk800969E0 BeelzebumonSpecial1HitFlash
+D_80069B6C BEELZEBUMON_SPECIAL1_HIT_FLASH_VTABLE
+func_80096AA8 BeelzebumonSpecial1HitFlash_tick
+func_80096B54 BeelzebumonSpecial1HitFlash_draw
+func_80096A54 BeelzebumonSpecial1HitFlash_destroy
+# special3 (its only caller) spawns func_80097FA0's at frame 10: TrackedHit + sphere 0x200 in front, 50 ticks,
+# deleted when Beelzebumon.moveEnded is set
+func_80095C44 Beelzebumon_spawnSpecial3Hitbox
+func_80097FA0 BeelzebumonSpecial3Hitbox_init
+Unk80097FA0 BeelzebumonSpecial3Hitbox
+D_80069A7C BEELZEBUMON_SPECIAL3_HITBOX_VTABLE
+func_800981BC BeelzebumonSpecial3Hitbox_tick
+func_800983FC BeelzebumonSpecial3Hitbox_draw
+func_80098128 BeelzebumonSpecial3Hitbox_destroy
+# special3 spawns func_80098A78's at frame 44: a sphere hit (0x84B09C00) flying forward 192 a frame, its radius
+# growing 0x30 a frame, fading out after 0x1000 of travel: the blast that ends the move
+func_80095CB4 Beelzebumon_spawnSpecial3Blast
+func_80098A78 BeelzebumonSpecial3Blast_init
+Unk80098A78 BeelzebumonSpecial3Blast
+D_80069A2C BEELZEBUMON_SPECIAL3_BLAST_VTABLE
+func_80098C98 BeelzebumonSpecial3Blast_tick
+func_80098ECC BeelzebumonSpecial3Blast_draw
+func_80098C04 BeelzebumonSpecial3Blast_destroy
+# special3 runs func_80095E8C every frame below 40: pulls the opponent in when 0x221..0x9FF ahead, pushes it out when
+# 1..0x1E0 ahead (within 0x57F up/down): it keeps it at the hitbox's 0x200
+func_80095E8C Beelzebumon_keepOpponentInRange
+
+# wargreymon.c (r2)
+# special2 / airSpecial2: up to dashesLeft launches along the d-pad angle (WarGreymon_readAimAngle), each a flight
+# that re-arms the hit every 4 frames; endMove clears the dashing mark
+func_800BC0CC WarGreymon_startDashes
+func_800BC0E0 WarGreymon_playDashClip
+func_800BC13C WarGreymon_launchDash
+func_800BC258 WarGreymon_updateDash
+func_800BC424 WarGreymon_setDashAngle
+# WarGreymonVtable 0x120: its only caller is the dash (special2 and airSpecial2), every other frame below 0x19
+func_800BC3C8 WarGreymon_spawnSpecial2Effect
+func_800BD490 WarGreymonSpecial2Effect_init
+Unk800BD490 WarGreymonSpecial2Effect
+D_8006CA2C WARGREYMON_SPECIAL2_EFFECT_VTABLE
+func_800BD650 WarGreymonSpecial2Effect_tick
+func_800BD8DC WarGreymonSpecial2Effect_draw
+func_800BEF6C WarGreymonSpecial2Effect_destroy
+# WarGreymonVtable 0x128: its callers are special3 and airSpecial3 (BlackWarGreymon's special3 through the override)
+func_800BC7CC WarGreymon_spawnSpecial3Hitbox
+func_800BDA50 WarGreymonSpecial3Hitbox_init
+Unk800BDA50 WarGreymonSpecial3Hitbox
+Unk800BDA50Vtable WarGreymonSpecial3HitboxVtable
+D_8006C9FC WARGREYMON_SPECIAL3_HITBOX_VTABLE
+D_8006C9DC WARGREYMON_SPECIAL3_HITBOX_HIT_VTABLE
+func_800BDB80 WarGreymonSpecial3Hitbox_tick
+func_800BE0C4 WarGreymonSpecial3Hitbox_draw
+func_800BEFB4 WarGreymonSpecial3Hitbox_destroy
+func_800BDF28 WarGreymonSpecial3Hitbox_hit
+# slot 0x20 of the hitbox's vtable, run by its hit: spawns the explosion (func_800BE39C) and a ParticleEmitter
+func_800BDFCC WarGreymonSpecial3Hitbox_explode
+D_8006C944 WARGREYMON_SPECIAL3_HOLD_OFFSETS
+# the special3 hitbox's explode (and BlackWarGreymon's, and its intro) spawn func_800BE39C's: a hitbox (derived from
+# func_800A926C's) that grows to maxRadius, sparks and fades, drawn with a square and a ring
+func_800BE39C WarGreymonSpecial3Explosion_init
+Unk800BE39C WarGreymonSpecial3Explosion
+D_8006C9AC WARGREYMON_SPECIAL3_EXPLOSION_VTABLE
+D_8006C98C WARGREYMON_SPECIAL3_EXPLOSION_HIT_VTABLE
+func_800BE4DC WarGreymonSpecial3Explosion_tick
+func_800BE788 WarGreymonSpecial3Explosion_draw
+func_800BF054 WarGreymonSpecial3Explosion_destroy
+func_800BE71C WarGreymonSpecial3Explosion_hit
+func_800BE4AC WarGreymonSpecial3Explosion_stopSound
+func_800BE7D0 WarGreymonSpecial3Explosion_drawSquare
+func_800BEA1C WarGreymonSpecial3Explosion_drawRing
+D_8006C964 WARGREYMON_SPECIAL3_EXPLOSION_COLOR
+D_8006C968 WARGREYMON_SPECIAL3_EXPLOSION_CORNERS
+# special1 only (frames 0 and 12): Trail_init subclass that slides along x and sheds pieces when its timer ends
+func_800BCAD8 WarGreymonSpecial1Trail_init
+Unk800BCAD8 WarGreymonSpecial1Trail
+D_8006CA7C WARGREYMON_SPECIAL1_TRAIL_VTABLE
+func_800BCB4C WarGreymonSpecial1Trail_tick
+func_800BCE1C WarGreymonSpecial1Trail_draw
+func_800BEEDC WarGreymonSpecial1Trail_destroy
+func_800BCBD8 WarGreymonSpecial1Trail_slideSamples
+func_800BCC7C WarGreymonSpecial1Trail_shedPieces
+D_8006C8B4 WARGREYMON_SPECIAL1_TRAIL1_POINTS
+D_8006C8FC WARGREYMON_SPECIAL1_TRAIL2_POINTS
+# func_800BCC7C's pieces (its only constructor caller): a 16x16 quad thrown up from each trail sample, 20 frames
+func_800BD1C4 WarGreymonSpecial1TrailPiece_init
+Unk800BD1C4 WarGreymonSpecial1TrailPiece
+D_8006CA54 WARGREYMON_SPECIAL1_TRAIL_PIECE_VTABLE
+func_800BD254 WarGreymonSpecial1TrailPiece_tick
+func_800BD334 WarGreymonSpecial1TrailPiece_draw
+func_800BEF24 WarGreymonSpecial1TrailPiece_destroy
+# the throw (and BlackWarGreymon's) sets the held opponent's clip from it, indexed by its character
+D_8006C844 WARGREYMON_THROW_HELD_CLIPS
+
+# blackwargreymon.c (r2)
+# the overrides of WarGreymonVtable 0x120 / 0x128 (BLACKWARGREYMON_VTABLE +0x124 / +0x12c)
+func_800C1E64 BlackWarGreymon_spawnSpecial2Effect
+func_800C27E4 BlackWarGreymonSpecial2Effect_init
+D_8006D01C BLACKWARGREYMON_SPECIAL2_EFFECT_VTABLE
+func_800C20A8 BlackWarGreymonSpecial2Effect_draw
+func_800C279C BlackWarGreymonSpecial2Effect_destroy
+func_800C2004 BlackWarGreymon_spawnSpecial3Hitbox
+func_800C2264 BlackWarGreymonSpecial3Hitbox_init
+D_8006CFEC BLACKWARGREYMON_SPECIAL3_HITBOX_VTABLE
+D_8006CFCC BLACKWARGREYMON_SPECIAL3_HITBOX_HIT_VTABLE
+func_800C23B8 BlackWarGreymonSpecial3Hitbox_draw
+func_800C2818 BlackWarGreymonSpecial3Hitbox_destroy
+func_800C22C0 BlackWarGreymonSpecial3Hitbox_explode
+D_8006CFA8 BLACKWARGREYMON_SPECIAL3_EXPLOSION_COLOR
+D_8006CF84 BLACKWARGREYMON_INTRO_EXPLOSION_COLOR
+# the throw drives the opponent down (frame 35, throwBounce 1); handleInput then bounces it up with D_8006CF88
+# (vy -0x4E34) once it lands; frame 59 stops the throw when func_800C1DBC is false
+func_800C1CE0 BlackWarGreymon_bounceThrownOpponent
+D_8006CF88 BLACKWARGREYMON_THROW_BOUNCE_VELOCITY
+func_800C1DBC BlackWarGreymon_isOpponentInReach
+D_8006CF98 BLACKWARGREYMON_THROW_REACH_OFFSET
+
+# sakuyamon.c r2. special1 (frame 15) spawns a controller that follows the character and is steered by the d-pad
+# (player class D_8006B03C, slot 0x20 reads PAD_*) or toward the opponent (computer class D_8006B00C, chosen by
+# Fighter_isComputer); frames 16/21/26/31 spawn a hitbox circling it (Hit_init + CollisionSphere_init), each with a
+# six-point trail following the hitbox (ParticleBurst at its tail) and two draw-only effects on the trail's sides.
+func_800A5AD0 Sakuyamon_spawnSpecial1Controller
+func_800A6220 SakuyamonSpecial1Controller_init
+Unk800A6220 SakuyamonSpecial1Controller
+Unk800A6220Vtable SakuyamonSpecial1ControllerVtable
+D_8006B03C SAKUYAMON_SPECIAL1_CONTROLLER_VTABLE
+func_800A62A0 SakuyamonSpecial1Controller_tick
+func_800AA004 SakuyamonSpecial1Controller_destroy
+func_800A63D8 SakuyamonSpecial1Controller_getDirection
+# never called: emitted after the controller's destructor, it returns the Vec3 at 0x20 (the controller's position)
+func_800AA04C SakuyamonSpecial1Controller_getPosition
+func_800AA0B4 SakuyamonSpecial1ComputerController_init
+D_8006B00C SAKUYAMON_SPECIAL1_COMPUTER_CONTROLLER_VTABLE
+func_800AA06C SakuyamonSpecial1ComputerController_destroy
+func_800A6550 SakuyamonSpecial1ComputerController_getDirection
+func_800A5B98 Sakuyamon_spawnSpecial1Hitbox
+func_800A65F8 SakuyamonSpecial1Hitbox_init
+Unk800A65F8 SakuyamonSpecial1Hitbox
+D_8006AFE4 SAKUYAMON_SPECIAL1_HITBOX_VTABLE
+D_8006AFC4 SAKUYAMON_SPECIAL1_HITBOX_HIT_VTABLE
+func_800A6778 SakuyamonSpecial1Hitbox_tick
+func_800A6CF4 SakuyamonSpecial1Hitbox_draw
+func_800AA0E8 SakuyamonSpecial1Hitbox_destroy
+func_800A68FC SakuyamonSpecial1Hitbox_hit
+# the tick's two moves: around the controller (rotated offset, eased 1/16) while it lives, else back to the fighter
+func_800A6AB0 SakuyamonSpecial1Hitbox_orbit
+func_800A6BE4 SakuyamonSpecial1Hitbox_returnToFighter
+func_800A6EB8 SakuyamonSpecial1Trail_init
+Unk800A6EB8 SakuyamonSpecial1Trail
+Unk800A6EB8Point SakuyamonSpecial1TrailPoint
+D_8006AF9C SAKUYAMON_SPECIAL1_TRAIL_VTABLE
+func_800A6F8C SakuyamonSpecial1Trail_tick
+func_800A7254 SakuyamonSpecial1Trail_draw
+func_800AA188 SakuyamonSpecial1Trail_destroy
+# the draw's two halves: point 0 alone (its own scale), then points 1..5 in a loop
+func_800A7290 SakuyamonSpecial1Trail_drawHead
+func_800A7458 SakuyamonSpecial1Trail_drawTail
+func_800A7694 SakuyamonSpecial1Effect_init
+Unk800A7694 SakuyamonSpecial1Effect
+D_8006AF74 SAKUYAMON_SPECIAL1_EFFECT_VTABLE
+func_800A7768 SakuyamonSpecial1Effect_tick
+func_800A79D0 SakuyamonSpecial1Effect_draw
+func_800AA1D0 SakuyamonSpecial1Effect_destroy
+D_8006AB9C SAKUYAMON_SPECIAL1_CORNERS
+# special2 / airSpecial2: frame 3/4 spawns a hitbox (Hit_init + sphere) that grows at the hand (state 0), frame 16
+# throws it (state 1: the sphere sweeps along the throw, a ring of 8 effects each tick), it fades when the move ends
+func_800A5F94 Sakuyamon_spawnSpecial2Hitbox
+func_800A605C Sakuyamon_throwSpecial2Hitbox
+func_800A7C90 SakuyamonSpecial2Hitbox_init
+Unk800A7F88 SakuyamonSpecial2Hitbox
+D_8006AF4C SAKUYAMON_SPECIAL2_HITBOX_VTABLE
+D_8006AF2C SAKUYAMON_SPECIAL2_HITBOX_HIT_VTABLE
+func_800A7DD4 SakuyamonSpecial2Hitbox_tick
+func_800A8274 SakuyamonSpecial2Hitbox_draw
+func_800AA218 SakuyamonSpecial2Hitbox_destroy
+func_800A7F88 SakuyamonSpecial2Hitbox_hit
+func_800A80B4 SakuyamonSpecial2Hitbox_throw
+func_800A7FEC SakuyamonSpecial2Hitbox_sweep
+func_800A8150 SakuyamonSpecial2Hitbox_spawnEffects
+D_8006AC5C SAKUYAMON_SPECIAL2_HITBOX_CORNERS
+func_800A83E0 SakuyamonSpecial2Effect_init
+Unk800A83E0 SakuyamonSpecial2Effect
+D_8006AF04 SAKUYAMON_SPECIAL2_EFFECT_VTABLE
+func_800A84E4 SakuyamonSpecial2Effect_tick
+func_800A86A8 SakuyamonSpecial2Effect_draw
+func_800AA2B8 SakuyamonSpecial2Effect_destroy
+# special3: the effect's 2nd draw is a ring of 12 quads turned about y, 3 scaled copies, height unk30 (cylinders);
+# when the effect ends (its tick, state 3) it spawns the ball: Hit_init + sphere, its only constructor call
+# (WarGreymon's func_800BE39C derives from it), which sheds a spark entity every 4 frames
+func_800A8F80 SakuyamonSpecial3Effect_drawCylinders
+D_8006B198 SAKUYAMON_SPECIAL3_NODE_OFFSET
+D_8006AC7C SAKUYAMON_SPECIAL3_DISC_GRID
+D_8006ACC4 SAKUYAMON_SPECIAL3_FRAME_U
+D_8006ACCC SAKUYAMON_SPECIAL3_FRAME_V
+func_800A926C SakuyamonSpecial3Hitbox_init
+Unk800A9944 SakuyamonSpecial3Hitbox
+D_8006AEAC SAKUYAMON_SPECIAL3_HITBOX_VTABLE
+D_8006AE8C SAKUYAMON_SPECIAL3_HITBOX_HIT_VTABLE
+func_800A9508 SakuyamonSpecial3Hitbox_tick
+func_800A9998 SakuyamonSpecial3Hitbox_draw
+func_800A9428 SakuyamonSpecial3Hitbox_destroy
+func_800A9944 SakuyamonSpecial3Hitbox_hit
+# slot 0x20: soundControlPlaySound(0xD4) into 0xD4, which the destructor stops
+func_800A94D0 SakuyamonSpecial3Hitbox_playSound
+D_8006ACD4 SAKUYAMON_SPECIAL3_HITBOX_GRID
+func_800A9C4C SakuyamonSpecial3Spark_init
+Unk800A9C4C SakuyamonSpecial3Spark
+D_8006AE64 SAKUYAMON_SPECIAL3_SPARK_VTABLE
+func_800A9D0C SakuyamonSpecial3Spark_tick
+func_800A9D70 SakuyamonSpecial3Spark_draw
+func_800AA348 SakuyamonSpecial3Spark_destroy
+D_8006AE40 SAKUYAMON_SPECIAL3_SPARK_CORNERS
+# the throw's frame-18 check: func_80079E50 (Fighter_getOpponentInReach's search) with D_8006AB8C, 0x400 squared
+func_800A58C8 Sakuyamon_getOpponentInThrowReach
+
+# seraphimon.c r2. special3 (only once the opponent was in reach at frame 0): frames 9..29 every 4 a glow at the
+# character (4 mirrored quads growing ticks*32, fading), from frame 40 every 4 a bolt (a column of 8 quads above the
+# opponent, x-bent at random every tick) and a flash (16 gouraud triangles, bright centre, black rim) with each hit
+func_800AE438 Seraphimon_spawnSpecial3Bolt
+func_800AFD78 SeraphimonSpecial3Bolt_init
+Unk800AFD78 SeraphimonSpecial3Bolt
+D_8006B64C SERAPHIMON_SPECIAL3_BOLT_VTABLE
+func_800AFE3C SeraphimonSpecial3Bolt_tick
+func_800AFF40 SeraphimonSpecial3Bolt_draw
+func_800AFDE8 SeraphimonSpecial3Bolt_destroy
+func_800AE518 Seraphimon_spawnSpecial3Flash
+func_800B050C SeraphimonSpecial3Flash_init
+Unk800B050C SeraphimonSpecial3Flash
+D_8006B5FC SERAPHIMON_SPECIAL3_FLASH_VTABLE
+func_800B05D0 SeraphimonSpecial3Flash_tick
+func_800B0640 SeraphimonSpecial3Flash_draw
+func_800B057C SeraphimonSpecial3Flash_destroy
+# the special2 hitbox's tick spawns it (its only constructor call) with the hitbox's fighter, a position and a step
+# it moves by for 8 ticks, one quad (the struct comment already says "sparks")
+func_800AF0A0 SeraphimonSpecial2Spark_init
+Unk800AF0A0 SeraphimonSpecial2Spark
+D_8006B6BC SERAPHIMON_SPECIAL2_SPARK_VTABLE
+func_800AF188 SeraphimonSpecial2Spark_tick
+func_800AF214 SeraphimonSpecial2Spark_draw
+func_800AF134 SeraphimonSpecial2Spark_destroy
+
+# saintgargomon.c r2. Special move 3 (SaintGargomon_special3, frames 0x13..0x46) is its only spawner of four hitbox
+# kinds: two bullets a frame on odd frames from nodes 2/3 (func_800AADB0: 128 forward, the sphere sweeps
+# frames * 128 ahead for 7 frames, a burst where it touches), the barrage (SaintGargomon_spawnSpecial3Barrage's
+# class), one missile every 8th frame from node 18/19 (func_800AB4EC: 96 forward and 96 up, blue G4 trail, after 12
+# frames or on a hit it detonates with sound 0x4D) and two bombs every 8th frame from nodes 16/15 (func_800AAF30:
+# acceleration (0,10,0), detonates once below the height its owner had). Every detonation (and special1's) spawns
+# func_800AD5BC: a still hitbox of radius 0x280 that lasts 8 frames (+ a particle burst) = the explosion.
+func_800AADB0 SaintGargomon_spawnSpecial3Bullets
+func_800AAF30 SaintGargomon_spawnSpecial3Bombs
+func_800AB4EC SaintGargomon_spawnSpecial3Missile
+# special1's hitbox: func_800AB830 = the detonation (spray + explosion + delete; hit and tick after 120 frames call
+# it); func_800ABB54 (asm) adds velocity to position (0x88..0x90) and steers velocity (0x98..0xA0, vecGetLength)
+func_800AB830 SaintGargomonSpecial1Hitbox_detonate
+func_800ABB54 SaintGargomonSpecial1Hitbox_move
+func_800ABE6C SaintGargomonSpecial3BulletHitbox_init
+Unk800ABE6C SaintGargomonSpecial3BulletHitbox
+D_8006B454 SAINTGARGOMON_SPECIAL3_BULLET_HITBOX_VTABLE
+D_8006B434 SAINTGARGOMON_SPECIAL3_BULLET_HITBOX_HIT_VTABLE
+func_800AC138 SaintGargomonSpecial3BulletHitbox_tick
+func_800AC21C SaintGargomonSpecial3BulletHitbox_draw
+func_800ABFE0 SaintGargomonSpecial3BulletHitbox_destroy
+func_800AC080 SaintGargomonSpecial3BulletHitbox_hit
+func_800AC470 SaintGargomonSpecial3BarrageHitbox_init
+Unk800AC470 SaintGargomonSpecial3BarrageHitbox
+D_8006B40C SAINTGARGOMON_SPECIAL3_BARRAGE_HITBOX_VTABLE
+D_8006B3EC SAINTGARGOMON_SPECIAL3_BARRAGE_HITBOX_HIT_VTABLE
+func_800AC7A8 SaintGargomonSpecial3BarrageHitbox_tick
+func_800AC820 SaintGargomonSpecial3BarrageHitbox_draw
+func_800AC5D4 SaintGargomonSpecial3BarrageHitbox_destroy
+func_800AC778 SaintGargomonSpecial3BarrageHitbox_hit
+func_800AC674 SaintGargomonSpecial3BarrageHitbox_detonate
+func_800ACA60 SaintGargomonSpecial3MissileHitbox_init
+Unk800ACA60 SaintGargomonSpecial3MissileHitbox
+D_8006B37C SAINTGARGOMON_SPECIAL3_MISSILE_HITBOX_VTABLE
+D_8006B35C SAINTGARGOMON_SPECIAL3_MISSILE_HITBOX_HIT_VTABLE
+func_800ACDA4 SaintGargomonSpecial3MissileHitbox_tick
+func_800ACE1C SaintGargomonSpecial3MissileHitbox_draw
+func_800ACBC4 SaintGargomonSpecial3MissileHitbox_destroy
+func_800ACD74 SaintGargomonSpecial3MissileHitbox_hit
+func_800ACC64 SaintGargomonSpecial3MissileHitbox_detonate
+func_800AD050 SaintGargomonSpecial3BombHitbox_init
+Unk800AD050 SaintGargomonSpecial3BombHitbox
+D_8006B3C4 SAINTGARGOMON_SPECIAL3_BOMB_HITBOX_VTABLE
+D_8006B3A4 SAINTGARGOMON_SPECIAL3_BOMB_HITBOX_HIT_VTABLE
+func_800AD3B0 SaintGargomonSpecial3BombHitbox_tick
+func_800AD450 SaintGargomonSpecial3BombHitbox_draw
+func_800AD1D0 SaintGargomonSpecial3BombHitbox_destroy
+func_800AD380 SaintGargomonSpecial3BombHitbox_hit
+func_800AD270 SaintGargomonSpecial3BombHitbox_detonate
+# the explosion: spawned by all four detonations (special1 and special3: no move prefix)
+func_800AD5BC SaintGargomonExplosionHitbox_init
+Unk800AD7CC SaintGargomonExplosionHitbox
+D_8006B334 SAINTGARGOMON_EXPLOSION_HITBOX_VTABLE
+D_8006B314 SAINTGARGOMON_EXPLOSION_HITBOX_HIT_VTABLE
+func_800AD7CC SaintGargomonExplosionHitbox_tick
+func_800AD848 SaintGargomonExplosionHitbox_draw
+func_800AD6F8 SaintGargomonExplosionHitbox_destroy
+func_800AD798 SaintGargomonExplosionHitbox_hit
+# data: spawnSpecial1Hitbox's node 18 / node 19 offsets; spawnSpecial3Bombs' node 16/15 offset; the quads' corners
+D_8006B1F4 SAINTGARGOMON_SPECIAL1_NODE18_OFFSET
+D_8006B204 SAINTGARGOMON_SPECIAL1_NODE19_OFFSET
+D_8006B214 SAINTGARGOMON_SPECIAL3_BOMB_OFFSET
+D_8006B2B4 SAINTGARGOMON_SPECIAL1_HITBOX_CORNERS
+D_8006B2F0 SAINTGARGOMON_SPECIAL3_BOMB_CORNERS
+
+# omegamon.c r2. Special move 1 (and airSpecial1): frame 8 func_8009E424 makes a Particle-derived sprite at node 4
+# that fades from 150 in 5 frames (its header already says "the flash"); frame 9 func_8009E480 makes one at node 4
+# that grows by 25 a frame while fading from 180, with the projectile. The projectile's tick puffs one
+# Particle_initById sprite a frame behind it (func_8009EF64: back at 1/16 speed, fading blue) = its trail.
+func_8009E424 Omegamon_spawnSpecial1Flash
+func_8009E480 Omegamon_spawnSpecial1GrowingFlash
+Unk8009F248 OmegamonSpecial1Flash
+func_8009F248 OmegamonSpecial1Flash_init
+D_8006A52C OMEGAMON_SPECIAL1_FLASH_VTABLE
+func_8009F30C OmegamonSpecial1Flash_tick
+func_8009F394 OmegamonSpecial1Flash_draw
+func_800A0F4C OmegamonSpecial1Flash_destroy
+D_8006A44C OMEGAMON_SPECIAL1_FLASH_MOTION
+D_8006A6EC OMEGAMON_SPECIAL1_FLASH_SPRITE
+func_8009F4D4 OmegamonSpecial1GrowingFlash_init
+D_8006A504 OMEGAMON_SPECIAL1_GROWING_FLASH_VTABLE
+func_8009F598 OmegamonSpecial1GrowingFlash_tick
+func_8009F62C OmegamonSpecial1GrowingFlash_draw
+func_800A0FA0 OmegamonSpecial1GrowingFlash_destroy
+D_8006A46C OMEGAMON_SPECIAL1_GROWING_FLASH_MOTION
+D_8006A700 OMEGAMON_SPECIAL1_GROWING_FLASH_SPRITE
+func_8009EF64 OmegamonSpecial1Projectile_spawnTrailParticle
+func_8009F014 OmegamonSpecial1TrailParticle_init
+D_8006A554 OMEGAMON_SPECIAL1_TRAIL_PARTICLE_VTABLE
+func_8009F064 OmegamonSpecial1TrailParticle_tick
+func_8009F120 OmegamonSpecial1TrailParticle_draw
+func_800A0EF8 OmegamonSpecial1TrailParticle_destroy
+D_8006A43C OMEGAMON_SPECIAL1_PROJECTILE_OFFSET
+# special move 3 (ground only: airSpecial3 is Fighter's): frame 18 func_8009E744 starts the first hitbox chain (0x120
+# ahead at the fighter's height, 128 a frame, 16 links rising from there; a touch sets Omegamon 0x4A8, which disables
+# the whole chain); frame 38 func_8009E814 starts the second (0x180 ahead and up, 160 a frame, 11 links, only link 0
+# hits; a fighter struck sets 0x4AC). Named by order: the code shows no better word.
+func_8009E744 Omegamon_spawnSpecial3FirstHitbox
+func_8009E814 Omegamon_spawnSpecial3SecondHitbox
+func_800A0054 OmegamonSpecial3FirstHitbox_init
+Unk800A0054 OmegamonSpecial3FirstHitbox
+D_8006A4B4 OMEGAMON_SPECIAL3_FIRST_HITBOX_VTABLE
+func_800A02A8 OmegamonSpecial3FirstHitbox_tick
+func_800A04BC OmegamonSpecial3FirstHitbox_draw
+func_800A0214 OmegamonSpecial3FirstHitbox_destroy
+func_800A0680 OmegamonSpecial3FirstHitbox_spawnNext
+func_800A0774 OmegamonSpecial3FirstHitbox_spawnParticle
+func_800A0830 OmegamonSpecial3SecondHitbox_init
+Unk800A0830 OmegamonSpecial3SecondHitbox
+D_8006A48C OMEGAMON_SPECIAL3_SECOND_HITBOX_VTABLE
+func_800A0A84 OmegamonSpecial3SecondHitbox_tick
+func_800A0BD0 OmegamonSpecial3SecondHitbox_draw
+func_800A09F0 OmegamonSpecial3SecondHitbox_destroy
+func_800A0D94 OmegamonSpecial3SecondHitbox_spawnNext
+# attack3's Trail_init points (only user)
+D_8006A3D4 OMEGAMON_ATTACK3_TRAIL_POINTS
+
+# metalgarurumon.c r2
+# special1 / airSpecial1 call func_8009A4D8 at frame 0 and func_8009A44C at frame 13 (the only constructor calls of
+# 8009B834 and 8009AB40). The frame-13 one (with the move's sound 0xB6, its handle kept, and the push back) is the
+# move's effect: Entity only, its tick hits the opponent with Fighter_takeHit (as HolydramonSpecial3Effect); its draw
+# runs three layers in a row (G4 rays with cameraClipLine, two FT4 quads, the FT4 at position + facing * 0x34)
+func_8009AB40 MetalGarurumonSpecial1Effect_init
+Unk8009AB40 MetalGarurumonSpecial1Effect
+D_8006A284 METALGARURUMON_SPECIAL1_EFFECT_VTABLE
+func_8009ABE0 MetalGarurumonSpecial1Effect_tick
+func_8009AF7C MetalGarurumonSpecial1Effect_draw
+func_8009AFC4 MetalGarurumonSpecial1Effect_drawLayer1
+func_8009B370 MetalGarurumonSpecial1Effect_drawLayer2
+func_8009B664 MetalGarurumonSpecial1Effect_drawLayer3
+func_8009D8BC MetalGarurumonSpecial1Effect_destroy
+func_8009A44C MetalGarurumon_spawnSpecial1Effect
+# the frame-0 effect of special1 / airSpecial1 (Entity only): at node 5 by the fighter's world transform, it grows and
+# fades out in 32 ticks (0x44 from 0x200 by -16), then deletes itself
+func_8009B834 MetalGarurumonSpecial1StartEffect_init
+D_8006A25C METALGARURUMON_SPECIAL1_START_EFFECT_VTABLE
+func_8009BA18 MetalGarurumonSpecial1StartEffect_tick
+func_8009BC24 MetalGarurumonSpecial1StartEffect_draw
+func_8009D904 MetalGarurumonSpecial1StartEffect_destroy
+func_8009A4D8 MetalGarurumon_spawnSpecial1StartEffect
+# special3 calls func_8009A920 at frame 45: 14 MetalGarurumonSpecial3Hitbox and, 15th, func_8009CE8C's class, derived
+# from MetalGarurumonSpecial2Projectile (its init, its tick slot; own draw, hit with spray kind 4, the projectile dtor copy)
+func_8009A920 MetalGarurumon_spawnSpecial3Hitboxes
+func_8009CE8C MetalGarurumonSpecial3Projectile_init
+D_8006A184 METALGARURUMON_SPECIAL3_PROJECTILE_VTABLE
+D_8006A1AC METALGARURUMON_SPECIAL3_PROJECTILE_HIT_VTABLE
+func_8009CFBC MetalGarurumonSpecial3Projectile_draw
+func_8009CEE0 MetalGarurumonSpecial3Projectile_hit
+func_8009DA8C MetalGarurumonSpecial3Projectile_destroy
+# the special3 hitbox's helpers (only its tick / draw call them): flies by its velocity and steers to the opponent's
+# point after 0x600 (func_8009C678); adds the newest trail point and ages the rest; draws the trail (vecGetLength,
+# ratan2, FT4 per point up to 0xD0)
+func_8009C678 MetalGarurumonSpecial3Hitbox_move
+func_8009C898 MetalGarurumonSpecial3Hitbox_addTrailPoint
+func_8009CB58 MetalGarurumonSpecial3Hitbox_drawTrail
+# special3 at frame 0 (its only constructor call): Entity only, a quad at the fighter's world transform whose shade
+# (0x1C) rises for 16 ticks, holds, and falls from tick 45 or once the attack is idle
+func_8009D20C MetalGarurumonSpecial3Effect_init
+Unk8009D20C MetalGarurumonSpecial3Effect
+D_8006A15C METALGARURUMON_SPECIAL3_EFFECT_VTABLE
+func_8009D25C MetalGarurumonSpecial3Effect_tick
+func_8009D308 MetalGarurumonSpecial3Effect_draw
+func_8009DB2C MetalGarurumonSpecial3Effect_destroy
+# special3 on the ground every 4th frame below 45 (its only constructor call): a ring of 16 quads at the fighter's
+# feet that spins, grows and fades (draw: rotation Y, scale by 0x13C, 16 semi-transparent quads)
+Unk8009D4ECPoint MetalGarurumonSpecial3RingPoint
+func_8009D4EC MetalGarurumonSpecial3Ring_init
+Unk8009D4EC MetalGarurumonSpecial3Ring
+D_8006A134 METALGARURUMON_SPECIAL3_RING_VTABLE
+func_8009D5D4 MetalGarurumonSpecial3Ring_tick
+func_8009D68C MetalGarurumonSpecial3Ring_draw
+func_8009DB74 MetalGarurumonSpecial3Ring_destroy
+# the throw (its only caller): func_80099FBC Fighter_attachTo(opponent, this, node 5), keeps it at 0x4A8 and saves its
+# matrix at 0x4AC; func_8009A0EC Fighter_detach of 0x4A8 and clears it; func_8009A128 runs every frame 3-29: once the
+# opponent is out of every list it detaches it, the next frame attaches it again with the saved matrix
+func_80099FBC MetalGarurumon_attachOpponent
+func_8009A0EC MetalGarurumon_detachOpponent
+func_8009A128 MetalGarurumon_reattachOpponent
+# data with one reader: the special2 projectile's offset from node 0 (spawnSpecial2Projectile; as
+# STINGMON_SPECIAL1_PROJECTILE_OFFSET); special3's 15 launches (offset, dir, rotY, rotZ, node; func_8009A920 only)
+D_80069EE0 METALGARURUMON_SPECIAL2_PROJECTILE_OFFSET
+Unk80069EF0 MetalGarurumonSpecial3Launch
+D_80069EF0 METALGARURUMON_SPECIAL3_LAUNCHES
+
+# patamon.c r2
+# the throw's line helpers: func_800A1160 sets out.x/y at t (4.12) from from to to (as vecLerp, x/y only);
+# func_800A11B0 (intro only) puts base.unk3C8 on the line; func_800A1760 (throw, for this or the opponent) sets the
+# fighter's force toward the line's point
+func_800A1160 Patamon_lerpXY
+func_800A11B0 Patamon_setIntroOffset
+func_800A1760 Patamon_moveAlongLine
+# special2's helpers (its only caller): the opponent within reach (Fighter_isThrowable, func_80079E50 in two axes) or
+# NULL; the opponent's upward force at the catch by character (opponent->force.vy = -value)
+func_800A1CDC Patamon_findOpponentInReach
+func_800A1D84 Patamon_getSpecial2Lift
+# special2 calls func_800A1DFC every other frame below 22 (inline constructor func_800A2F64): derives from
+# func_800BD490's class (wargreymon.c, its tick slot 0x0C func_800BD650 stays with that class)
+func_800A1DFC Patamon_spawnSpecial2Effect
+func_800A2F64 PatamonSpecial2Effect_init
+D_8006A784 PATAMON_SPECIAL2_EFFECT_VTABLE
+func_800A2C70 PatamonSpecial2Effect_draw
+func_800A2F1C PatamonSpecial2Effect_destroy
+# the throw's x/y offsets by the opponent's character and |facing + opponent's facing| (Patamon_throw only)
+D_800D338C PATAMON_THROW_OFFSETS
+
+# renamon.c r2
+# the special1 aim (special1, airSpecial1 and the hitbox's tick call func_800A3710): the input's for a player
+# (InputHistory_getHeld, PAD_*), the computer's (aims at func_8007A6CC's point) otherwise
+func_800A3710 Renamon_getSpecial1Aim
+func_800A3754 Renamon_getPlayerAim
+func_800A37F4 Renamon_getComputerAim
+# the special1 hitbox's tick sheds a Sparkle_init and a ParticleBurst_init at its position (only callers)
+func_800A4550 RenamonSpecial1Hitbox_spawnSparkle
+func_800A45C8 RenamonSpecial1Hitbox_spawnBurst
+# special2 at frame 0 (its only constructor call), Entity only, draws only DR_MOVEs: the fighter's texture area is
+# wiped column by column (56 one-pixel columns copied from the area's last column, growing heights), then the saved
+# copies (vramCopies) are moved back whole and the faces reset
+func_800A4F64 RenamonSpecial2TextureWipe_init
+Unk800A4F64 RenamonSpecial2TextureWipe
+D_8006A9A4 RENAMON_SPECIAL2_TEXTURE_WIPE_VTABLE
+func_800A5064 RenamonSpecial2TextureWipe_tick
+func_800A51DC RenamonSpecial2TextureWipe_draw
+func_800A5480 RenamonSpecial2TextureWipe_destroy
+
+# stingmon.c r2
+# special2 at frame 4 (its only constructor call), Entity only: at the fighter's position, scale 0x28 eases to 0x1000
+# in a few frames while the shade 0x20 fades by an eighth a frame from 0x80; deleted below 9: a flash
+func_800B25CC StingmonSpecial2Flash_init
+Unk800B25CC StingmonSpecial2Flash
+D_8006BBE4 STINGMON_SPECIAL2_FLASH_VTABLE
+func_800B26B8 StingmonSpecial2Flash_tick
+func_800B275C StingmonSpecial2Flash_draw
+func_800B2664 StingmonSpecial2Flash_destroy
+# the corners of the quads the effects' draws draw (only readers)
+D_8006BA10 STINGMON_SPECIAL2_EFFECT_CORNERS
+D_8006BA30 STINGMON_SPECIAL2_FLASH_CORNERS
+# the special3 hitbox's points (its tick only): move each point by its angle, turned toward the centre's direction
+# (func_800B36B4: ratan2 from the centre to the point); a point near the centre restarts at the position
+func_800B34D0 StingmonSpecial3Hitbox_movePoints
+func_800B36B4 StingmonSpecial3Hitbox_getPointAngle
+# one-reader data: dashAttack and upAttack's trail points (Trail_init), spawnSpecial3Hitbox's four 2-point trails,
+# the attack3 hitbox's offset from node 19, the special2 hitbox's offset from node 20
+Unk8006B87C StingmonAttackTrailPoints
+D_8006B87C STINGMON_ATTACK_TRAIL_POINTS
+Unk8006B93C StingmonSpecial3Trails
+D_8006B93C STINGMON_SPECIAL3_TRAILS
+D_8006BAD0 STINGMON_ATTACK3_HITBOX_OFFSET
+D_800D344C STINGMON_SPECIAL2_HITBOX_OFFSET

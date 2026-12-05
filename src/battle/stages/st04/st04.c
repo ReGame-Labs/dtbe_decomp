@@ -18,12 +18,12 @@
 /* the virtual tables the functions below install, and the data they read */
 extern VtableEntry STAGE_HIT_VTABLE[];
 extern EntityVtable ST04_GLOW_VTABLE;
-extern EntityVtable D_800D395C;
+extern EntityVtable ST04_FALL_SPLASH_VTABLE;
 extern EntityVtable ST04_PLUNGE_VTABLE;
 extern EntityVtable ST04_SIDE_SQUARE_VTABLE;
-extern EntityVtable D_800D39D4;
-extern EntityVtable D_800D39FC;
-extern EntityVtable D_800D3A24;
+extern EntityVtable ST04_PART_IMPACT_VTABLE;
+extern EntityVtable ST04_SNOWFALL_VTABLE;
+extern EntityVtable ST04_PART_DUST_VTABLE;
 
 /* Arena 4's stage, "Iceberg" in STAGE_NAMES (StageIceberg_init, virtual table STAGE_ICEBERG_VTABLE): a Fight whose
  * scenery scrolls and cycles textures, swings mesh nodes and throws objects; a fighter who goes below the water
@@ -31,10 +31,10 @@ extern EntityVtable D_800D3A24;
 typedef struct StageIceberg {
     /* 0x000 */ Fight base;
     /* 0xD38 */ s32 frames; /* the scenery's frames (StageIceberg_tickScenery) */
-    /* 0xD3C */ s32 roundsStarted; /* StageIceberg_startRound copies VRAM with func_800D5598 the first time */
-    /* 0xD40 */ RECT imageRects[2]; /* two 32 by 32 texel 8-bit images in VRAM (func_800D3F04) */
-    /* 0xD50 */ u8 images[2][32][32]; /* sourceImages with each row shifted, loaded each frame (func_800D3FC8) */
-    /* 0x1550 */ u8 sourceImages[2][32][32]; /* the images as read back from VRAM (func_800D3F04) */
+    /* 0xD3C */ s32 roundsStarted; /* StageIceberg_startRound runs st04_initFalls the first time only */
+    /* 0xD40 */ RECT imageRects[2]; /* two 32 by 32 texel 8-bit images in VRAM (st04_readImages) */
+    /* 0xD50 */ u8 images[2][32][32]; /* sourceImages with each row shifted, loaded each frame (st04_waveImages) */
+    /* 0x1550 */ u8 sourceImages[2][32][32]; /* the images as read back from VRAM (st04_readImages) */
     /* 0x1D50 */ u8 unk1D50[0x1D68 - 0x1D50];
     /* 0x1D68 */ RECT clutRect;     /* 16 by 1 pixels at (0x330, 0xE6): a CLUT */
     /* 0x1D70 */ u16 shownClut[16]; /* clut with entry 15 pulsing, loaded to VRAM each frame (st04_loadPulsingClut) */
@@ -42,26 +42,28 @@ typedef struct StageIceberg {
     /* 0x1DB0 */ u8 unk1DB0[0x1DC8 - 0x1DB0];
     /* 0x1DC8 */ MeshScene *meshScene; /* Fight_getMeshScene's, at init (StageIceberg_startRound) */
     /* 0x1DCC */ VECTOR fighterPositions[2]; /* by side, each frame (StageIceberg_tickScenery) */
-    /* 0x1DEC */ s32 unk1DEC[2]; /* by side, as the next two (st04_tickLiftBack) */
-    /* 0x1DF4 */ s32 unk1DF4[2];
-    /* 0x1DFC */ VECTOR unk1DFC[2];
+    /* by side, st04_tickLiftBack's: */
+    /* 0x1DEC */ s32 liftBackStates[2];
+    /* 0x1DF4 */ s32 liftBackFrames[2];      /* the frames of state 1 (60) */
+    /* 0x1DFC */ VECTOR liftBackPositions[2]; /* where the fighter is put, rising faster each frame */
     /* 0x1E1C */ s32 plunged[2]; /* by side: set once st04_checkPlunge has made the side's St04Plunge */
-    /* the state of the six parts func_800D4BE0 sets up (func_800D4DEC resets one) */
-    /* 0x1E24 */ s32 unk1E24[6];
-    /* 0x1E3C */ s32 unk1E3C[6];
-    /* 0x1E54 */ s16 unk1E54[6];
-    /* 0x1E60 */ u16 unk1E60[6]; /* a random scale, 0 to 0xFFF (Fight_random) */
+    /* the state of the six parts st04_initParts sets up (st04_resetPart resets one, st04_tickParts steps them) */
+    /* 0x1E24 */ s32 partStates[6]; /* st04_tickParts's switch (0 to 5) */
+    /* 0x1E3C */ s32 partFrames[6]; /* the frames before the part drops (0x3D) */
+    /* 0x1E54 */ s16 partAngles[6]; /* the node's z turn (matrixRotateZ) */
+    /* 0x1E60 */ u16 partScales[6]; /* the node's scale: random at set-up, 0 after a drop, grows back by 8 to 0x1000 */
     /* 0x1E6C */ VECTOR partPositions[6]; /* starts at the next one; st04_stepPart makes it fall */
-    /* 0x1ECC */ VECTOR unk1ECC[6]; /* D_800D3824's row at set-up */
+    /* 0x1ECC */ VECTOR partHomes[6]; /* ST04_PART_HOMES's row at set-up: where st04_resetPart puts the part back */
     /* 0x1F2C */ VECTOR partForces[6]; /* gravity 0x71C a step (st04_stepPart) */
     /* 0x1F8C */ VECTOR partVelocities[6]; /* y cleared when the part lands */
-    /* 0x1FEC */ s32 fallStates[2]; /* by side: the state func_800D58C0 switches on (0 to 4); 0 at round start */
-    /* the per-side state func_800D56E4 resets */
-    /* 0x1FF4 */ s32 unk1FF4[2];
-    /* 0x1FFC */ s16 unk1FFC[2]; /* 0x1000 at reset, less mass >> 13 of each fighter in its area (func_800D5770) */
-    /* 0x2000 */ s16 unk2000[2];
-    /* 0x2004 */ s16 unk2004[2];
-    /* by side, what func_800D58C0 drops (st04_stepFall steps it, func_800D56E4 resets it): */
+    /* 0x1FEC */ s32 fallStates[2]; /* by side: the state st04_tickFalls switches on (0 to 4); 0 at round start */
+    /* the per-side state st04_resetFall resets */
+    /* 0x1FF4 */ s32 fallFrames[2];    /* the frames in the state (tilting 0x100, drifting 0x190) */
+    /* 0x1FFC */ s16 fallStrengths[2]; /* 0x1000 at reset, less mass >> 13 of each fighter on it (st04_weighDownFall);
+                                       * at 0 the fall tilts */
+    /* 0x2000 */ s16 fallAngles[2];    /* the node's z turn while it tilts: fallFrames >> 5 */
+    /* 0x2004 */ s16 fallScales[2];    /* the node's scale, 0x1000 at reset */
+    /* by side, what st04_tickFalls drops (st04_stepFall steps it, st04_resetFall resets it): */
     /* 0x2008 */ VECTOR fallPosition[2]; /* reset to fallHome */
     /* 0x2028 */ VECTOR fallHome[2];
     /* 0x2048 */ VECTOR fallForce[2];    /* gravity 0x71C a step */
@@ -75,24 +77,25 @@ typedef struct St04SideSquare {
     /* 0x18 */ StageIceberg *stage;
     /* 0x1C */ u16 side;
     /* 0x20 */ u32 color; /* of the drawn square: 0xF08080 at construction */
-    /* 0x24 */ Vec3 position; /* the fighter's (func_8007A650), each tick */
+    /* 0x24 */ Vec3 position; /* the fighter's (Fighter_getTopPosition), each tick */
     /* 0x30 */ u8 unk30[0x34 - 0x30];
     /* 0x34 */ SVECTOR corners[4]; /* in the z = 0 plane */
 } St04SideSquare;
 
-/* The class of vtable D_800D39D4 (func_800D6A9C), made by func_800D4FE0: a quad standing at a position, whose top
- * edge func_800D6BB8 moves by state. */
-typedef struct Unk800D6A9C {
+/* The impact of a part that drops onto the ground or a fighter (St04PartImpact_init, virtual table
+ * ST04_PART_IMPACT_VTABLE; made by st04_tickParts with sound 0x63): a quad standing at the part's position, whose top
+ * edge St04PartImpact_tick moves by state. */
+typedef struct St04PartImpact {
     /* 0x00 */ Entity entity;
     /* 0x18 */ VECTOR position; /* the draw's sphere centre */
     /* 0x28 */ u8 greys[2]; /* of the two pictures drawn over each other: 0x80 and 0 at construction;
-                             * func_800D6BB8 fades the first into the second */
-    /* 0x2A */ u16 state; /* func_800D6BB8's switch */
+                             * St04PartImpact_tick fades the first into the second */
+    /* 0x2A */ u16 state; /* St04PartImpact_tick's switch */
     /* 0x2C */ u16 timer; /* frames in the state */
-    /* 0x2E */ u16 picture; /* the first picture drawn (of the table D_800D8A24), set to 1 and 2 by func_800D6BB8 */
-    /* 0x30 */ SVECTOR bottom; /* the middle of the bottom edge at construction: the base func_800D6BB8 measures from */
+    /* 0x2E */ u16 picture; /* the first picture drawn (of the table D_800D8A24), set to 1 and 2 by the tick */
+    /* 0x30 */ SVECTOR bottom; /* the middle of the bottom edge at construction: the tick's base */
     /* 0x38 */ SVECTOR corners[4]; /* top left, top right, bottom left, bottom right */
-} Unk800D6A9C;
+} St04PartImpact;
 
 extern VtableEntry STAGE_ICEBERG_VTABLE[];
 
@@ -111,25 +114,26 @@ void StageIceberg_destroy(StageIceberg *this, s32 flags) {
 }
 
 /* the table of createItemSpawner's entity, in the stage's .data */
-extern u8 D_800D89A8[];
+extern ItemSpawnPoint ST04_ITEM_SPAWN_POINTS[];
 
 /* what the stage's init calls */
 void st04_copyTexturesB(StageIceberg *this);
 void st04_copyTexturesA(StageIceberg *this);
-void func_800D3F04(StageIceberg *this);
+void st04_readImages(StageIceberg *this);
 void st04_readClut(StageIceberg *this);
 void st04_clearPlunged(StageIceberg *this);
 void st04_clearLiftBack(StageIceberg *this);
 void func_800D42B4(StageIceberg *this);
 void func_800D43D4(StageIceberg *this);
-void func_800D4BE0(StageIceberg *this);
-void func_800D5598(StageIceberg *this);
-Entity *func_800D6520(Entity *this, StageIceberg *stage, s32 side);
+void st04_initParts(StageIceberg *this);
+void st04_initFalls(StageIceberg *this);
+Entity *St04Snowfall_init(Entity *this, StageIceberg *stage, s32 layer);
 Entity *St04Glow_init(Entity *this, StageIceberg *stage);
 
-/* The stage's init: Fight_startRound, Fight_setBounds's bounds, its own state and VRAM copies (func_800D5598 only
- * the first time, counted in roundsStarted), the two func_800D6520 entities (0 through Fight_addStageEntity, 1 through
- * Fight_addEntity), the pulsing St04Glow and createItemSpawner's entity for D_800D89A8.
+/* The stage's init: Fight_startRound, Fight_setBounds's bounds, its own state and VRAM copies (the falls,
+ * st04_initFalls, only the first time, counted in roundsStarted: a dropped fall stays gone), the two St04Snowfalls
+ * (0 through Fight_addStageEntity, 1 through Fight_addEntity), the pulsing St04Glow and createItemSpawner's entity
+ * for ST04_ITEM_SPAWN_POINTS.
  * The match depends on the first two sharing `entity` and the third having a block variable of its own: a
  * variable set again later keeps the copy of the new value and the test after the constructor (a plain move to
  * v0 the first time, s0 the last time), a block-local one lets the allocation test jump past that test. */
@@ -141,23 +145,23 @@ void StageIceberg_startRound(StageIceberg *this) {
     this->frames = 0;
     this->continueShown = 0;
     this->meshScene = Fight_getMeshScene(&this->base);
-    func_800D4BE0(this);
+    st04_initParts(this);
     st04_copyTexturesA(this);
     if (this->roundsStarted == 0) {
-        func_800D5598(this);
+        st04_initFalls(this);
     }
-    func_800D3F04(this);
+    st04_readImages(this);
     st04_readClut(this);
     st04_clearLiftBack(this);
     func_800D42B4(this);
     func_800D43D4(this);
     st04_clearPlunged(this);
     st04_copyTexturesB(this);
-    entity = NEW_ENTITY(0x320, func_800D6520, this, 0);
+    entity = NEW_ENTITY(0x320, St04Snowfall_init, this, 0);
     if (entity != NULL) {
         Fight_addStageEntity(&this->base, entity);
     }
-    entity = NEW_ENTITY(0x320, func_800D6520, this, 1);
+    entity = NEW_ENTITY(0x320, St04Snowfall_init, this, 1);
     if (entity != NULL) {
         Fight_addEntity(&this->base, entity);
     }
@@ -168,23 +172,23 @@ void StageIceberg_startRound(StageIceberg *this) {
             Fight_addStageEntity(&this->base, pulse);
         }
     }
-    createItemSpawner(&this->base, D_800D89A8, 2);
+    createItemSpawner(&this->base, ST04_ITEM_SPAWN_POINTS, 2);
     this->roundsStarted++;
 }
 
 /* the scenery's own steps */
 void st04_scrollTexture(StageIceberg *this);
-void func_800D3FC8(StageIceberg *this);
+void st04_waveImages(StageIceberg *this);
 void st04_loadPulsingClut(StageIceberg *this);
 void st04_checkPlunge(StageIceberg *this);
 void func_800D44D4(StageIceberg *this);
 void func_800D4700(StageIceberg *this);
 void st04_tickLiftBack(StageIceberg *this);
-void func_800D4FE0(StageIceberg *this);
-void func_800D58C0(StageIceberg *this);
+void st04_tickParts(StageIceberg *this);
+void st04_tickFalls(StageIceberg *this);
 
 /* The stage's override of Fight_tickScenery: the base step, both fighters' positions, continueShown; unless the
- * continue prompt is shown or func_8006F144 holds before the round is over, its nine steps, counted in frames
+ * continue prompt is shown or Fight_isPlayHeld holds before the round is over, its nine steps, counted in frames
  * (st00's StageMachine_tickScenery). */
 void StageIceberg_tickScenery(StageIceberg *this) {
     Fight_tickScenery(&this->base);
@@ -194,11 +198,11 @@ void StageIceberg_tickScenery(StageIceberg *this) {
         this->continueShown = 1;
     } else {
         this->continueShown = 0;
-        if (!func_8006F144(&this->base) || Fight_isRoundOver(&this->base)) {
-            func_800D4FE0(this);
-            func_800D58C0(this);
+        if (!Fight_isPlayHeld(&this->base) || Fight_isRoundOver(&this->base)) {
+            st04_tickParts(this);
+            st04_tickFalls(this);
             st04_scrollTexture(this);
-            func_800D3FC8(this);
+            st04_waveImages(this);
             st04_loadPulsingClut(this);
             st04_tickLiftBack(this);
             st04_checkPlunge(this);
@@ -259,7 +263,7 @@ void st04_scrollTexture(StageIceberg *this) {
 }
 
 /* Reads the two images at (0x340, 0x90) and (0x340, 0xB0) back from VRAM into sourceImages. */
-void func_800D3F04(StageIceberg *this) {
+void st04_readImages(StageIceberg *this) {
     s32 i;
 
     for (i = 0; i < 2; i++) {
@@ -271,7 +275,7 @@ void func_800D3F04(StageIceberg *this) {
     }
 }
 
-void func_800D3FC8(StageIceberg *this) {
+void st04_waveImages(StageIceberg *this) {
     s32 row;
     s32 col;
     s32 i;
@@ -365,19 +369,19 @@ void st04_checkPlunge(StageIceberg *this) {
     }
 }
 
-/* Clears st04_tickLiftBack's state: the per-side words at 0x1DEC and 0x1DF4 and the two vectors at 0x1DFC. */
+/* Clears st04_tickLiftBack's state: liftBackStates, liftBackFrames and liftBackPositions. */
 void st04_clearLiftBack(StageIceberg *this) {
     /* The match depends on the chained clears: the game stores [1] before [0]. */
-    this->unk1DEC[0] = this->unk1DEC[1] = 0;
-    this->unk1DF4[0] = this->unk1DF4[1] = 0;
-    this->unk1DFC[0].vx = 0;
-    this->unk1DFC[0].vy = 0;
-    this->unk1DFC[0].vz = 0;
-    this->unk1DFC[0].pad = 0;
-    this->unk1DFC[1].vx = 0;
-    this->unk1DFC[1].vy = 0;
-    this->unk1DFC[1].vz = 0;
-    this->unk1DFC[1].pad = 0;
+    this->liftBackStates[0] = this->liftBackStates[1] = 0;
+    this->liftBackFrames[0] = this->liftBackFrames[1] = 0;
+    this->liftBackPositions[0].vx = 0;
+    this->liftBackPositions[0].vy = 0;
+    this->liftBackPositions[0].vz = 0;
+    this->liftBackPositions[0].pad = 0;
+    this->liftBackPositions[1].vx = 0;
+    this->liftBackPositions[1].vy = 0;
+    this->liftBackPositions[1].vz = 0;
+    this->liftBackPositions[1].pad = 0;
 }
 
 INCLUDE_ASM("st04/nonmatchings/st04", func_800D42B4);
@@ -398,11 +402,11 @@ static inline void setVectorXYZ(VECTOR *v, s32 x, s32 y, s32 z) {
     v->vz = z;
 }
 
-/* A stage step, per side: state 0 waits for the fighter's y not to be negative, then runs
- * Fighter_takeHit on it, adds an St04SideSquare for the side and keeps its position at 0x1DFC; state 1 moves
- * that position by twice the frame count (0x1DF4) each frame and puts the character there, and ends after 60
- * frames. JP puts it there with Fighter_setPosition, Fighter_hold and func_80079AE4; US with Fight_unfreezeFighters and
- * Fighter_setPosition, unless Fight_isRoundOver holds, which ends state 1 at once. */
+/* A stage step, per side: state 0 waits for the fighter's y not to be negative, then runs Fighter_takeHit on it, adds
+ * an St04SideSquare for the side and keeps its position in liftBackPositions; state 1 moves that position by twice
+ * liftBackFrames each frame and puts the character there, and ends after 60 frames. JP puts it there with
+ * Fighter_setPosition, Fighter_hold and Fighter_lockSteering; US with Fight_unfreezeFighters and Fighter_setPosition,
+ * unless Fight_isRoundOver holds, which ends state 1 at once. */
 void st04_tickLiftBack(StageIceberg *this) {
     s32 side;
 
@@ -411,7 +415,7 @@ void st04_tickLiftBack(StageIceberg *this) {
         Fighter *fighter = Fight_getFighter(&this->base, side);
 
 #endif
-        switch (this->unk1DEC[side]) {
+        switch (this->liftBackStates[side]) {
         case 0:
             if (this->fighterPositions[side].vy < 0) {
                 break;
@@ -424,34 +428,35 @@ void st04_tickLiftBack(StageIceberg *this) {
                     Fight_addEntity(&this->base, entity);
                 }
             }
-            this->unk1DF4[side] = 0;
-            setVectorXYZ(&this->unk1DFC[side], this->fighterPositions[side].vx, 0, this->fighterPositions[side].vz);
-            this->unk1DEC[side]++;
+            this->liftBackFrames[side] = 0;
+            setVectorXYZ(&this->liftBackPositions[side], this->fighterPositions[side].vx, 0,
+                         this->fighterPositions[side].vz);
+            this->liftBackStates[side]++;
             /* fallthrough */
         case 1: {
 #if VERSION_US
-            this->unk1DFC[side].vy += this->unk1DF4[side] * 2;
+            this->liftBackPositions[side].vy += this->liftBackFrames[side] * 2;
             if (!Fight_isRoundOver(&this->base)) {
                 Fight_unfreezeFighters(&this->base);
-                Fighter_setPosition(fighter, (Vec3 *)&this->unk1DFC[side]);
+                Fighter_setPosition(fighter, (Vec3 *)&this->liftBackPositions[side]);
             } else {
-                this->unk1DEC[side]++;
+                this->liftBackStates[side]++;
             }
 #else
             Fighter *fighter;
             Vec3 position;
 
-            this->unk1DFC[side].vy += this->unk1DF4[side] * 2;
+            this->liftBackPositions[side].vy += this->liftBackFrames[side] * 2;
             fighter = Fight_getFighter(&this->base, side);
-            position.vx = this->unk1DFC[side].vx;
-            position.vy = this->unk1DFC[side].vy;
-            position.vz = this->unk1DFC[side].vz;
+            position.vx = this->liftBackPositions[side].vx;
+            position.vy = this->liftBackPositions[side].vy;
+            position.vz = this->liftBackPositions[side].vz;
             Fighter_setPosition(fighter, &position);
             Fighter_hold(Fight_getFighter(&this->base, side), 1);
-            func_80079AE4(Fight_getFighter(&this->base, side));
+            Fighter_lockSteering(Fight_getFighter(&this->base, side));
 #endif
-            if (++this->unk1DF4[side] >= 60) {
-                this->unk1DEC[side]++;
+            if (++this->liftBackFrames[side] >= 60) {
+                this->liftBackStates[side]++;
             }
             break;
         }
@@ -459,9 +464,11 @@ void st04_tickLiftBack(StageIceberg *this) {
     }
 }
 
-INCLUDE_RODATA("st04/nonmatchings/st04", D_800D3824);
+INCLUDE_RODATA("st04/nonmatchings/st04", ST04_PART_HOMES);
 
-INCLUDE_ASM("st04/nonmatchings/st04", func_800D4BE0);
+/* Sets up the six parts: each one's home (ST04_PART_HOMES) and position at its node of ST04_PART_NODES, a random scale
+ * and its St04PartHit. */
+INCLUDE_ASM("st04/nonmatchings/st04", st04_initParts);
 
 /* Clears the four words of a VECTOR. The match depends on this helper: it takes the vector's address once,
  * where the fields written out each add the offset to their store. */
@@ -472,16 +479,16 @@ static inline void clearVector(VECTOR *v) {
     v->pad = 0;
 }
 
-/* Resets one part's state: its force, velocity and three counters cleared, its position set back to 0x1ECC. */
-void func_800D4DEC(StageIceberg *this, s32 part) {
+/* Resets one part's state: its force, velocity, scale, angle and frames cleared, its position set back home. */
+void st04_resetPart(StageIceberg *this, s32 part) {
     clearVector(&this->partForces[part]);
     clearVector(&this->partVelocities[part]);
-    this->unk1E60[part] = 0;
-    this->unk1E54[part] = 0;
-    this->unk1E3C[part] = 0;
-    this->partPositions[part].vx = this->unk1ECC[part].vx;
-    this->partPositions[part].vy = this->unk1ECC[part].vy;
-    this->partPositions[part].vz = this->unk1ECC[part].vz;
+    this->partScales[part] = 0;
+    this->partAngles[part] = 0;
+    this->partFrames[part] = 0;
+    this->partPositions[part].vx = this->partHomes[part].vx;
+    this->partPositions[part].vy = this->partHomes[part].vy;
+    this->partPositions[part].vz = this->partHomes[part].vz;
 }
 
 /* Whether a fighter is under a part: within 0x100 of it in x and between its y and 0x200 below. Part 5 rides on
@@ -511,11 +518,13 @@ s32 st04_isFighterUnderPart(StageIceberg *this, s32 part) {
     return 0;
 }
 
-INCLUDE_ASM("st04/nonmatchings/st04", func_800D4FE0);
+/* Steps each part by its state: reset, grow back, wait for a fighter under it (St04PartDust), wait 0x3D frames, fall
+ * until it lands (sound 0x63), then St04PartImpact; its node takes its position, scale and angle. */
+INCLUDE_ASM("st04/nonmatchings/st04", st04_tickParts);
 
 /* One fall step of a part (st04_stepFall's twin, with a mass of 2): gravity into its force, the force into the
  * velocity and the step (in 256ths) into the position. Then the segment from the old position to 0x100 below the new
- * one (for part 5, from its position plus side 1's fallPosition down 0x100) is cast at the map (func_80072FE0); on a
+ * one (for part 5, from its position plus side 1's fallPosition down 0x100) is cast at the map (testMapRay); on a
  * hit the part goes back to the segment's start and its fall stops. Returns whether it hit. */
 s32 st04_stepPart(StageIceberg *this, s32 part) {
     Vec3 start;
@@ -526,7 +535,7 @@ s32 st04_stepPart(StageIceberg *this, s32 part) {
     start.vy = this->partPositions[part].vy;
     start.vz = 0;
     this->partForces[part].vy += 0x71C;
-    func_80079C1C(&step, (Vec3 *)&this->partVelocities[part], (Vec3 *)&this->partForces[part], 0x20000);
+    integrateForce(&step, (Vec3 *)&this->partVelocities[part], (Vec3 *)&this->partForces[part], 0x20000);
     clearVector(&this->partForces[part]);
     this->partPositions[part].vx += step.vx >> 8;
     this->partPositions[part].vy += step.vy >> 8;
@@ -541,7 +550,7 @@ s32 st04_stepPart(StageIceberg *this, s32 part) {
         end.vy = this->partPositions[5].vy + 0x100 + this->fallPosition[1].vy;
     }
     end.vz = 0;
-    if (func_80072FE0(&start, &end)) {
+    if (testMapRay(&start, &end)) {
         this->partPositions[part].vx = start.vx;
         this->partPositions[part].vy = start.vy;
         this->partVelocities[part].vy = 0;
@@ -550,51 +559,55 @@ s32 st04_stepPart(StageIceberg *this, s32 part) {
     return 0;
 }
 
-INCLUDE_ASM("st04/nonmatchings/st04", func_800D5598);
+/* Sets up both sides' falls: each one's home and position from its node of ST04_FALL_NODES, which it shows. */
+INCLUDE_ASM("st04/nonmatchings/st04", st04_initFalls);
 
-/* Resets one side's other state: the fall's force and velocity and 0x1FF4 cleared, 0x2004 and 0x1FFC set to
- * 0x1000, the fall's position set back to its home. */
-void func_800D56E4(StageIceberg *this, s32 side) {
+/* Resets one side's fall: its force, velocity, frames and angle cleared, its scale and strength set to 0x1000, its
+ * position set back to its home. */
+void st04_resetFall(StageIceberg *this, s32 side) {
     clearVector(&this->fallForce[side]);
     clearVector(&this->fallVelocity[side]);
-    this->unk2004[side] = 0x1000;
-    this->unk2000[side] = 0;
-    this->unk1FF4[side] = 0;
-    this->unk1FFC[side] = 0x1000;
+    this->fallScales[side] = 0x1000;
+    this->fallAngles[side] = 0;
+    this->fallFrames[side] = 0;
+    this->fallStrengths[side] = 0x1000;
     this->fallPosition[side].vx = this->fallHome[side].vx;
     this->fallPosition[side].vy = this->fallHome[side].vy;
     this->fallPosition[side].vz = this->fallHome[side].vz;
 }
 
-extern VECTOR D_800D89E4[2][2];
+extern VECTOR ST04_FALL_AREAS[2][2];
 
-/* Lowers side's 0x1FFC by mass >> 13 of each fighter on the ground in the side's area of D_800D89E4 (in x past
+/* Lowers side's fall strength by mass >> 13 of each fighter on the ground in its area of ST04_FALL_AREAS (in x past
  * [side][0] toward the side, in y between [side][1] and [side][0]) and returns it. */
-s32 func_800D5770(StageIceberg *this, s32 side) {
-    s32 level = this->unk1FFC[side];
+s32 st04_weighDownFall(StageIceberg *this, s32 side) {
+    s32 strength = this->fallStrengths[side];
     s32 i;
 
     for (i = 0; i < 2; i++) {
         if (side == 0) {
-            if (this->fighterPositions[i].vx > D_800D89E4[side][0].vx) {
+            if (this->fighterPositions[i].vx > ST04_FALL_AREAS[side][0].vx) {
                 continue;
             }
-        } else if (this->fighterPositions[i].vx < D_800D89E4[side][0].vx) {
+        } else if (this->fighterPositions[i].vx < ST04_FALL_AREAS[side][0].vx) {
             continue;
         }
-        if (this->fighterPositions[i].vy > D_800D89E4[side][0].vy
-            || this->fighterPositions[i].vy < D_800D89E4[side][1].vy) {
+        if (this->fighterPositions[i].vy > ST04_FALL_AREAS[side][0].vy
+            || this->fighterPositions[i].vy < ST04_FALL_AREAS[side][1].vy) {
             continue;
         }
         if (Fighter_isOnGround(Fight_getFighter(&this->base, i))) {
-            level -= Fight_getFighter(&this->base, i)->mass >> 13;
+            strength -= Fight_getFighter(&this->base, i)->mass >> 13;
         }
     }
-    this->unk1FFC[side] = level;
-    return level;
+    this->fallStrengths[side] = strength;
+    return strength;
 }
 
-INCLUDE_ASM("st04/nonmatchings/st04", func_800D58C0);
+/* Steps each side's fall by its state: reset, wear down (st04_weighDownFall), tilt for 0x100 frames, drop until it is
+ * below the water (three St04FallSplashes and sound 0x64, as a plunge), then drift outwards for 0x190 frames, its node
+ * hidden at 0x15E; the node takes the fall's position, scale and angle. */
+INCLUDE_ASM("st04/nonmatchings/st04", st04_tickFalls);
 
 /* One fall step of a side's fallPosition: gravity into the force, the force over a mass of 3 into the velocity and
  * the step (in 256ths) into the position. Returns whether it is below the floor (y > 0), stopping its fall there. */
@@ -604,7 +617,7 @@ s32 st04_stepFall(StageIceberg *this, s32 side) {
     s32 landed = 0;
 
     this->fallForce[side].vy += 0x71C;
-    func_80079C1C(&step, (Vec3 *)&this->fallVelocity[side], (Vec3 *)&this->fallForce[side], 0x30000);
+    integrateForce(&step, (Vec3 *)&this->fallVelocity[side], (Vec3 *)&this->fallForce[side], 0x30000);
     clearVector(&this->fallForce[side]);
     this->fallPosition[side].vx += step.vx >> 8;
     this->fallPosition[side].vy += step.vy >> 8;
@@ -616,30 +629,31 @@ s32 st04_stepFall(StageIceberg *this, s32 side) {
     return landed;
 }
 
-/* The states of Unk800D5F94's quads (func_800D613C); they are drawn until done. */
+/* The states of St04PartDust's quads (St04PartDust_tick); they are drawn until done. */
 enum { QUAD_SHOWING, QUAD_FADING, QUAD_DONE };
 
-/* The entity class of virtual table D_800D3A24 (func_800D5F94, 0xE4 bytes): four 0x80-wide quads around a position,
+/* The dust that falls from a part once a fighter is under it, 0x3D frames before it drops (St04PartDust_init, virtual
+ * table ST04_PART_DUST_VTABLE, 0xE4 bytes; st04_tickParts): four 0x80-wide quads around the part's position,
  * each at a random x within 0x40 of it. */
-typedef struct Unk800D5F94 {
+typedef struct St04PartDust {
     /* 0x00 */ Entity entity;
     /* 0x18 */ VECTOR position; /* cut to 16 bits at construction */
     /* 0x28 */ u16 states[4];   /* by quad: QUAD_*, drawn until QUAD_DONE */
     /* 0x30 */ s16 greys[4];    /* by quad: its color's grey (the low byte) */
-    /* 0x38 */ u16 frames;      /* one more a tick (func_800D613C) */
+    /* 0x38 */ u16 frames;      /* one more a tick (St04PartDust_tick) */
     /* 0x3A */ u16 speeds[4];   /* by quad: 3 to 10 at random, added to its corners' y */
     /* 0x42 */ s16 unk42;
-    /* 0x44 */ GridVertex centers[4];    /* word-aligned: see GridVertex (func_800D613C's match depends on it) */
+    /* 0x44 */ GridVertex centers[4];    /* word-aligned: see GridVertex (St04PartDust_tick's match depends on it) */
     /* 0x64 */ GridVertex corners[4][4];
-} Unk800D5F94; /* size 0xE4 */
+} St04PartDust; /* size 0xE4 */
 
 /* Constructs the quads at a part's position (cut to 16 bits): per quad a random speed of 3 to 10, a center at a random
  * x within 0x40 of the position and the 0x80 square around it at z -0x100. */
-Unk800D5F94 *func_800D5F94(Unk800D5F94 *this, StageIceberg *stage, VECTOR position) {
+St04PartDust *St04PartDust_init(St04PartDust *this, StageIceberg *stage, VECTOR position) {
     s32 i;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_800D3A24;
+    this->entity.vtable = &ST04_PART_DUST_VTABLE;
     this->frames = 0;
     this->position.vx = (s16)position.vx;
     this->position.vy = (s16)position.vy;
@@ -660,22 +674,22 @@ Unk800D5F94 *func_800D5F94(Unk800D5F94 *this, StageIceberg *stage, VECTOR positi
     return this;
 }
 
-/* The destructor of the entity class of vtable D_800D3A24, which func_800D5F94 installs. */
-void func_800D60E8(Entity *this, s32 flags) {
-    this->vtable = &D_800D3A24;
+/* St04PartDust's destructor. */
+void St04PartDust_destroy(Entity *this, s32 flags) {
+    this->vtable = &ST04_PART_DUST_VTABLE;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* Unk800D5F94's tick. Each showing quad moves by its speed and brightens (twice its distance from its center, at most
+/* St04PartDust's tick. Each showing quad moves by its speed and brightens (twice its distance from its center, at most
  * 0x80) until it is 0x80 away, then fades as it moves on over the next 0x80; there it goes back around its center, to
  * show again while the entity is younger than 41 frames, else done. Once no quad moves and the entity is 41 frames
  * old, it deletes itself. The match depends on the parameter copied into this (the game's this keeps the lower
  * register) and on the done state's own case (GCC then pivots the switch's compare tree on 1). */
-void func_800D613C(Unk800D5F94 *entity) {
-    Unk800D5F94 *this = entity;
+void St04PartDust_tick(St04PartDust *entity) {
+    St04PartDust *this = entity;
     s32 moving = 0;
     s32 i;
     s16 distance;
@@ -734,10 +748,10 @@ void func_800D613C(Unk800D5F94 *entity) {
     }
 }
 
-/* Unk800D5F94's draw, when a sphere of radius 0x5A at its position is in view: each quad not done yet,
+/* St04PartDust's draw, when a sphere of radius 0x5A at its position is in view: each quad not done yet,
  * in its grey, with the 32 by 32 picture at (0, 0x20) of the texture page at x 0x200 and the CLUT at (0x230, 0xF6),
  * semi-transparent (abr 3: a quarter of it added). */
-void func_800D6384(Unk800D5F94 *this, Camera *camera) {
+void St04PartDust_draw(St04PartDust *this, Camera *camera) {
     PolyFT4Shape shape;
     u8 grey;
     s32 i;
@@ -771,43 +785,44 @@ void func_800D6384(Unk800D5F94 *this, Camera *camera) {
     }
 }
 
-/* The entity class func_800D6520 constructs (virtual table D_800D39FC), one per side (StageIceberg_init): 32 points
- * with their own phases, and a state its tick (func_800D66D0) steps. */
-typedef struct Unk800D6520 {
+/* Snow (St04Snowfall_init, virtual table ST04_SNOWFALL_VTABLE), two made by StageIceberg_startRound: layer 0 behind
+ * the arena (z 0x500), layer 1 in front of it (z -0x500); 32 flakes that fall, sway by their phases and drift with a
+ * wind whose random target the tick's states change; a flake below y 0x680 starts again at -0x1100. */
+typedef struct St04Snowfall {
     /* 0x000 */ Entity entity;
     /* 0x018 */ StageIceberg *stage;
     /* 0x01C */ u16 timer; /* the state's frames (0x200 in state 0, 0x400 in state 2) */
-    /* 0x01E */ u16 state; /* 0 to 3 (func_800D66D0) */
+    /* 0x01E */ u16 state; /* 0 to 3 (St04Snowfall_tick) */
     /* 0x020 */ VECTOR target; /* random x and y in state 1, which drift eases toward */
     /* 0x030 */ VECTOR drift; /* added to every point's x each tick */
     /* 0x040 */ u16 phases[32];
-    /* 0x080 */ u8 greys[32]; /* each point's grey (func_800D6938) */
+    /* 0x080 */ u8 greys[32]; /* each point's grey (St04Snowfall_draw) */
     /* 0x0A0 */ u16 speeds[32]; /* 8 to 39 at random: added to the point's y and phase each tick */
     /* 0x0E0 */ s16 startXs[32]; /* each point's start x */
     /* 0x120 */ VECTOR points[32];
-} Unk800D6520; /* size 0x320 */
+} St04Snowfall; /* size 0x320 */
 
-INCLUDE_ASM("st04/nonmatchings/st04", func_800D6520);
+INCLUDE_ASM("st04/nonmatchings/st04", St04Snowfall_init);
 
-/* The destructor of the entity class of vtable D_800D39FC, which func_800D6520 installs. */
-void func_800D667C(Entity *this, s32 flags) {
-    this->vtable = &D_800D39FC;
+/* St04Snowfall's destructor. */
+void St04Snowfall_destroy(Entity *this, s32 flags) {
+    this->vtable = &ST04_SNOWFALL_VTABLE;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-INCLUDE_ASM("st04/nonmatchings/st04", func_800D66D0);
+INCLUDE_ASM("st04/nonmatchings/st04", St04Snowfall_tick);
 
-extern SVECTOR D_800D38B0[4];
-INCLUDE_RODATA("st04/nonmatchings/st04", D_800D38B0);
+extern SVECTOR ST04_SNOWFLAKE_CORNERS[4];
+INCLUDE_RODATA("st04/nonmatchings/st04", ST04_SNOWFLAKE_CORNERS);
 
-/* func_800D6520's draw: unless the continue prompt is shown, each of the 32 points as a square with the 32 by 32
+/* St04Snowfall's draw: unless the continue prompt is shown, each of the 32 flakes as a square with the 32 by 32
  * picture at (0, 0) of the texture page at x 0x200 and the CLUT at (0x230, 0xFF), added in the point's grey.
  * The match depends on the camera parameter typed Camera * and on matrix taken inside the loop (loop hoists it into
  * a saved register after i's start; the translation is stored straight into m). */
-void func_800D6938(Unk800D6520 *this, Camera *camera) {
+void St04Snowfall_draw(St04Snowfall *this, Camera *camera) {
     MatrixWords m;
     MATRIX *matrix;
     PolyFT4Shape shape;
@@ -816,10 +831,10 @@ void func_800D6938(Unk800D6520 *this, Camera *camera) {
     s32 i;
 
     if (this->stage->continueShown == 0) {
-        shape.corners[0] = &D_800D38B0[0];
-        shape.corners[1] = &D_800D38B0[1];
-        shape.corners[2] = &D_800D38B0[2];
-        shape.corners[3] = &D_800D38B0[3];
+        shape.corners[0] = &ST04_SNOWFLAKE_CORNERS[0];
+        shape.corners[1] = &ST04_SNOWFLAKE_CORNERS[1];
+        shape.corners[2] = &ST04_SNOWFLAKE_CORNERS[2];
+        shape.corners[3] = &ST04_SNOWFLAKE_CORNERS[3];
         UV_BYTES(shape.uv0)[0] = 0;
         UV_BYTES(shape.uv0)[1] = 0;
         UV_BYTES(shape.uv1)[0] = 0x1F;
@@ -855,11 +870,11 @@ void func_800D6938(Unk800D6520 *this, Camera *camera) {
     }
 }
 
-/* Constructs an Unk800D6A9C at a part's position (the stage is not kept): a 0x200 by 0x200 quad whose bottom edge
+/* Constructs an St04PartImpact at a part's position (the stage is not kept): a 0x200 by 0x200 quad whose bottom edge
  * is 0x180 below the position. The position is cut to 16 bits, as the quad's SVECTORs hold it. */
-Unk800D6A9C *func_800D6A9C(Unk800D6A9C *this, StageIceberg *stage, VECTOR position) {
+St04PartImpact *St04PartImpact_init(St04PartImpact *this, StageIceberg *stage, VECTOR position) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_800D39D4;
+    this->entity.vtable = &ST04_PART_IMPACT_VTABLE;
     this->state = this->timer = 0;
     this->picture = 0;
     this->position.vx = (s16)position.vx;
@@ -878,21 +893,21 @@ Unk800D6A9C *func_800D6A9C(Unk800D6A9C *this, StageIceberg *stage, VECTOR positi
     return this;
 }
 
-/* The destructor of the entity class of vtable D_800D39D4, which func_800D6A9C installs. */
-void func_800D6B64(Entity *this, s32 flags) {
-    this->vtable = &D_800D39D4;
+/* St04PartImpact's destructor. */
+void St04PartImpact_destroy(Entity *this, s32 flags) {
+    this->vtable = &ST04_PART_IMPACT_VTABLE;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* Unk800D6A9C's tick: the quad rises off its base and sinks back. State 0 waits two frames and shows picture 1;
+/* St04PartImpact's tick: the quad rises off its base and sinks back. State 0 waits two frames and shows picture 1;
  * state 1 moves the four corners up (y less) by a quarter of what the rise lacks to 0x79, the first picture's grey
  * 0x80 less the rise and the second's the rise; state 2 moves them up by 1 and, while the timer is below 9 (always:
  * state 1 clears it), shows picture 2 and goes on to state 3 at once; state 3 moves them down by 8 a frame, the second
  * picture's grey the height above the base, until it is back, then deletes the quad. */
-void func_800D6BB8(Unk800D6A9C *this) {
+void St04PartImpact_tick(St04PartImpact *this) {
     s16 height;
     s32 step;
 
@@ -947,7 +962,7 @@ void func_800D6BB8(Unk800D6A9C *this) {
     }
 }
 
-INCLUDE_ASM("st04/nonmatchings/st04", func_800D6DC0);
+INCLUDE_ASM("st04/nonmatchings/st04", St04PartImpact_draw);
 
 /* Constructs an St04SideSquare for a side: its corners are +-2 * 0x2 of the character's record.
  * The match depends on the record taken as "table + index" (an index or a record pointer local swaps
@@ -961,7 +976,7 @@ St04SideSquare *St04SideSquare_init(St04SideSquare *this, StageIceberg *stage, u
     this->stage = stage;
     this->side = side;
     this->color = 0xF08080;
-    func_8007A650(Fight_getFighter(&stage->base, side), &position);
+    Fighter_getTopPosition(Fight_getFighter(&stage->base, side), &position);
     size = (FIGHTER_PARAMS + Fighter_getCharacter(Fight_getFighter(&this->stage->base, this->side)))->height * 2;
     this->corners[0].vz = this->corners[1].vz = this->corners[2].vz = this->corners[3].vz = 0;
     this->corners[0].vx = this->corners[2].vx = -size;
@@ -980,10 +995,10 @@ void St04SideSquare_destroy(Entity *this, s32 flags) {
     }
 }
 
-/* Not matched yet. Copies the side's fighter position (stage->fighterPositions[side]) into a Vec3 on the stack,
- * puts the fighter's point (func_8007A650) in position, then deletes itself when that copy's y is negative, setting
- * the side's unk1DEC to 0 first if it is 2 or more. A draft (a pointer to the position, the three words read before
- * they are stored) is 10 differences off: the game loads side into $a1 and stage into $a0 at once, the arguments
+/* Not matched yet. Copies the side's fighter position (stage->fighterPositions[side]) into a Vec3 on the stack, puts
+ * the fighter's point (Fighter_getTopPosition) in position, then deletes itself when that copy's y is negative, setting
+ * the side's liftBackStates to 0 first if it is 2 or more. A draft (a pointer to the position, the three words read
+ * before they are stored) is 10 differences off: the game loads side into $a1 and stage into $a0 at once, the arguments
  * of Fight_getFighter, and reloads both after the call; the draft moves side through $v0. */
 void St04SideSquare_tick(St04SideSquare *this) {
     Vec3 position;
@@ -1001,10 +1016,10 @@ void St04SideSquare_tick(St04SideSquare *this) {
         position.vy = y;
         position.vz = z;
     }
-    func_8007A650(Fight_getFighter(&this->stage->base, this->side), &this->position);
-    if (this->stage->unk1DEC[this->side] >= 2) {
+    Fighter_getTopPosition(Fight_getFighter(&this->stage->base, this->side), &this->position);
+    if (this->stage->liftBackStates[this->side] >= 2) {
         if (position.vy < 0) {
-            this->stage->unk1DEC[this->side] = 0;
+            this->stage->liftBackStates[this->side] = 0;
             entityDelete(&this->entity);
         }
     } else {
@@ -1074,8 +1089,8 @@ St04Plunge *St04Plunge_init(St04Plunge *this, StageIceberg *stage, u16 side) {
         this->speeds[i] = (Fight_random(&stage->base) & 3) + 0x1F;
         this->shades[i] = 0x80;
         this->heights[i] = 0;
-        /* The match depends on a signed random byte (with a u32 one, the sum narrowed to a halfword loads 0xFF80 into a register) and on
-         * this order of the sum (fold turns it into random + (origin - 0x80)). */
+        /* The match depends on a signed random byte (with a u32 one, the sum narrowed to a halfword loads 0xFF80 into a
+         * register) and on this order of the sum (fold turns it into random + (origin - 0x80)). */
         this->centers[i].vx = ((s32)Fight_random(&stage->base) & 0xFF) - 0x80 + this->origin.vx;
         this->centers[i].vy = 0;
         this->centers[i].vz = ((s32)Fight_random(&stage->base) & 0xFF) - 0x80 + this->origin.vz;
@@ -1154,10 +1169,10 @@ void St04Plunge_tick(St04Plunge *this) {
 
 INCLUDE_ASM("st04/nonmatchings/st04", St04Plunge_draw);
 
-/* The entity class func_800D7900 constructs (virtual table D_800D395C, 0x6C bytes), which func_800D58C0 drops: a
- * splash of one quad and two points around a random center near a position. Its tick (func_800D7AB8) raises the
- * quad's top corners, waits, lets them fall back and lowers the points before deleting it. */
-typedef struct Unk800D7900 {
+/* The splash of a side's fall that drops below the water (St04FallSplash_init, virtual table ST04_FALL_SPLASH_VTABLE,
+ * 0x6C bytes; three made by st04_tickFalls): one quad and two points around a random center near a position. Its tick
+ * raises the quad's top corners, waits, lets them fall back and lowers the points before deleting it. */
+typedef struct St04FallSplash {
     /* 0x00 */ Entity entity;
     /* 0x18 */ StageIceberg *stage;
     /* 0x1C */ GridVertex origin; /* the position it was made at, height 0 */
@@ -1172,15 +1187,15 @@ typedef struct Unk800D7900 {
     /* 0x58 */ GridVertex points[2];  /* center's x moved at random, 0x200 nearer; word-aligned (see GridVertex) */
     /* 0x68 */ s16 pointsHeight;      /* 0xFF at first, lowered by 8 a tick in state 3 */
     /* 0x6A */ u8 unk6A[0x6C - 0x6A];
-} Unk800D7900; /* size 0x6C */
+} St04FallSplash; /* size 0x6C */
 
 /* Constructs a splash for the stage at position (its x and z): a center moved from it at random, a quad 0x300 wide
  * about the center and two points near the center, 0x200 nearer. */
-Unk800D7900 *func_800D7900(Unk800D7900 *this, StageIceberg *stage, VECTOR position) {
+St04FallSplash *St04FallSplash_init(St04FallSplash *this, StageIceberg *stage, VECTOR position) {
     s32 i;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_800D395C;
+    this->entity.vtable = &ST04_FALL_SPLASH_VTABLE;
     this->stage = stage;
     this->origin.vx = position.vx;
     this->origin.vy = 0;
@@ -1208,9 +1223,9 @@ Unk800D7900 *func_800D7900(Unk800D7900 *this, StageIceberg *stage, VECTOR positi
     return this;
 }
 
-/* The destructor of the entity class of vtable D_800D395C, which func_800D7900 installs. */
-void func_800D7A64(Entity *this, s32 flags) {
-    this->vtable = &D_800D395C;
+/* St04FallSplash's destructor. */
+void St04FallSplash_destroy(Entity *this, s32 flags) {
+    this->vtable = &ST04_FALL_SPLASH_VTABLE;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1226,7 +1241,7 @@ static inline void setCornerHeight(s16 *height, GridVertex *center, GridVertex *
 /* The splash's tick: raises its top corners by four times its speed until they are 0x200 from the center, waits 6
  * frames, lets them fall back by half its speed while the quad widens, lowers its points by 8 a frame, then deletes
  * itself. Every frame it lives, its points' x jitter about the center. */
-void func_800D7AB8(Unk800D7900 *this) {
+void St04FallSplash_tick(St04FallSplash *this) {
     s32 i;
     s32 step;
 
@@ -1287,7 +1302,7 @@ void func_800D7AB8(Unk800D7900 *this) {
     this->frames++;
 }
 
-INCLUDE_ASM("st04/nonmatchings/st04", func_800D7CE4);
+INCLUDE_ASM("st04/nonmatchings/st04", St04FallSplash_draw);
 
 /* Semi-transparent Gouraud quads with a pulsing level (St04Glow_init, virtual table ST04_GLOW_VTABLE). */
 typedef struct St04Glow {
@@ -1422,35 +1437,35 @@ void StageHit_apply(StageHit *this, CollisionSphere *part) {
     part->hitKnockback.vz = z;
 }
 
-/* The entity class func_800D850C constructs (virtual table D_800D38EC) for one of the stage's six parts: a
+/* The hit of one of the stage's six parts (St04PartHit_init, virtual table ST04_PART_HIT_VTABLE; st04_initParts): a
  * StageHit at 0x18 and CollisionSphere_init's object at 0x30. */
-typedef struct Unk800D850C {
+typedef struct St04PartHit {
     /* 0x00 */ Entity entity;
     /* 0x18 */ StageHit hit;
     /* 0x2C */ u8 unk2C[0x30 - 0x2C];
-    /* 0x30 */ CollisionSphere unk30;
+    /* 0x30 */ CollisionSphere sphere;
     /* 0x78 */ StageIceberg *stage;
     /* 0x7C */ u16 index; /* the part, 0 to 5 */
-    /* 0x7E */ s16 unk7E; /* set while unk30 is out of the stage's list (func_800D86AC) */
-    /* 0x80 */ Vec3 unk80; /* the part's position (0x1E6C), 0x100 lower */
+    /* 0x7E */ s16 removed; /* set while the sphere is out of the stage's shapes: while the part is not falling */
+    /* 0x80 */ Vec3 position; /* the part's position (partPositions), 0x100 lower */
     /* 0x8C */ u8 unk8C[0x90 - 0x8C];
-    /* 0x90 */ Vec3 unk90; /* (0x60, 0, 0) at construction: StageHit_init's knockback */
+    /* 0x90 */ Vec3 knockback; /* (0x60, 0, 0) at construction: StageHit_init's knockback */
     /* 0x9C */ u8 unk9C[0xA0 - 0x9C];
-} Unk800D850C;
+} St04PartHit;
 
-extern EntityVtable D_800D38EC;
+extern EntityVtable ST04_PART_HIT_VTABLE;
 
 /* Constructs part index of the stage at position: a StageHit of damage 0x2D8 (and flag 0x2000000) whose knockback is
- * cleared and kept apart in unk90, the sphere of radius 0x80 owned by it, added to the stage's shapes disabled. */
-Unk800D850C *func_800D850C(Unk800D850C *this, StageIceberg *stage, Vec3 *position, s32 index) {
+ * cleared and kept apart in knockback, the sphere of radius 0x80 owned by it, added to the stage's shapes disabled. */
+St04PartHit *St04PartHit_init(St04PartHit *this, StageIceberg *stage, Vec3 *position, s32 index) {
     Vec3 knockback;
     VECTOR zero;
     s32 x, y, z;
 
     entityInit(&this->entity, 0x40000);
-    this->entity.vtable = &D_800D38EC;
+    this->entity.vtable = &ST04_PART_HIT_VTABLE;
     StageHit_init(&this->hit, 0x20002D8);
-    CollisionSphere_init(&this->unk30, position, 0x80, &this->hit);
+    CollisionSphere_init(&this->sphere, position, 0x80, &this->hit);
     /* The match depends on both vectors built on the stack before either is copied: the game keeps their stores,
      * and building the zero vector later moves its stores; copying it through a Vec3 helper gives other code. */
     knockback.vx = 0x60;
@@ -1464,30 +1479,30 @@ Unk800D850C *func_800D850C(Unk800D850C *this, StageIceberg *stage, Vec3 *positio
     x = position->vx;
     y = position->vy;
     z = position->vz;
-    this->unk90 = knockback;
+    this->knockback = knockback;
     this->index = index;
-    this->unk7E = 0;
-    this->unk80.vx = x;
-    this->unk80.vy = y;
-    this->unk80.vz = z;
-    Fight_addStageShape(&stage->base, &this->unk30.link);
-    this->unk30.flags.bits.disabled = 1;
+    this->removed = 0;
+    this->position.vx = x;
+    this->position.vy = y;
+    this->position.vz = z;
+    Fight_addStageShape(&stage->base, &this->sphere.link);
+    this->sphere.flags.bits.disabled = 1;
     return this;
 }
 
-/* Unk800D850C's destructor: its member's and its base's inlined, then entityDestroy. */
-void func_800D8618(Unk800D850C *this, s32 flags) {
+/* St04PartHit's destructor: its member's and its base's inlined, then entityDestroy. */
+void St04PartHit_destroy(St04PartHit *this, s32 flags) {
     ListNode *link;
 
-    this->entity.vtable = &D_800D38EC;
-    this->unk30.vtable = COLLISION_SHAPE_VTABLE;
-    /* listRemove(&this->unk30.link) written out: the match depends on this
+    this->entity.vtable = &ST04_PART_HIT_VTABLE;
+    this->sphere.vtable = COLLISION_SHAPE_VTABLE;
+    /* listRemove(&this->sphere.link) written out: the match depends on this
      * access order (soundControlDestroy's); the inline gives 12 diffs */
-    link = &this->unk30.link;
-    this->unk30.link.next->prev = this->unk30.link.prev;
-    link->prev->next = this->unk30.link.next;
-    this->unk30.link.next = link;
-    this->unk30.link.prev = link;
+    link = &this->sphere.link;
+    this->sphere.link.next->prev = this->sphere.link.prev;
+    link->prev->next = this->sphere.link.next;
+    this->sphere.link.next = link;
+    this->sphere.link.prev = link;
     this->hit.vtable = COLLISION_OWNER_VTABLE;
     entityDestroy(&this->entity, 0);
     if (flags & DESTROY_FREE) {
@@ -1495,7 +1510,9 @@ void func_800D8618(Unk800D850C *this, s32 flags) {
     }
 }
 
-INCLUDE_ASM("st04/nonmatchings/st04", func_800D86AC);
+/* St04PartHit's tick: its sphere follows the part and is in the stage's shapes only while the part falls; on a contact
+ * with a fighter within 0x100 the part ends its fall (state 5) and an effect is made. */
+INCLUDE_ASM("st04/nonmatchings/st04", St04PartHit_tick);
 
 /* StageHit's destructor: CollisionOwner's, inlined. */
 void StageHit_destroy(CollisionOwner *this, s32 flags) {
@@ -1518,13 +1535,13 @@ void StageHit_setKnockback(StageHit *this, Vec3 *knockback) {
 }
 
 /* the virtual tables, after the functions' rodata (the first 8-aligned: g++ aligns them, see INCLUDE_RODATA_ALIGN8) */
-INCLUDE_RODATA_ALIGN8("st04/nonmatchings/st04", D_800D38EC);
+INCLUDE_RODATA_ALIGN8("st04/nonmatchings/st04", ST04_PART_HIT_VTABLE);
 INCLUDE_RODATA("st04/nonmatchings/st04", STAGE_HIT_VTABLE);
 INCLUDE_RODATA("st04/nonmatchings/st04", ST04_GLOW_VTABLE);
-INCLUDE_RODATA("st04/nonmatchings/st04", D_800D395C);
+INCLUDE_RODATA("st04/nonmatchings/st04", ST04_FALL_SPLASH_VTABLE);
 INCLUDE_RODATA("st04/nonmatchings/st04", ST04_PLUNGE_VTABLE);
 INCLUDE_RODATA("st04/nonmatchings/st04", ST04_SIDE_SQUARE_VTABLE);
-INCLUDE_RODATA("st04/nonmatchings/st04", D_800D39D4);
-INCLUDE_RODATA("st04/nonmatchings/st04", D_800D39FC);
-INCLUDE_RODATA("st04/nonmatchings/st04", D_800D3A24);
+INCLUDE_RODATA("st04/nonmatchings/st04", ST04_PART_IMPACT_VTABLE);
+INCLUDE_RODATA("st04/nonmatchings/st04", ST04_SNOWFALL_VTABLE);
+INCLUDE_RODATA("st04/nonmatchings/st04", ST04_PART_DUST_VTABLE);
 INCLUDE_RODATA("st04/nonmatchings/st04", STAGE_ICEBERG_VTABLE);

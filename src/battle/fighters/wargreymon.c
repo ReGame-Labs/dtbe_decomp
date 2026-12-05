@@ -13,21 +13,21 @@
 #include "engine/sound/sound_control.h"
 
 void WarGreymon_spawnAttackTrails(Fighter *this, s32 kind, s32 arg2, s32 arg3, s32 rgb);
-Unk800A9944 *func_800A926C(Unk800A9944 *this, s32 fighter, Vec3 *position);
-void func_800BE4AC(Unk800BE39C *this);
-void func_800BE7D0(Entity *this, s32 arg);
-void func_800BEA1C(Entity *this, s32 arg);
+SakuyamonSpecial3Hitbox *SakuyamonSpecial3Hitbox_init(SakuyamonSpecial3Hitbox *this, s32 fighter, Vec3 *position);
+void WarGreymonSpecial3Explosion_stopSound(WarGreymonSpecial3Explosion *this);
+void WarGreymonSpecial3Explosion_drawSquare(Entity *this, s32 arg);
+void WarGreymonSpecial3Explosion_drawRing(Entity *this, s32 arg);
 extern VtableEntry WARGREYMON_SPECIAL1_HITBOX_HIT_VTABLE[];
 extern EntityVtable WARGREYMON_SPECIAL1_HITBOX_VTABLE;
 
 extern EntityVtable WARGREYMON_VTABLE;
 
-/* 4 bytes func_800BE39C copies to 0x94 of its entity */
-extern CVECTOR D_8006C964;
+/* 4 bytes WarGreymonSpecial3Explosion_init copies to 0x94 of its entity */
+extern CVECTOR WARGREYMON_SPECIAL3_EXPLOSION_COLOR;
 
 
-extern VtableEntry D_8006C98C[];
-extern EntityVtable D_8006C9AC;
+extern VtableEntry WARGREYMON_SPECIAL3_EXPLOSION_HIT_VTABLE[];
+extern EntityVtable WARGREYMON_SPECIAL3_EXPLOSION_VTABLE;
 
 /* Builds WarGreymon: a Fighter with its own vtable, its eight words 0 but 0x4B0, which is 1. */
 WarGreymon *WarGreymon_init(WarGreymon *this) {
@@ -126,10 +126,11 @@ void WarGreymon_spawnAttackTrails(Fighter *this, s32 kind, s32 arg2, s32 arg3, s
     } while (entries != end);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", D_8006C844);
+INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_THROW_HELD_CLIPS);
 
-struct WarGreymonThrowEffect *WarGreymonThrowEffect_init(struct WarGreymonThrowEffect *this, Fighter *fighter, s32 facing);
-extern s32 D_8006C844[];
+struct WarGreymonThrowEffect *WarGreymonThrowEffect_init(struct WarGreymonThrowEffect *this, Fighter *fighter,
+                                                         s32 facing);
+extern s32 WARGREYMON_THROW_HELD_CLIPS[];
 void WarGreymon_holdOpponent(Fighter *this);
 
 void WarGreymon_throw(WarGreymon *this, s32 frame) {
@@ -162,12 +163,12 @@ void WarGreymon_throw(WarGreymon *this, s32 frame) {
 
         Fighter_takeHit(opponent, 0x800800, (Vec3 *)&ZERO_VECTOR, 0);
         Fighter_hold(opponent, 57);
-        clip = D_8006C844[Fighter_getCharacter(opponent)];
+        clip = WARGREYMON_THROW_HELD_CLIPS[Fighter_getCharacter(opponent)];
         Fighter_setClip(opponent, clip, 0, 0);
         break;
     }
     case 30:
-        if (func_8007758C(opponent)->life <= 0) {
+        if (Fighter_getBattleSide(opponent)->life <= 0) {
             Fighter_stopActionClip(&this->base);
             return;
         }
@@ -176,7 +177,8 @@ void WarGreymon_throw(WarGreymon *this, s32 frame) {
         this->base.force.vy -= ((s64)this->base.mass * 0x7FF8) >> 16;
         break;
     case 57: {
-        Entity *entity = (Entity *)NEW_ENTITY(0x28, WarGreymonThrowEffect_init, &this->base, Fighter_getFacing(&this->base));
+        Entity *entity = (Entity *)NEW_ENTITY(0x28, WarGreymonThrowEffect_init, &this->base,
+                          Fighter_getFacing(&this->base));
         Fighter_addEntity(&this->base, entity);
         break;
     }
@@ -322,21 +324,22 @@ void WarGreymonThrowEffect_tick(WarGreymonThrowEffect *this, s32 arg) {
     entityDelete(&this->entity);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", D_8006C8B4);
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", D_8006C8FC);
+INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL1_TRAIL1_POINTS);
+INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL1_TRAIL2_POINTS);
 
-extern TrailPoint D_8006C8B4[];
-extern TrailPoint D_8006C8FC[];
+extern TrailPoint WARGREYMON_SPECIAL1_TRAIL1_POINTS[];
+extern TrailPoint WARGREYMON_SPECIAL1_TRAIL2_POINTS[];
 struct WarGreymonSpecial1Hitbox;
-struct Unk800BCAD8;
+struct WarGreymonSpecial1Trail;
 struct WarGreymonSpecial1Effect;
 struct WarGreymonSpecial1Hitbox *WarGreymonSpecial1Hitbox_init(struct WarGreymonSpecial1Hitbox *this, Fighter *fighter,
-                                                                Vec3 *knockback, s32 damage, s32 radius,
-                                                                s32 acceleration);
-struct Unk800BCAD8 *func_800BCAD8(struct Unk800BCAD8 *this, Fighter *fighter, TrailPoint *entries, s32 count,
-                                   s32 arg4, s32 arg5, s32 mode);
+                                                               Vec3 *knockback, s32 damage, s32 radius,
+                                                               s32 acceleration);
+struct WarGreymonSpecial1Trail *WarGreymonSpecial1Trail_init(struct WarGreymonSpecial1Trail *this, Fighter *fighter,
+                                                             TrailPoint *entries, s32 count, s32 length,
+                                                             s32 recordFrames, s32 mode);
 struct WarGreymonSpecial1Effect *WarGreymonSpecial1Effect_init(struct WarGreymonSpecial1Effect *this, Fighter *fighter,
-                                                                s32 targetLength, s32 tilt);
+                                                               s32 targetLength, s32 tilt);
 void Trail_record(Trail *this);
 void Trail_fadeColors(Trail *this);
 
@@ -356,7 +359,8 @@ void WarGreymon_special1(WarGreymon *this, s32 frame) {
     case 0:
         Fighter_playVoice(&this->base, isWarGreymon ? 0x10D : 0x11F);
         this->base.rotation.vy = this->base.targetRotation.vy;
-        child = NEW_ENTITY(0x6A0, func_800BCAD8, &this->base, D_8006C8B4, 3, 15, 2, 0);
+        child = NEW_ENTITY(0x6A0, WarGreymonSpecial1Trail_init, &this->base, WARGREYMON_SPECIAL1_TRAIL1_POINTS, 3, 15,
+                           2, 0);
         if (child != NULL) {
             Fighter_addEntity(&this->base, child);
             this->unk4A4 = entityGetHandle(child);
@@ -376,7 +380,8 @@ void WarGreymon_special1(WarGreymon *this, s32 frame) {
         Fighter_addEntity(&this->base, child);
         break;
     case 12:
-        child = NEW_ENTITY(0x6A0, func_800BCAD8, &this->base, D_8006C8FC, 3, 10, 7, 1);
+        child = NEW_ENTITY(0x6A0, WarGreymonSpecial1Trail_init, &this->base, WARGREYMON_SPECIAL1_TRAIL2_POINTS, 3, 10,
+                           7, 1);
         if (child != NULL) {
             Fighter_addEntity(&this->base, child);
             this->unk4A8 = entityGetHandle(child);
@@ -418,27 +423,27 @@ void WarGreymon_special1(WarGreymon *this, s32 frame) {
         handle++;
     }
     if (Fighter_isActionClipDone(&this->base)) {
-        func_80079B0C(&this->base, 15);
+        Fighter_setSpecial1Cooldown(&this->base, 15);
     }
 }
 
-void func_800BC0CC(WarGreymon *this, s32 arg);
-void func_800BC0E0(WarGreymon *this, s32 arg);
-void func_800BC13C(WarGreymon *this);
-void func_800BC258(WarGreymon *this);
-void func_800BC424(WarGreymon *this, s32 angle);
+void WarGreymon_startDashes(WarGreymon *this, s32 dashes);
+void WarGreymon_playDashClip(WarGreymon *this, s32 arg);
+void WarGreymon_launchDash(WarGreymon *this);
+void WarGreymon_updateDash(WarGreymon *this);
+void WarGreymon_setDashAngle(WarGreymon *this, s32 angle);
 s32 WarGreymon_readAimAngle(WarGreymon *this, s32 *angle, s32 from);
 
-/* Special move 2: frame 0 the voice (its own for CHARACTER_WARGREYMON), the move started with func_800BC0CC(2) and
- * func_800BC0E0(0x18), and the angle WarGreymon_readAimAngle gives, kept when within 0x400 of straight ahead; then by its frame
- * count at 0x4C0 it turns toward the angle (frame 8), finishes (frame 9), cancels the velocity (frames 0-8), looks
- * again from frame 0x11 and runs func_800BC258 from frame 10. */
+/* Special move 2: frame 0 the voice (its own for CHARACTER_WARGREYMON), the move started with WarGreymon_startDashes(2)
+ * and WarGreymon_playDashClip(0x18), and the angle WarGreymon_readAimAngle gives, kept when within 0x400 of straight
+ * ahead; then by its frame count at 0x4C0 it turns toward the angle (frame 8), finishes (frame 9), cancels the velocity
+ * (frames 0-8), looks again from frame 0x11 and runs WarGreymon_updateDash from frame 10. */
 void WarGreymon_special2(WarGreymon *this, s32 frame) {
     s32 angle;
     s32 target;
     s32 facing;
 
-    func_80079AE4(&this->base);
+    Fighter_lockSteering(&this->base);
     if (frame == 0) {
         if (Fighter_getCharacter(&this->base) == CHARACTER_WARGREYMON) {
             Fighter_playVoice(&this->base, 0x10E);
@@ -446,8 +451,8 @@ void WarGreymon_special2(WarGreymon *this, s32 frame) {
             Fighter_playVoice(&this->base, 0x120);
         }
         this->unk4B0 = 1;
-        func_800BC0CC(this, 2);
-        func_800BC0E0(this, 0x18);
+        WarGreymon_startDashes(this, 2);
+        WarGreymon_playDashClip(this, 0x18);
         facing = Fighter_getFacing(&this->base);
         /* The match depends on shifting the facing at each use: the shift then comes after the
          * other arguments */
@@ -456,12 +461,12 @@ void WarGreymon_special2(WarGreymon *this, s32 frame) {
     }
     switch (this->unk4C0) {
     case 8:
-        func_800BC424(this, this->base.rotation.vz
+        WarGreymon_setDashAngle(this, this->base.rotation.vz
                                 + ((((this->unk4B8 - this->base.rotation.vz - 0x800) & 0xFFF) - 0x800) >> 1));
         break;
     case 9:
-        func_800BC424(this, this->unk4B8);
-        func_800BC13C(this);
+        WarGreymon_setDashAngle(this, this->unk4B8);
+        WarGreymon_launchDash(this);
         break;
     }
     if (this->unk4C0 < 9) {
@@ -473,10 +478,10 @@ void WarGreymon_special2(WarGreymon *this, s32 frame) {
     if (this->unk4C0 >= 0x11 && WarGreymon_readAimAngle(this, &target, this->base.rotation.vz)) {
         this->unk4B0 = 0;
         this->unk4B8 = target;
-        func_800BC0E0(this, 0x19);
+        WarGreymon_playDashClip(this, 0x19);
     }
     if (this->unk4C0 >= 10) {
-        func_800BC258(this);
+        WarGreymon_updateDash(this);
     }
     if (Fighter_isActionClipDone(&this->base)) {
         this->base.targetRotation.vz = 0;
@@ -484,13 +489,13 @@ void WarGreymon_special2(WarGreymon *this, s32 frame) {
     this->unk4C0++;
 }
 
-/* Special move 2 in the air: WarGreymon_special2 with func_800BC0E0(0x19) and 0x4B0 cleared first, keeping
+/* Special move 2 in the air: WarGreymon_special2 with WarGreymon_playDashClip(0x19) and 0x4B0 cleared first, keeping
  * WarGreymon_readAimAngle's angle as it is, and frames 3, 11 and 4 for 9, 0x11 and 10. */
 void WarGreymon_airSpecial2(WarGreymon *this, s32 frame) {
     s32 angle;
     s32 target;
 
-    func_80079AE4(&this->base);
+    Fighter_lockSteering(&this->base);
     if (frame == 0) {
         if (Fighter_getCharacter(&this->base) == CHARACTER_WARGREYMON) {
             Fighter_playVoice(&this->base, 0x10E);
@@ -498,20 +503,20 @@ void WarGreymon_airSpecial2(WarGreymon *this, s32 frame) {
             Fighter_playVoice(&this->base, 0x120);
         }
         this->unk4B0 = 0;
-        func_800BC0CC(this, 2);
-        func_800BC0E0(this, 0x19);
+        WarGreymon_startDashes(this, 2);
+        WarGreymon_playDashClip(this, 0x19);
         angle = Fighter_getFacing(&this->base) << 10;
         WarGreymon_readAimAngle(this, &angle, angle);
         this->unk4B8 = angle;
     }
     switch (this->unk4C0) {
     case 8:
-        func_800BC424(this, this->base.rotation.vz
+        WarGreymon_setDashAngle(this, this->base.rotation.vz
                                 + ((((this->unk4B8 - this->base.rotation.vz - 0x800) & 0xFFF) - 0x800) >> 1));
         break;
     case 9:
-        func_800BC424(this, this->unk4B8);
-        func_800BC13C(this);
+        WarGreymon_setDashAngle(this, this->unk4B8);
+        WarGreymon_launchDash(this);
         break;
     }
     if (this->unk4C0 < 3) {
@@ -523,10 +528,10 @@ void WarGreymon_airSpecial2(WarGreymon *this, s32 frame) {
     if (this->unk4C0 >= 11 && WarGreymon_readAimAngle(this, &target, this->base.rotation.vz)) {
         this->unk4B0 = 0;
         this->unk4B8 = target;
-        func_800BC0E0(this, 0x19);
+        WarGreymon_playDashClip(this, 0x19);
     }
     if (this->unk4C0 >= 4) {
-        func_800BC258(this);
+        WarGreymon_updateDash(this);
     }
     if (Fighter_isActionClipDone(&this->base)) {
         this->base.targetRotation.vz = 0;
@@ -534,16 +539,17 @@ void WarGreymon_airSpecial2(WarGreymon *this, s32 frame) {
     this->unk4C0++;
 }
 
-/* Sets 0x4AC, 0x4B4 to arg, and clears 0x448 of the character. */
-void func_800BC0CC(WarGreymon *this, s32 arg) {
+/* Starts the special move 2's dashes: marks the move (endMove clears it), sets the dashes left and clears the
+ * attack parts. */
+void WarGreymon_startDashes(WarGreymon *this, s32 dashes) {
     this->unk4AC = 1;
-    this->unk4B4 = arg;
+    this->unk4B4 = dashes;
     this->base.attackParts = 0;
 }
 
-/* When 0x4B4 is above 0: plays clip (Fighter_playActionClip), clears unk3A4 and 0x3B0, 0x4BC, 0x4C0 and the
- * character's 0x448. */
-void func_800BC0E0(WarGreymon *this, s32 clip) {
+/* While dashes are left: plays clip, stops the velocity, resets the lift and the dash frame and clears the attack
+ * parts. */
+void WarGreymon_playDashClip(WarGreymon *this, s32 clip) {
     if (this->unk4B4 > 0) {
         Fighter_playActionClip(&this->base, clip, 0, 0, -1);
         this->base.velocity.vx = 0;
@@ -556,10 +562,10 @@ void func_800BC0E0(WarGreymon *this, s32 clip) {
     }
 }
 
-/* While 0x4B4 is above 0: takes one from it and launches the fighter along its target angle (0x6388 of its mass),
+/* While dashes are left (0x4B4): takes one and launches the fighter along its target angle (0x6388 of its mass),
  * plus a lift of 0x2AA8 of its mass while unk4B0 is set (0xE38 without), with all attack parts, its sound and
- * func_80079B14(0x32). */
-void func_800BC13C(WarGreymon *this) {
+ * Fighter_setSpecial2Cooldown(0x32). */
+void WarGreymon_launchDash(WarGreymon *this) {
     s32 push;
     s32 sin, cos;
 
@@ -583,7 +589,7 @@ void func_800BC13C(WarGreymon *this) {
         } else {
             Fighter_playSound(&this->base, 0x11A);
         }
-        func_80079B14(&this->base, 0x32);
+        Fighter_setSpecial2Cooldown(&this->base, 0x32);
     }
 }
 
@@ -591,7 +597,7 @@ void func_800BC13C(WarGreymon *this) {
  * without unk4B0), whose lift grows by a sixth of it up to that; every other frame below 0x19 runs the
  * vtable's slot 0x120; every 4 frames resets the hit (damage by character, knockback half the velocity back);
  * every 8 frames sets hitKind to 1. */
-void func_800BC258(WarGreymon *this) {
+void WarGreymon_updateDash(WarGreymon *this) {
     s32 lift;
     s32 *forceY;
     s32 y;
@@ -630,25 +636,25 @@ void func_800BC258(WarGreymon *this) {
     }
 }
 
-/* Creates an entity of func_800BD490's class (0x120 bytes) with g++'s new, and hands it to Fighter_addEntity. */
-void func_800BC3C8(Fighter *this) {
+/* Creates the special move 2's effect (0x120 bytes) with g++'s new, and hands it to Fighter_addEntity. */
+void WarGreymon_spawnSpecial2Effect(Fighter *this) {
     Entity *child = allocEntityMemory(0x120);
 
     if (child != NULL) {
-        func_800BD490(entityOperatorNewAt(0x120, child), this);
+        WarGreymonSpecial2Effect_init(entityOperatorNewAt(0x120, child), this);
     }
     Fighter_addEntity(this, child);
 }
 
-/* While 0x4B4 is positive, sets the character's angle (0x3E0) and 0x3F0 to angle. */
-void func_800BC424(WarGreymon *this, s32 angle) {
+/* While dashes are left, turns the fighter about z to angle (rotation and target). */
+void WarGreymon_setDashAngle(WarGreymon *this, s32 angle) {
     if (this->unk4B4 > 0) {
         this->base.rotation.vz = angle;
         this->base.targetRotation.vz = angle;
     }
 }
 
-/* While 0x4B4 is positive and triangle is pressed, sets *angle from the d-pad held (0 up, 0x200 a step clockwise, from
+/* While dashes are left and triangle is pressed, sets *angle from the d-pad held (0 up, 0x200 a step clockwise, from
  * when no direction or another mix is held) and returns 1; else returns 0. */
 s32 WarGreymon_readAimAngle(WarGreymon *this, s32 *angle, s32 from) {
     InputHistory *input;
@@ -697,19 +703,19 @@ s32 WarGreymon_readAimAngle(WarGreymon *this, s32 *angle, s32 from) {
 /* Special move 3: frame 0 the voice and the slot 0x128 hitbox at (144 forward, 144) (arg 0x2A), frame 4 a push back
  * and up; from frame 5 a fall is stopped and half the velocity pushes against it. */
 void WarGreymon_special3(WarGreymon *this, s32 frame) {
-    Vec3 offset;
+    Vec3 velocity;
     WarGreymonVtable *vtable;
 
     Fighter_special3(&this->base, frame);
-    func_80079AE4(&this->base);
+    Fighter_lockSteering(&this->base);
     switch (frame) {
     case 0:
         Fighter_playVoice(&this->base, 0x10F);
-        offset.vx = Fighter_getFacing(&this->base) * 144;
-        offset.vy = 144;
-        offset.vz = 0;
+        velocity.vx = Fighter_getFacing(&this->base) * 144;
+        velocity.vy = 144;
+        velocity.vz = 0;
         vtable = GET_WARGREYMON_VTABLE(this);
-        vtable->unk128.func((u8 *)this + vtable->unk128.delta, &offset, 0x2A);
+        vtable->unk128.func((u8 *)this + vtable->unk128.delta, &velocity, 0x2A);
         break;
     case 4: {
         s64 push = ((s64)this->base.mass * 0x1C70) >> 16;
@@ -729,22 +735,22 @@ void WarGreymon_special3(WarGreymon *this, s32 frame) {
 /* Special move 3 in the air: frame 0 the voice (its own for CHARACTER_WARGREYMON) and the slot 0x128 hitbox at
  * (144 forward, 144) (arg 0x21); a fall is stopped and a sixteenth of the velocity pushes against it. */
 void WarGreymon_airSpecial3(WarGreymon *this, s32 frame) {
-    Vec3 offset;
+    Vec3 velocity;
     WarGreymonVtable *vtable;
 
     Fighter_airSpecial3(&this->base, frame);
-    func_80079AE4(&this->base);
+    Fighter_lockSteering(&this->base);
     if (frame == 0) {
         if (Fighter_getCharacter(&this->base) == CHARACTER_WARGREYMON) {
             Fighter_playVoice(&this->base, 0x10F);
         } else {
             Fighter_playVoice(&this->base, 0x121);
         }
-        offset.vx = Fighter_getFacing(&this->base) * 144;
-        offset.vy = 144;
-        offset.vz = 0;
+        velocity.vx = Fighter_getFacing(&this->base) * 144;
+        velocity.vy = 144;
+        velocity.vz = 0;
         vtable = GET_WARGREYMON_VTABLE(this);
-        vtable->unk128.func((u8 *)this + vtable->unk128.delta, &offset, 0x21);
+        vtable->unk128.func((u8 *)this + vtable->unk128.delta, &velocity, 0x21);
     }
     if (this->base.velocity.vy > 0) {
         this->base.velocity.vy = 0;
@@ -752,13 +758,13 @@ void WarGreymon_airSpecial3(WarGreymon *this, s32 frame) {
     }
 }
 
-/* Creates an entity of func_800BDA50's class (0xD4 bytes) at pos with g++'s new and hands it to Fighter_addEntity, then
- * plays sound 0x109, sets unk498 to 10 and takes the level of the object at 0x238 down to 0. */
-void func_800BC7CC(Fighter *this, Vec3 *pos, s32 arg) {
+/* Creates the special move 3's hitbox (0xD4 bytes) moving by velocity and hands it to Fighter_addEntity, then plays
+ * sound 0x109, makes the fighter invulnerable for 10 frames and spends a gauge level. */
+void WarGreymon_spawnSpecial3Hitbox(Fighter *this, Vec3 *velocity, s32 chargeFrames) {
     Entity *child = allocEntityMemory(0xD4);
 
     if (child != NULL) {
-        func_800BDA50(entityOperatorNewAt(0xD4, child), this, pos, arg, 0x300);
+        WarGreymonSpecial3Hitbox_init(entityOperatorNewAt(0xD4, child), this, velocity, chargeFrames, 0x300);
     }
     Fighter_addEntity(this, child);
     Fighter_playSound(this, 0x109);
@@ -838,35 +844,26 @@ void WarGreymonSpecial1Hitbox_hit(UnkPartsEntity38 *this, CollisionSphere *sum) 
     }
 }
 
-/* The virtual table of Trail: a method at 0x20 (Trail_drawStrips). */
-typedef struct Unk800C5680Vtable {
-    /* 0x00 */ EntityVtable base;
-    /* 0x20 */ VtableEntry unk20;
-} Unk800C5680Vtable;
-
-/* An Trail's virtual table as its own class sees it. */
-#define UNK800C5680_VTABLE(object) ((Unk800C5680Vtable *)(object)->entity.vtable)
-
-/* The entity class func_800BCAD8 constructs (virtual table D_8006CA7C): an Trail that slides along x,
+/* The special move 1's trail: a Trail that slides along x,
  * faster each frame toward the character's facing. */
-typedef struct Unk800BCAD8 {
+typedef struct WarGreymonSpecial1Trail {
     /* 0x000 */ Trail base;
-    /* 0x690 */ s32 x;     /* the x of its matrix (func_800BCE1C) */
+    /* 0x690 */ s32 x;     /* the x of its matrix (WarGreymonSpecial1Trail_draw) */
     /* 0x694 */ s32 speed; /* added to x each frame */
     /* 0x698 */ s32 facing; /* Fighter_getFacing: speed grows by facing * 10 */
-    /* 0x69C */ s32 mode;  /* 1: func_800BCC7C once the timer ends */
-} Unk800BCAD8;
+    /* 0x69C */ s32 mode;  /* 1: WarGreymonSpecial1Trail_shedPieces once the timer ends */
+} WarGreymonSpecial1Trail;
 
-extern EntityVtable D_8006CA7C;
-void func_800BCBD8(Unk800BCAD8 *this);
-void func_800BCC7C(Unk800BCAD8 *this);
+extern EntityVtable WARGREYMON_SPECIAL1_TRAIL_VTABLE;
+void WarGreymonSpecial1Trail_slideSamples(WarGreymonSpecial1Trail *this);
+void WarGreymonSpecial1Trail_shedPieces(WarGreymonSpecial1Trail *this);
 
-/* Constructs an Unk800BCAD8 for fighter: Trail_init's entity with x and speed 0, the character's facing and
- * mode. */
-Unk800BCAD8 *func_800BCAD8(Unk800BCAD8 *this, Fighter *fighter, TrailPoint *entries, s32 count,
-                           s32 arg4, s32 arg5, s32 mode) {
-    Trail_init(&this->base.entity, fighter, entries, count, arg4, arg5);
-    this->base.entity.vtable = &D_8006CA7C;
+/* Constructs the special move 1's trail for fighter: a Trail with x and speed 0, the character's facing and mode. */
+WarGreymonSpecial1Trail *WarGreymonSpecial1Trail_init(WarGreymonSpecial1Trail *this, Fighter *fighter,
+                                                      TrailPoint *entries, s32 count, s32 length, s32 recordFrames,
+                                                      s32 mode) {
+    Trail_init(&this->base.entity, fighter, entries, count, length, recordFrames);
+    this->base.entity.vtable = &WARGREYMON_SPECIAL1_TRAIL_VTABLE;
     this->x = 0;
     this->speed = 0;
     this->facing = Fighter_getFacing(fighter);
@@ -874,19 +871,19 @@ Unk800BCAD8 *func_800BCAD8(Unk800BCAD8 *this, Fighter *fighter, TrailPoint *entr
     return this;
 }
 
-/* The tick method of Unk800BCAD8: moves x by speed and speed by facing * 10, func_800BCBD8, in mode 1
- * func_800BCC7C once the timer ends, then the base's tick (Trail_tick). */
-void func_800BCB4C(Unk800BCAD8 *this, CollisionSphere *sum) {
+/* The special move 1's trail's tick: moves x by speed and speed by facing * 10, WarGreymonSpecial1Trail_slideSamples,
+ * in mode 1 WarGreymonSpecial1Trail_shedPieces once the timer ends, then the base's tick (Trail_tick). */
+void WarGreymonSpecial1Trail_tick(WarGreymonSpecial1Trail *this, CollisionSphere *sum) {
     this->x += this->speed;
     this->speed += this->facing * 10;
-    func_800BCBD8(this);
+    WarGreymonSpecial1Trail_slideSamples(this);
     if (this->mode == 1 && this->base.recordTimer <= 0) {
-        func_800BCC7C(this);
+        WarGreymonSpecial1Trail_shedPieces(this);
     }
     Trail_tick(&this->base, sum);
 }
 
-void func_800BCBD8(Unk800BCAD8 *this) {
+void WarGreymonSpecial1Trail_slideSamples(WarGreymonSpecial1Trail *this) {
     s32 delta;
     s32 i;
     s32 j;
@@ -911,13 +908,14 @@ void func_800BCBD8(Unk800BCAD8 *this) {
 }
 
 
-struct Unk800BD1C4;
-struct Unk800BD1C4 *func_800BD1C4(struct Unk800BD1C4 *this, VECTOR position, s32 vramY);
+struct WarGreymonSpecial1TrailPiece;
+struct WarGreymonSpecial1TrailPiece *WarGreymonSpecial1TrailPiece_init(struct WarGreymonSpecial1TrailPiece *this,
+                                                                       VECTOR position, s32 vramY);
 
-/* Sheds a piece (func_800BD1C4) from each recorded sample of the third point, scattered in x by up to the speed
- * and in y by a random 0..0x7F, as siblings of the trail. The match depends on RANDOM's address taken into a
- * local before the loop, and on the position copied for the call only after entityOperatorNewAt. */
-void func_800BCC7C(Unk800BCAD8 *this) {
+/* Sheds a piece (WarGreymonSpecial1TrailPiece_init) from each recorded sample of the third point, scattered in x by up
+ * to the speed and in y by a random 0..0x7F, as siblings of the trail. The match depends on RANDOM's address taken into
+ * a local before the loop, and on the position copied for the call only after entityOperatorNewAt. */
+void WarGreymonSpecial1Trail_shedPieces(WarGreymonSpecial1Trail *this) {
     s32 i;
     s32 spread;
     s32 count = this->base.length - 1;
@@ -947,17 +945,16 @@ void func_800BCC7C(Unk800BCAD8 *this) {
         position.vz = sample->z;
         child = allocEntityMemory(0x48);
         if (child != NULL) {
-            func_800BD1C4(entityOperatorNewAt(0x48, child), ({ arg = position; arg; }), vramY);
+            WarGreymonSpecial1TrailPiece_init(entityOperatorNewAt(0x48, child), ({ arg = position; arg; }), vramY);
         }
         entityAddSibling(&this->base.entity, child);
     }
 }
 
-/* The draw method of Unk800BCAD8: sets the model matrix to a translation by x, then runs the method at 0x20
- * (Trail_drawStrips). */
-void func_800BCE1C(Unk800BCAD8 *this, s32 arg) {
+/* The special move 1's trail's draw: sets the model matrix to a translation by x, then draws the strips. */
+void WarGreymonSpecial1Trail_draw(WarGreymonSpecial1Trail *this, s32 arg) {
     MatrixWords m;
-    Unk800C5680Vtable *vtable;
+    TrailVtable *vtable;
 
     m.words[0] = 0x1000;
     m.words[1] = 0;
@@ -968,8 +965,8 @@ void func_800BCE1C(Unk800BCAD8 *this, s32 arg) {
     m.m.t[1] = 0;
     m.m.t[2] = 0;
     setModelMatrix(&m.m);
-    vtable = UNK800C5680_VTABLE(&this->base);
-    vtable->unk20.func((u8 *)this + vtable->unk20.delta, arg);
+    vtable = (TrailVtable *)this->base.entity.vtable;
+    vtable->drawStrips.func((u8 *)this + vtable->drawStrips.delta, arg);
 }
 
 /* The special move 1's effect: a matrix at the character's position, turned to its facing, that moves along x; its quad
@@ -980,7 +977,7 @@ typedef struct WarGreymonSpecial1Effect {
     /* 0x38 */ s32 x;      /* the translation along the matrix's x, 4 more each frame */
     /* 0x3C */ s32 facing; /* Fighter_getFacing */
     /* 0x40 */ s32 length;       /* of the drawn quad along x; eases to targetLength, by half the difference a frame */
-    /* 0x44 */ s32 targetLength; /* WarGreymonSpecial1Effect_init's third argument */
+    /* 0x44 */ s32 targetLength; /* the special move 1's effect's third argument */
     /* 0x48 */ s32 shade;        /* of the quad's far end: 0x80, then 0x10 less each frame once fading */
     /* 0x4C */ s32 fading;       /* set once length reaches targetLength */
     /* 0x50 */ s32 frames;
@@ -1008,7 +1005,8 @@ static inline void WarGreymonSpecial1Effect_placeAt(WarGreymonSpecial1Effect *th
 
 /* Builds the special move 1's effect at fighter's position, tilt / 4 higher, turned by tilt against its facing (and
  * half a turn about y when it faces left); length eases from 0 to targetLength. */
-WarGreymonSpecial1Effect *WarGreymonSpecial1Effect_init(WarGreymonSpecial1Effect *this, Fighter *fighter, s32 targetLength,
+WarGreymonSpecial1Effect *WarGreymonSpecial1Effect_init(WarGreymonSpecial1Effect *this, Fighter *fighter,
+                                                        s32 targetLength,
                                                         s32 tilt) {
     VECTOR position;
     s32 facing;
@@ -1097,9 +1095,10 @@ void WarGreymonSpecial1Effect_draw(WarGreymonSpecial1Effect *this, Camera *camer
     PRIM_BUFFER_FREE = buildPolyGT4(&shape, PRIM_BUFFER_FREE, ot, shift);
 }
 
-/* The entity func_800BD1C4 constructs (0x48 bytes, virtual table D_8006CA54): a piece thrown up from a
- * position, falling and growing in one side and shrinking in the other for 0x14 frames (func_800BD254). */
-typedef struct Unk800BD1C4 {
+/* The entity WarGreymonSpecial1TrailPiece_init constructs (0x48 bytes, virtual table
+ * WARGREYMON_SPECIAL1_TRAIL_PIECE_VTABLE): a piece thrown up from a position, falling and growing in one side and
+ * shrinking in the other for 0x14 frames (WarGreymonSpecial1TrailPiece_tick). */
+typedef struct WarGreymonSpecial1TrailPiece {
     /* 0x00 */ Entity entity;
     /* 0x18 */ VECTOR position;
     /* 0x28 */ Vec3 velocity; /* vy grows by 1 each frame; vx takes a random term */
@@ -1107,15 +1106,16 @@ typedef struct Unk800BD1C4 {
     /* 0x38 */ s32 scaleX; /* 0x40, 2 more each frame: the draw's matrix's x scale */
     /* 0x3C */ s32 scaleY; /* 0x40, 2 less each frame: its y scale */
     /* 0x40 */ s32 life;   /* frames left: the entity deletes itself below 0 */
-    /* 0x44 */ s32 vramY;  /* func_800BD1C4's last argument: the VRAM half of the clut and tpage */
-} Unk800BD1C4;
+    /* 0x44 */ s32 vramY;  /* the special move 1's trail piece's last argument: the VRAM half of the clut and tpage */
+} WarGreymonSpecial1TrailPiece;
 
-extern EntityVtable D_8006CA54;
+extern EntityVtable WARGREYMON_SPECIAL1_TRAIL_PIECE_VTABLE;
 
-/* Constructs func_800BD1C4's entity at position, thrown up at 0x14, for 0x14 frames. */
-Unk800BD1C4 *func_800BD1C4(Unk800BD1C4 *this, VECTOR position, s32 vramY) {
+/* Constructs the special move 1's trail piece at position, thrown up at 0x14, for 0x14 frames. */
+WarGreymonSpecial1TrailPiece *WarGreymonSpecial1TrailPiece_init(WarGreymonSpecial1TrailPiece *this, VECTOR position,
+                                                                s32 vramY) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_8006CA54;
+    this->entity.vtable = &WARGREYMON_SPECIAL1_TRAIL_PIECE_VTABLE;
     this->velocity.vx = 0;
     this->velocity.vy = -0x14;
     this->velocity.vz = 0;
@@ -1129,10 +1129,10 @@ Unk800BD1C4 *func_800BD1C4(Unk800BD1C4 *this, VECTOR position, s32 vramY) {
     return this;
 }
 
-/* func_800BD1C4's tick: moves by the velocity, halves its vx and adds a random -7..7, falls faster by 1, grows unk38
- * and shrinks unk3C by 2, and deletes itself once its frames run out. The match depends on reading the position whole
- * before adding (as vecAddInPlace). */
-void func_800BD254(Unk800BD1C4 *this) {
+/* The special move 1's trail piece's tick: moves by the velocity, halves its vx and adds a random -7..7, falls faster
+ * by 1, grows unk38 and shrinks unk3C by 2, and deletes itself once its frames run out. The match depends on reading
+ * the position whole before adding (as vecAddInPlace). */
+void WarGreymonSpecial1TrailPiece_tick(WarGreymonSpecial1TrailPiece *this) {
     s32 x, y, z;
 
     x = this->position.vx;
@@ -1165,10 +1165,10 @@ static inline void setTranslationWG(long *t, Vec3 *v) {
     t[2] = z;
 }
 
-/* func_800BD1C4's draw: SQUARE_CORNERS scaled by scaleX and scaleY at the position, with the 16 by 16 picture at
- * (0, 0xE0), grey by life * 128 / 20, semi-transparent.
- * The match depends on the translation copied first, through setTranslationWG. */
-void func_800BD334(Unk800BD1C4 *this, Camera *camera) {
+/* The special move 1's trail piece's draw: SQUARE_CORNERS scaled by scaleX and scaleY at the position, with the 16 by
+ * 16 picture at (0, 0xE0), grey by life * 128 / 20, semi-transparent. The match depends on the translation copied
+ * first, through setTranslationWG. */
+void WarGreymonSpecial1TrailPiece_draw(WarGreymonSpecial1TrailPiece *this, Camera *camera) {
     MatrixWords m;
     PolyFT4Shape shape;
     u_long *ot;
@@ -1204,12 +1204,12 @@ void func_800BD334(Unk800BD1C4 *this, Camera *camera) {
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, ot, shift);
 }
 
-/* The entity func_800BD490 constructs (0x120 bytes, virtual table D_8006CA2C): the effect the WarGreymonVtable slot
- * 0x120 spawns, drawn as a band of 8 quads. */
-typedef struct Unk800BD490 {
+/* The entity WarGreymonSpecial2Effect_init constructs (0x120 bytes, virtual table WARGREYMON_SPECIAL2_EFFECT_VTABLE):
+ * the effect the WarGreymonVtable slot 0x120 spawns, drawn as a band of 8 quads. */
+typedef struct WarGreymonSpecial2Effect {
     /* 0x00 */ Entity entity;
     /* 0x18 */ s32 unk18;
-    /* 0x1C */ MATRIX matrix;          /* func_800BD8DC's model matrix */
+    /* 0x1C */ MATRIX matrix;          /* WarGreymonSpecial2Effect_draw's model matrix */
     /* 0x3C */ SVECTOR band[8][2];     /* the band's points, two per step */
     /* 0xBC */ VECTOR unkBC;           /* the newest point: out by 0x18 and up by unk10C a tick */
     /* 0xCC */ VECTOR unkCC[4];        /* the last 4 of unkBC, by unk118 */
@@ -1218,23 +1218,23 @@ typedef struct Unk800BD490 {
     /* 0x114 */ s32 shade;             /* red, and a quarter of it green */
     /* 0x118 */ s32 unk118;
     /* 0x11C */ s32 vramY;             /* the VRAM half of the clut and tpage */
-} Unk800BD490;
+} WarGreymonSpecial2Effect;
 
-/* Constructs func_800BD490's entity for a fighter: the fighter's model matrix and every point of unkBC, unkCC and
+/* Constructs the special move 2's effect for a fighter: the fighter's model matrix and every point of unkBC, unkCC and
  * the band at (0, -0x280, 0). It copies the matrix as a block move (four loads then four stores), which GCC 2.95.2
  * does not emit for 32 bytes (see "Block moves" in TODO.md). */
-INCLUDE_ASM("game/nonmatchings/fighters/wargreymon", func_800BD490);
+INCLUDE_ASM("game/nonmatchings/fighters/wargreymon", WarGreymonSpecial2Effect_init);
 
-/* Ticks func_800BD490's effect: follows the fighter's model matrix while it attacks and rebuilds the band. It copies
- * the matrix as a block move (four loads then four stores), which GCC 2.95.2 does not emit for 32 bytes (see "Block
- * moves" in TODO.md). */
-INCLUDE_ASM("game/nonmatchings/fighters/wargreymon", func_800BD650);
+/* Ticks the special move 2's effect: follows the fighter's model matrix while it attacks and rebuilds the band. It
+ * copies the matrix as a block move (four loads then four stores), which GCC 2.95.2 does not emit for 32 bytes (see
+ * "Block moves" in TODO.md). */
+INCLUDE_ASM("game/nonmatchings/fighters/wargreymon", WarGreymonSpecial2Effect_tick);
 
-/* Draws func_800BD490's effect: 8 quads around the band, each from a step's first point to the next step's two
+/* Draws the special move 2's effect: 8 quads around the band, each from a step's first point to the next step's two
  * points and the second point of the step after, with the 32 by 32 picture at (0xE0, 0xC0), black at the start and
  * shade at the end, semi-transparent. The match depends on reading vramY once and on both following steps
  * computed before either wraps. */
-void func_800BD8DC(Unk800BD490 *this, Camera *camera) {
+void WarGreymonSpecial2Effect_draw(WarGreymonSpecial2Effect *this, Camera *camera) {
     PolyGT4Shape shape;
     u_long *ot;
     s32 shift;
@@ -1276,15 +1276,16 @@ void func_800BD8DC(Unk800BD490 *this, Camera *camera) {
     PRIM_BUFFER_FREE = packet;
 }
 
-/* Constructs func_800BDA50's entity for owner at pos: its base at 0x18 (Hit_init, 0x5B04000) and its
- * member at 0x38 (CollisionSphere_init) on no velocity, the owner's handle, arg3 at 0xC8 and arg4 at 0xB8. */
-Unk800BDA50 *func_800BDA50(Unk800BDA50 *this, Fighter *owner, Vec3 *pos, s32 arg3, s32 arg4) {
+/* Constructs the special move 3's hitbox for owner: its Hit (0x5B04000) and sphere, the owner's handle, the velocity
+ * it flies with once thrown, held for chargeFrames while swelling up to twice chargeRadius. */
+WarGreymonSpecial3Hitbox *WarGreymonSpecial3Hitbox_init(WarGreymonSpecial3Hitbox *this, Fighter *owner,
+                                                        Vec3 *velocity, s32 chargeFrames, s32 chargeRadius) {
     s32 x, y, z;
 
     entityInit(&this->entity, ENTITY_KIND_FIGHTER_OBJECT);
     Hit_init(&this->unk18, owner, 0x5B04000, (Vec3 *)&ZERO_VECTOR, 0);
-    this->unk18.vtable = D_8006C9DC;
-    this->entity.vtable = &D_8006C9FC;
+    this->unk18.vtable = WARGREYMON_SPECIAL3_HITBOX_HIT_VTABLE;
+    this->entity.vtable = &WARGREYMON_SPECIAL3_HITBOX_VTABLE;
     CollisionSphere_init(&this->unk38, (Vec3 *)&ZERO_VECTOR, 0, &this->unk18);
     this->unk38.entity = &this->entity;
     this->unk80 = entityGetHandle(&owner->entity);
@@ -1293,9 +1294,9 @@ Unk800BDA50 *func_800BDA50(Unk800BDA50 *this, Fighter *owner, Vec3 *pos, s32 arg
     this->unk8C = 0;
     this->unk90 = 0;
     /* The match depends on reading the vector's three words before storing any, as vecCopy does. */
-    x = pos->vx;
-    y = pos->vy;
-    z = pos->vz;
+    x = velocity->vx;
+    y = velocity->vy;
+    z = velocity->vz;
     this->unk94.vx = x;
     this->unk94.vy = y;
     this->unk94.vz = z;
@@ -1304,28 +1305,28 @@ Unk800BDA50 *func_800BDA50(Unk800BDA50 *this, Fighter *owner, Vec3 *pos, s32 arg
     this->unkA4.vz = 0;
     this->unkB0 = 0;
     this->unkB4 = 0;
-    this->unkB8 = arg4;
+    this->unkB8 = chargeRadius;
     this->unkBC = 0;
     this->unkC0 = 0;
     this->unkC4 = 0;
-    this->unkC8 = arg3;
+    this->unkC8 = chargeFrames;
     this->unkCC = 0;
     this->vramY = Fighter_getVramY(owner);
     return this;
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", D_8006C944);
+INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL3_HOLD_OFFSETS);
 
-extern VECTOR D_8006C944[2];
+extern VECTOR WARGREYMON_SPECIAL3_HOLD_OFFSETS[2];
 VECTOR *Fighter_getNodesMidpoint(Fighter *this, VECTOR *out, s32 node0, VECTOR *offset0, s32 node1, VECTOR *offset1);
 
-/* Ticks func_800BDA50's entity, a state machine in unkC4: 0 holds it between the owner's nodes 0x10 and 5
- * (offsets D_8006C944 raised by the radius, which swells as a cosine of unkCC over unkC8), then gives the hit
- * its knockback, adds the sphere to the owner's side and moves on (or fades out, 3, when the owner is gone, idle
- * or in body state 0x13); 1 flies by the velocity with the sphere along until unkCC passes 0x80; 2 homes on unkA4
- * by an eighth of the way each tick until within 0x100, then fades; 3 grows and fades until deleted. The match
- * depends on state 2's own locals and the order of its loads and stores. */
-void func_800BDB80(Unk800BDA50 *this) {
+/* Ticks the special move 3's hitbox, a state machine in unkC4: 0 holds it between the owner's nodes 0x10 and 5 (offsets
+ * WARGREYMON_SPECIAL3_HOLD_OFFSETS raised by the radius, which swells as a cosine of unkCC over unkC8), then gives the
+ * hit its knockback, adds the sphere to the owner's side and moves on (or fades out, 3, when the owner is gone, idle or
+ * in body state 0x13); 1 flies by the velocity with the sphere along until unkCC passes 0x80; 2 homes on unkA4 by an
+ * eighth of the way each tick until within 0x100, then fades; 3 grows and fades until deleted. The match depends on
+ * state 2's own locals and the order of its loads and stores. */
+void WarGreymonSpecial3Hitbox_tick(WarGreymonSpecial3Hitbox *this) {
     Fight *fight = CURRENT_FIGHT;
     Fighter *owner = (Fighter *)getEntityByHandle(this->unk80);
     VECTOR offsets[2];
@@ -1338,8 +1339,8 @@ void func_800BDB80(Unk800BDA50 *this) {
         if (owner != NULL && !Fighter_isAttackIdle(owner) && Fighter_getBodyStateId(owner) != 0x13) {
             angle = (this->unkCC << 10) / this->unkC8;
             this->unkB4 = this->unkB8 - ((this->unkB8 * COS_SIN_TABLE[angle & 0xFFF].cos) >> 12);
-            offsets[0] = D_8006C944[0];
-            offsets[1] = D_8006C944[1];
+            offsets[0] = WARGREYMON_SPECIAL3_HOLD_OFFSETS[0];
+            offsets[1] = WARGREYMON_SPECIAL3_HOLD_OFFSETS[1];
             offsets[0].vy += this->unkB4;
             offsets[1].vy += this->unkB4;
             Fighter_getNodesMidpoint(owner, (VECTOR *)&this->unk84, 0x10, &offsets[1], 5, &offsets[0]);
@@ -1426,19 +1427,19 @@ void func_800BDB80(Unk800BDA50 *this) {
     this->unkCC++;
 }
 
-/* The virtual table of func_800BDA50's class (D_8006C9FC): Entity's methods, then the one at 0x20 (func_800BDFCC). */
-typedef struct Unk800BDA50Vtable {
+/* The special move 3's hitbox's virtual table: Entity's methods, then explode. */
+typedef struct WarGreymonSpecial3HitboxVtable {
     /* 0x00 */ EntityVtable entity;
-    /* 0x20 */ VtableEntry unk20;
-} Unk800BDA50Vtable;
+    /* 0x20 */ VtableEntry explode; /* (this, fighter): WarGreymonSpecial3Hitbox_explode */
+} WarGreymonSpecial3HitboxVtable;
 
-/* The second base's first method for virtual table D_8006C9DC: Hit_apply with sum; when getHitFighter finds a
- * character in sum, takes its position to 0xA4, sets 0xC4 to 2, runs the method at 0x20 with Fighter_getOpponent's
+/* The special move 3's hitbox's hit: Hit_apply with sum; when getHitFighter finds a
+ * character in sum, takes its position to 0xA4, sets 0xC4 to 2, explodes with Fighter_getOpponent's
  * character and unlinks the part at 0x38. */
-void func_800BDF28(Unk800BDA50 *this, CollisionSphere *sum) {
+void WarGreymonSpecial3Hitbox_hit(WarGreymonSpecial3Hitbox *this, CollisionSphere *sum) {
     Entity *fighter;
     Fighter *owner;
-    Unk800BDA50Vtable *vtable;
+    WarGreymonSpecial3HitboxVtable *vtable;
     ListNode *node;
 
     Hit_apply(&this->unk18, sum);
@@ -1447,8 +1448,8 @@ void func_800BDF28(Unk800BDA50 *this, CollisionSphere *sum) {
         Fighter_getPosition((Fighter *)fighter, &this->unkA4);
         this->unkC4 = 2;
         owner = Fighter_getOpponent((Fighter *)fighter);
-        vtable = (Unk800BDA50Vtable *)this->entity.vtable;
-        vtable->unk20.func((u8 *)this + vtable->unk20.delta, owner);
+        vtable = (WarGreymonSpecial3HitboxVtable *)this->entity.vtable;
+        vtable->explode.func((u8 *)this + vtable->explode.delta, owner);
         node = &this->unk38.link;
         this->unk38.link.next->prev = this->unk38.link.prev;
         node->prev->next = this->unk38.link.next;
@@ -1457,20 +1458,21 @@ void func_800BDF28(Unk800BDA50 *this, CollisionSphere *sum) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", D_8006C964);
+INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL3_EXPLOSION_COLOR);
 
-/* The method at 0x20 of virtual table D_8006C9FC: adds func_800BE39C's and func_800C6088's entities at 0xA4
- * as siblings, then plays sound 0x10A. */
-void func_800BDFCC(Unk800BDA50 *this, s32 arg) {
+/* The special move 3's hitbox's explosion: adds the explosion and a particle cloud (ParticleCloud_init) at 0xA4 as
+ * siblings, then plays sound 0x10A. */
+void WarGreymonSpecial3Hitbox_explode(WarGreymonSpecial3Hitbox *this, s32 fighter) {
     Entity *child = allocEntityMemory(0xE0);
 
     if (child != NULL) {
-        func_800BE39C(entityOperatorNewAt(0xE0, child), arg, &this->unkA4, 0x5DB08000, 0x700, &D_8006C964);
+        WarGreymonSpecial3Explosion_init(entityOperatorNewAt(0xE0, child), fighter, &this->unkA4, 0x5DB08000, 0x700,
+                                         &WARGREYMON_SPECIAL3_EXPLOSION_COLOR);
     }
     entityAddSibling(&this->entity, child);
     child = allocEntityMemory(0x3C);
     if (child != NULL) {
-        func_800C6088(entityOperatorNewAt(0x3C, child), 3, &this->unkA4, 0x700, 0x100, 0x30, 0x808080);
+        ParticleCloud_init(entityOperatorNewAt(0x3C, child), 3, &this->unkA4, 0x700, 0x100, 0x30, 0x808080);
     }
     entityAddSibling(&this->entity, child);
     soundControlPlaySound(&SOUND_CONTROL, 0x10A, 0);
@@ -1488,11 +1490,11 @@ static inline void setTranslation(long *t, Vec3 *v) {
     t[2] = z;
 }
 
-/* Draws the explosion as two frames of four corners around this->unk84, with the
+/* Draws the hitbox as two quads of four corners around this->unk84, with the
  * 32 by 32 picture at (0x1C0, vramY). The match depends on the camera taken as an
  * s32 and copied to a local (which gives camera $s5 over ot's $s6), and on the corner
  * stores in this order. */
-void func_800BE0C4(Unk800BDA50 *this, s32 cameraArg) {
+void WarGreymonSpecial3Hitbox_draw(WarGreymonSpecial3Hitbox *this, s32 cameraArg) {
     Camera *camera = (Camera *)cameraArg;
     MATRIX matrix;
     MATRIX *m = &matrix;
@@ -1571,17 +1573,20 @@ void func_800BE0C4(Unk800BDA50 *this, s32 cameraArg) {
     PRIM_BUFFER_FREE = packet;
 }
 
-/* Builds func_800BE39C's class (virtual table D_8006C9AC, D_8006C98C for its Hit at 0x18):
- * func_800A926C's constructor, then sets its knockback and color. */
-Unk800BE39C *func_800BE39C(Unk800BE39C *this, s32 fighter, Vec3 *position, u32 damage, s32 arg4, CVECTOR *color) {
+/* Builds the special move 3's explosion (virtual table WARGREYMON_SPECIAL3_EXPLOSION_VTABLE,
+ * WARGREYMON_SPECIAL3_EXPLOSION_HIT_VTABLE for its Hit at 0x18): Sakuyamon's special move 3's hitbox's constructor,
+ * then sets its knockback and color. */
+WarGreymonSpecial3Explosion *WarGreymonSpecial3Explosion_init(WarGreymonSpecial3Explosion *this, s32 fighter,
+                                                              Vec3 *position, u32 damage, s32 maxRadius,
+                                                              CVECTOR *color) {
     Hit *hit;
     ListNode *node;
     VECTOR knockback;
 
-    func_800A926C(&this->base, fighter, position);
+    SakuyamonSpecial3Hitbox_init(&this->base, fighter, position);
     hit = &this->base.unk18;
-    this->base.unk18.vtable = D_8006C98C;
-    this->base.entity.vtable = &D_8006C9AC;
+    this->base.unk18.vtable = WARGREYMON_SPECIAL3_EXPLOSION_HIT_VTABLE;
+    this->base.entity.vtable = &WARGREYMON_SPECIAL3_EXPLOSION_VTABLE;
 
     if (damage == 0) {
         node = &this->base.unk38.link;
@@ -1602,15 +1607,15 @@ Unk800BE39C *func_800BE39C(Unk800BE39C *this, s32 fighter, Vec3 *position, u32 d
     this->base.window.y = 0x80;
     this->base.window.w = 0x40;
     this->base.window.h = 0x40;
-    this->unkD8 = arg4;
+    this->unkD8 = maxRadius;
     this->unkDC = 0;
     this->base.clut = getClut(0x1C0, this->base.vramY + 0xFE);
-    func_800BE4AC(this);
+    WarGreymonSpecial3Explosion_stopSound(this);
     return this;
 }
 
 /* Stops the sound at 0xD4. */
-void func_800BE4AC(Unk800BE39C *this) {
+void WarGreymonSpecial3Explosion_stopSound(WarGreymonSpecial3Explosion *this) {
     stopSound(this->base.unkD4);
     this->base.unkD4 = 0;
 }
@@ -1645,11 +1650,11 @@ typedef struct UnkBE4DC {
     s32 unkDC;            /* 0xDC */
 } UnkBE4DC;
 
-/* Ticks D_8006C9AC's entity: grows unkB8 toward unkD8 (state 0), spawns its func_800C6088 child once unkCC passes 0x28
- * (state 1), then fades by the distance left to unkD8 + 0x200 (state 2), and scrolls its u and v bytes.
- * The match depends on state 0's start in a block of its own and on state 2's shade clamped from a copy of
- * abs(diff) >> 2. */
-void func_800BE4DC(UnkBE4DC *this) {
+/* Ticks the special move 3's explosion: grows unkB8 toward unkD8 (state 0), spawns its particle cloud
+ * (ParticleCloud_init) once unkCC passes 0x28 (state 1), then fades by the distance left to unkD8 + 0x200 (state 2),
+ * and scrolls its u and v bytes. The match depends on state 0's start in a block of its own and on state 2's shade
+ * clamped from a copy of abs(diff) >> 2. */
+void WarGreymonSpecial3Explosion_tick(UnkBE4DC *this) {
     Entity *child;
     s32 diff;
     s32 end;
@@ -1678,7 +1683,7 @@ void func_800BE4DC(UnkBE4DC *this) {
         if (this->unkCC >= 0x29) {
             child = allocEntityMemory(0x3C);
             if (child != NULL) {
-                func_800C6088(entityOperatorNewAt(0x3C, child), 9, &this->position, this->unkB8, 0x20, -0x50,
+                ParticleCloud_init(entityOperatorNewAt(0x3C, child), 9, &this->position, this->unkB8, 0x20, -0x50,
                               *(s32 *)&this->color);
             }
             entityAddSibling((Entity *)this, child);
@@ -1730,9 +1735,9 @@ void func_800BE4DC(UnkBE4DC *this) {
     this->unkCC++;
 }
 
-/* The second base's first method for virtual table D_8006C98C: Hit_apply with sum, then unlinks the part at
+/* The special move 3's explosion's hit: Hit_apply with sum, then unlinks the part at
  * 0x38 when getHitFighter finds an entity in sum. */
-void func_800BE71C(Unk800BE39C *this, CollisionSphere *sum) {
+void WarGreymonSpecial3Explosion_hit(WarGreymonSpecial3Explosion *this, CollisionSphere *sum) {
     ListNode *node;
 
     Hit_apply(&this->base.unk18, sum);
@@ -1745,26 +1750,27 @@ void func_800BE71C(Unk800BE39C *this, CollisionSphere *sum) {
     }
 }
 
-/* The draw of the entities of D_8006C9AC: func_800A9998, func_800BE7D0, then func_800BEA1C. */
-void func_800BE788(Entity *this, s32 arg) {
-    func_800A9998(this, arg);
-    func_800BE7D0(this, arg);
-    func_800BEA1C(this, arg);
+/* The special move 3's explosion's draw: SakuyamonSpecial3Hitbox_draw, WarGreymonSpecial3Explosion_drawSquare, then
+ * WarGreymonSpecial3Explosion_drawRing. */
+void WarGreymonSpecial3Explosion_draw(Entity *this, s32 arg) {
+    SakuyamonSpecial3Hitbox_draw(this, arg);
+    WarGreymonSpecial3Explosion_drawSquare(this, arg);
+    WarGreymonSpecial3Explosion_drawRing(this, arg);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", D_8006C968);
+INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL3_EXPLOSION_CORNERS);
 
 typedef struct {
     s32 words[8];
 } Corners4;
 
-extern Corners4 D_8006C968;
+extern Corners4 WARGREYMON_SPECIAL3_EXPLOSION_CORNERS;
 
-/* The second draw of D_8006C9AC's entities: four quarters of a square of side 2 * (unkB8 - unkB8 / 4) facing the
- * camera at the position, from D_8006C968's corners, with the 64 by 64 picture at (0xC0, 0x80), grey by unkBC / 2,
- * semi-transparent. The match depends on packet read from PRIM_BUFFER_FREE after the translation, ot and shift (which
- * gives packet $s0 and this $s1), and on the dead store to cameraArg. */
-void func_800BE7D0(Entity *arg, s32 cameraArg) {
+/* The second draw of the special move 3's explosion: four quarters of a square of side 2 * (unkB8 - unkB8 / 4) facing
+ * the camera at the position, from WARGREYMON_SPECIAL3_EXPLOSION_CORNERS's corners, with the 64 by 64 picture at (0xC0,
+ * 0x80), grey by unkBC / 2, semi-transparent. The match depends on packet read from PRIM_BUFFER_FREE after the
+ * translation, ot and shift (which gives packet $s0 and this $s1), and on the dead store to cameraArg. */
+void WarGreymonSpecial3Explosion_drawSquare(Entity *arg, s32 cameraArg) {
     UnkBE4DC *this = (UnkBE4DC *)arg;
     Camera *camera = (Camera *)cameraArg;
     MATRIX m;
@@ -1783,7 +1789,8 @@ void func_800BE7D0(Entity *arg, s32 cameraArg) {
     ot = camera->ot.slots;
     shift = camera->zShift;
     packet = PRIM_BUFFER_FREE;
-    matrixScale(mp, this->unkB8 - (this->unkB8 >> 2), this->unkB8 - (this->unkB8 >> 2), this->unkB8 - (this->unkB8 >> 2));
+    matrixScale(mp, this->unkB8 - (this->unkB8 >> 2), this->unkB8 - (this->unkB8 >> 2),
+                this->unkB8 - (this->unkB8 >> 2));
     setModelMatrix(mp);
     shape.corners[0] = &corners[0];
     shape.corners[1] = &corners[1];
@@ -1792,7 +1799,7 @@ void func_800BE7D0(Entity *arg, s32 cameraArg) {
     UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0xC0;
     UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0xFF;
     UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0x80;
-    *(Corners4 *)corners = D_8006C968;
+    *(Corners4 *)corners = WARGREYMON_SPECIAL3_EXPLOSION_CORNERS;
     UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0xBF;
     shade = this->unkBC >> 1;
     shape.color = shade | (shade << 8) | (shade << 16);
@@ -1824,11 +1831,11 @@ static inline void setIdentityAt(MatrixWords *w, Vec3 *v) {
     w->m.t[2] = z;
 }
 
-/* The third draw of D_8006C9AC's entities: a ring of 17 spokes (each a point at radius 0x1000 and one at 5/4 of it,
- * at angles of 0x80 steps from the opposite direction), shaded by unkBC times the sine, drawn twice as 15
- * POLY_GT4s with the 32 by 32 picture at ((unkCC & 3) * 32, 0xC0): at the position, turned by +0x200 and then
- * -0x200 about z, by 0x80 about x and scaled by unkDC. */
-void func_800BEA1C(Entity *arg, s32 cameraArg) {
+/* The third draw of the special move 3's explosion: a ring of 17 spokes (each a point at radius 0x1000 and one at 5/4
+ * of it, at angles of 0x80 steps from the opposite direction), shaded by unkBC times the sine, drawn twice as 15
+ * POLY_GT4s with the 32 by 32 picture at ((unkCC & 3) * 32, 0xC0): at the position, turned by +0x200 and then -0x200
+ * about z, by 0x80 about x and scaled by unkDC. */
+void WarGreymonSpecial3Explosion_drawRing(Entity *arg, s32 cameraArg) {
     UnkBE4DC *this = (UnkBE4DC *)arg;
     Camera *camera = (Camera *)cameraArg;
     SVECTOR bandArr[17][2];
@@ -1958,37 +1965,37 @@ void WarGreymonSpecial1Effect_destroy(Entity *this, s32 flags) {
     }
 }
 
-/* The destructor of the entity class of vtable D_8006CA7C, which func_800BCAD8 installs. */
-void func_800BEEDC(Entity *this, s32 flags) {
+/* The special move 1's trail's destructor. */
+void WarGreymonSpecial1Trail_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* The destructor of the entity class of vtable D_8006CA54, which func_800BD1C4 installs. */
-void func_800BEF24(Entity *this, s32 flags) {
+/* The special move 1's trail piece's destructor. */
+void WarGreymonSpecial1TrailPiece_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* The destructor of the entity class of vtable D_8006CA2C, which func_800BD490 installs. */
-void func_800BEF6C(Entity *this, s32 flags) {
+/* The special move 2's effect's destructor. */
+void WarGreymonSpecial2Effect_destroy(Entity *this, s32 flags) {
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-/* A copy of the destructor of the UnkPartsEntity38 class of vtables D_8006C9FC and D_8006C9DC,
- * which func_800BDA50 installs: game has 2 identical ones. */
-void func_800BEFB4(UnkPartsEntity38 *this, s32 flags) {
+/* A copy of the destructor of the UnkPartsEntity38 class of vtables WARGREYMON_SPECIAL3_HITBOX_VTABLE and
+ * WARGREYMON_SPECIAL3_HITBOX_HIT_VTABLE, which WarGreymonSpecial3Hitbox_init installs: game has 2 identical ones. */
+void WarGreymonSpecial3Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
-    this->base.vtable = D_8006C9DC;
-    this->entity.vtable = &D_8006C9FC;
+    this->base.vtable = WARGREYMON_SPECIAL3_HITBOX_HIT_VTABLE;
+    this->entity.vtable = &WARGREYMON_SPECIAL3_HITBOX_VTABLE;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -2003,23 +2010,24 @@ void func_800BEFB4(UnkPartsEntity38 *this, s32 flags) {
     }
 }
 
-/* The destructor of func_800BE39C's class: its virtual tables, then func_800A926C's destructor. */
-void func_800BF054(Unk800BE39C *this, s32 flags) {
-    this->base.unk18.vtable = D_8006C98C;
-    this->base.entity.vtable = &D_8006C9AC;
-    func_800A9428(&this->base, 0);
+/* The special move 3's explosion's destructor: its virtual tables, then Sakuyamon's special move 3's hitbox's
+ * destructor. */
+void WarGreymonSpecial3Explosion_destroy(WarGreymonSpecial3Explosion *this, s32 flags) {
+    this->base.unk18.vtable = WARGREYMON_SPECIAL3_EXPLOSION_HIT_VTABLE;
+    this->base.entity.vtable = &WARGREYMON_SPECIAL3_EXPLOSION_VTABLE;
+    SakuyamonSpecial3Hitbox_destroy(&this->base, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", D_8006C98C);
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", D_8006C9AC);
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", D_8006C9DC);
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", D_8006C9FC);
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", D_8006CA2C);
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", D_8006CA54);
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", D_8006CA7C);
+INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL3_EXPLOSION_HIT_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL3_EXPLOSION_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL3_HITBOX_HIT_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL3_HITBOX_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL2_EFFECT_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL1_TRAIL_PIECE_VTABLE);
+INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL1_TRAIL_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL1_EFFECT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL1_HITBOX_HIT_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL1_HITBOX_VTABLE);

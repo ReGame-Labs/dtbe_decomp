@@ -28,3 +28,11 @@ D_800D3824 ST08_VIEW_TARGET
 D_800D3834 ST08_VIEW_EYE
 # the CLUT animation (st01_cycleClut's shape: entries 0..5 from the copy, % 5)
 func_800D4018 st08_cycleClut
+
+# r2: the presses step: each side's presses of button 0x80 take one off its meter, hold its fighter, play sounds 1 and
+# 0x70 and put a HitSpark at the side's node (ST08_SPARK_NODES); every 31 frames the best counts are kept
+func_800D40DC st08_countPresses
+D_800D3844 ST08_SPARK_NODES
+# each side's two mesh nodes turned about z (matrixSetRotationZ) by an angle its presses drive
+func_800D4590 st08_turnSideNodes
+D_800D3864 ST08_TURN_NODES

@@ -38,7 +38,7 @@ void BonusThrower_throw(BonusThrower *this);
 extern EntityVtable BONUS_LANDING_MARK_VTABLE;
 extern EntityVtable BONUS_THROWER_VTABLE;
 extern EntityVtable ST09_THROW_VTABLE;
-extern EntityVtable D_800D39C4;
+extern EntityVtable ST09_RINGS_VTABLE;
 
 extern VtableEntry JEWEL_HUNT_CONTROLLER_VTABLE[];
 
@@ -56,7 +56,7 @@ JewelHuntController *JewelHuntController_init(JewelHuntController *this, BattleS
 }
 
 /* Bonus game 2's stage (StageJewelHunt_init, virtual table STAGE_JEWEL_HUNT_VTABLE), derived from BonusFight: each
- * side holds its button to charge a throw at the mesh objects that appear; it owns a camera of its own. */
+ * side holds its button to charge a throw at the jewels that appear (St09Jewel); it owns a camera of its own. */
 typedef struct StageJewelHunt {
     /* 0x0000 */ BonusFight base;
     /* 0x0F70 */ Camera cameras[3];               /* one per group (StageJewelHunt_init) */
@@ -66,9 +66,9 @@ typedef struct StageJewelHunt {
     /* 0x1040 */ MeshScene *scene; /* Fight_getMeshScene's (StageJewelHunt_startRound) */
     /* 0x1044 */ VECTOR throwPositions[2][30]; /* by side and slot: its St09Throw's position (St09Throw_init) */
     /* 0x1404 */ u16 nextThrowSlot[2]; /* by side: the next of 30 slots BonusThrower_throw gives an St09Throw */
-    /* 0x1408 */ u16 unk1408[2][30]; /* by side and slot: set to 1 by func_800D6110 */
+    /* 0x1408 */ u16 throwHits[2][30]; /* by side and slot: set once that throw has hit a jewel (St09Jewel_testHit) */
     /* 0x1480 */ Group groups[3]; /* each drawn in the view of its own camera (StageJewelHunt_drawWorld) */
-    /* 0x15A0 */ s16 unk15A0; /* the func_800D5BA0 entities func_800D49A0 has made, up to 16 */
+    /* 0x15A0 */ s16 liveJewels; /* the St09Jewel on the arena, up to 16 (st09_spawnJewel, St09Jewel_tick) */
     /* 0x15A2 */ u16 holdFrames[2]; /* by side: frames button 0x80 has been held, up to BONUS_CHARGE_FRAMES */
     /* 0x15A6 */ u16 heldCharge[2]; /* by side: how long it was held, when let go (st09_updateCharge) */
     /* 0x15AA */ u8 jewelCounts[10][4]; /* the jewels in each cell: column (x + 0x480) >> 8, row (y + 0x480) >> 8 */
@@ -84,7 +84,7 @@ void st09_createThrowers(Fight *this);
 void st09_resetJewels(StageJewelHunt *this);
 void st09_keepFightersInside(StageJewelHunt *this);
 void st09_updateCharge(StageJewelHunt *this);
-void func_800D49A0(StageJewelHunt *this);
+void st09_spawnJewel(StageJewelHunt *this);
 void st09_endOnTimeUp(StageJewelHunt *this);
 
 s32 st09_getFullestColumnX(StageJewelHunt *this);
@@ -351,7 +351,7 @@ void StageJewelHunt_tickScenery(StageJewelHunt *this) {
     BonusFight_tickScenery(&this->base);
     st09_keepFightersInside(this);
     st09_updateCharge(this);
-    func_800D49A0(this);
+    st09_spawnJewel(this);
     st09_endOnTimeUp(this);
     this->frames++;
 }
@@ -505,7 +505,7 @@ void st09_createThrowers(Fight *this) {
     }
 }
 
-extern const s32 ST09_KIND_NODES[3]; /* the scene node of each kind of func_800D5BA0 entity (in .rodata) */
+extern const s32 ST09_KIND_NODES[3]; /* the scene node of each kind of St09Jewel (in .rodata) */
 
 /* vector_ops.c's vecClear, inlined: the match depends on clearing through a pointer. */
 static inline VECTOR *clearVector(VECTOR *v) {
@@ -524,7 +524,7 @@ static inline void meshSceneUnlinkNode(MeshScene *scene, const s32 *node) {
 }
 
 /* Resets the jewels for a round: each kind's node out of the scene's group and hidden, the throw positions, flags
- * and slots, the count of made func_800D5BA0 entities and the jewel counts of every cell cleared. */
+ * and slots, the count of live jewels and the jewel counts of every cell cleared. */
 void st09_resetJewels(StageJewelHunt *this) {
     s32 i, j;
 
@@ -535,11 +535,11 @@ void st09_resetJewels(StageJewelHunt *this) {
     for (j = 0; j < 2; j++) {
         for (i = 0; i < 30; i++) {
             clearVector(&this->throwPositions[j][i]);
-            this->unk1408[j][i] = 0;
+            this->throwHits[j][i] = 0;
         }
         this->nextThrowSlot[j] = 0;
     }
-    this->unk15A0 = 0;
+    this->liveJewels = 0;
     for (i = 0; i < 10; i++) {
         for (j = 0; j < 4; j++) {
             this->jewelCounts[i][j] = 0;
@@ -547,7 +547,7 @@ void st09_resetJewels(StageJewelHunt *this) {
     }
 }
 
-/* Sets a side's gauge: BonusFight's setter, out of line in game.bin as func_800D3284. The match
+/* Sets a side's gauge: BonusFight's setter, out of line in game.bin as BonusFight_setGauge. The match
  * depends on its s16 value parameter: promoted to int, it loads the u16 count with lh before the store. */
 static inline void setGauge(StageJewelHunt *this, s32 index, s16 value) {
     this->base.gauges[index] = value;
@@ -576,17 +576,18 @@ void st09_updateCharge(StageJewelHunt *this) {
     }
 }
 
-struct Unk800D5BA0 *func_800D5BA0(struct Unk800D5BA0 *this, StageJewelHunt *stage, MeshScene *scene, Vec3 *vec,
+struct St09Jewel *St09Jewel_init(struct St09Jewel *this, StageJewelHunt *stage, MeshScene *scene, Vec3 *vec,
                                   u16 kind);
 
-/* Every 16 frames, until 16 have been made: a new func_800D5BA0 entity of a random kind (0 to 2), whose x
- * depends on the kind and y is random. The random words are read as signed (s32) for % and abs. */
-void func_800D49A0(StageJewelHunt *this) {
+/* Every 16 frames, while fewer than 16 are on the arena: a new St09Jewel of a random kind (0 to 2), whose x
+ * depends on the kind (kind 1 starts at either side) and y is random. The random words are read as signed (s32)
+ * for % and abs. */
+void st09_spawnJewel(StageJewelHunt *this) {
     Vec3 vec;
     Entity *entity;
     u16 kind;
 
-    if (this->unk15A0 < 16 && (this->frames & 0xF) == 0) {
+    if (this->liveJewels < 16 && (this->frames & 0xF) == 0) {
         kind = abs((s32)Fight_random(&this->base.base) % 3);
         switch (kind) {
         case 0:
@@ -605,10 +606,10 @@ void func_800D49A0(StageJewelHunt *this) {
         }
         vec.vy = -((Fight_random(&this->base.base) & 3) << 8) - 0x180;
         vec.vz = 0;
-        entity = NEW_ENTITY(0x4C, func_800D5BA0, this, this->scene, &vec, kind);
+        entity = NEW_ENTITY(0x4C, St09Jewel_init, this, this->scene, &vec, kind);
         if (entity != NULL) {
             Fight_addStageEntity(&this->base.base, entity);
-            this->unk15A0++;
+            this->liveJewels++;
         }
     }
 }
@@ -790,32 +791,31 @@ INCLUDE_ASM("st09/nonmatchings/st09", BonusThrower_place);
 
 INCLUDE_ASM("st09/nonmatchings/st09", BonusThrower_draw);
 
-/* The entity func_800D572C constructs (virtual table D_800D39C4): 24 items that slide up from y -0x4C4
- * (even ones) or down from y -0x40 (odd ones), fading as they go. */
-typedef struct Unk800D572C {
+/* 24 octagonal rings (St09Rings_init, virtual table ST09_RINGS_VTABLE) that slide along y, even ones from -0x4C4
+ * to -0x2C3 and odd ones from -0x40 to -0x240, fading as they go; each is drawn as eight quads between
+ * ST09_RING_TOP_POINTS and ST09_RING_BOTTOM_POINTS. No caller of St09Rings_init is known. */
+typedef struct St09Rings {
     /* 0x00 */ Entity entity;
     /* 0x18 */ u16 frame;
-    /* 0x1A */ u16 count; /* items moving: 2 more every 4 frames, up to 24 */
+    /* 0x1A */ u16 count; /* rings moving: 2 more every 4 frames, up to 24 */
     /* 0x1C */ u16 speed[24];
     /* 0x4C */ u8 brightness[24];
-    /* 0x64 */ u16 unk64[24]; /* the item stays still when set */
+    /* 0x64 */ u16 unk64[24]; /* the ring stays still when set */
     /* 0x94 */ VECTOR position[24];
-} Unk800D572C;
+} St09Rings;
 
-/* PsyQ libc (stdlib.h); not in psyq.h yet. */
-
-/* Whether item i is an even one.
+/* Whether ring i is an even one.
  * The match depends on this inline: its store-flag gives the game's xori/andi test. */
 static inline s32 isEven(s32 i) {
     return (i & 1) == 0;
 }
 
-/* Constructs the stage's sliding items: even ones at y -0x4C4, odd ones at -0x40, at full brightness, still. */
-Unk800D572C *func_800D572C(Unk800D572C *this) {
+/* Constructs the rings: even ones at y -0x4C4, odd ones at -0x40, at full brightness, still. */
+St09Rings *St09Rings_init(St09Rings *this) {
     s32 i;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_800D39C4;
+    this->entity.vtable = &ST09_RINGS_VTABLE;
     for (i = 0; i < 24; i++) {
         /* The match depends on a whole setVector in each arm (the stores before the join). */
         if (isEven(i)) {
@@ -832,9 +832,9 @@ Unk800D572C *func_800D572C(Unk800D572C *this) {
     return this;
 }
 
-/* The destructor of the entity class of vtable D_800D39C4, which func_800D572C installs. */
-void func_800D57D4(Entity *this, s32 flags) {
-    this->vtable = &D_800D39C4;
+/* St09Rings's destructor. */
+void St09Rings_destroy(Entity *this, s32 flags) {
+    this->vtable = &ST09_RINGS_VTABLE;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -842,9 +842,9 @@ void func_800D57D4(Entity *this, s32 flags) {
 }
 
 
-/* Unk800D572C's tick: every 4 frames two more items move; each speeds up, its brightness falling
+/* St09Rings's tick: every 4 frames two more rings move; each speeds up, its brightness falling
  * with the distance from its start, and starts again from there at the end of its way. */
-void func_800D5828(Unk800D572C *this, s32 arg) {
+void St09Rings_tick(St09Rings *this, s32 arg) {
     s32 i;
 
     if ((this->frame & 3) == 0) {
@@ -886,13 +886,16 @@ void func_800D5828(Unk800D572C *this, s32 arg) {
     this->frame++;
 }
 
-INCLUDE_ASM("st09/nonmatchings/st09", func_800D5998);
+/* Not matched yet. Draws each moving ring at its position, grey at its brightness: eight textured quads
+ * (buildPolyFT4) between the octagons of ST09_RING_TOP_POINTS and ST09_RING_BOTTOM_POINTS. */
+INCLUDE_ASM("st09/nonmatchings/st09", St09Rings_draw);
 
-INCLUDE_ASM("st09/nonmatchings/st09", func_800D5BA0);
+INCLUDE_ASM("st09/nonmatchings/st09", St09Jewel_init);
 
-/* The entity func_800D49A0 adds every 16 frames (func_800D5BA0, virtual table D_800D399C): a mesh of the scene, of a
- * kind 0 to 2; kinds other than 1 count in the stage's jewelCounts cell under them. */
-typedef struct Unk800D5BA0 {
+/* A jewel of the hunt (St09Jewel_init, virtual table ST09_JEWEL_VTABLE, 0x4C bytes), which st09_spawnJewel adds
+ * every 16 frames: a mesh of its kind's node of the scene that grows in turning about y; kind 1 crosses the arena,
+ * the others count in the stage's jewelCounts cell under them. A throw that lands on it scores (St09Jewel_testHit). */
+typedef struct St09Jewel {
     /* 0x00 */ Entity entity;
     /* 0x18 */ MeshScene *scene;
     /* 0x1C */ StageJewelHunt *stage;
@@ -902,16 +905,23 @@ typedef struct Unk800D5BA0 {
     /* 0x34 */ u16 column; /* its jewelCounts cell: (x + 0x480) >> 8 */
     /* 0x36 */ u16 row;    /* and (y + 0x480) >> 8 */
     /* 0x38 */ u16 kind;
-    /* 0x3A */ s16 unk3A;
-    /* 0x3C */ s16 unk3C;
+    /* 0x3A */ s16 angle; /* about y, in 64ths of the matrix's (St09Jewel_tick adds 1) */
+    /* 0x3C */ s16 speed; /* kind 1: x step / 8, from the left 1 to 8, from the right 1 - (0 to 7); else 0 */
     /* 0x3E */ u8 unk3E[0x40 - 0x3E];
-    /* 0x40 */ s32 unk40;
-    /* 0x44 */ s16 unk44;
+    /* 0x40 */ s32 scale; /* eased up to 0x1000 while it comes, down while it goes */
+    /* 0x44 */ s16 state; /* St09JewelState */
     /* 0x46 */ s16 unk46;
     /* 0x48 */ u8 unk48[0x4C - 0x48];
-} Unk800D5BA0;
+} St09Jewel;
 
-extern EntityVtable D_800D399C;
+/* St09Jewel's states (St09Jewel_tick). */
+typedef enum St09JewelState {
+    JEWEL_SHOWN, /* grows in; hit once its scale reaches 0xD00 */
+    JEWEL_GOING, /* hit, or kind 1 off the arena: shrinks */
+    JEWEL_GONE,  /* liveJewels counts it out and it deletes itself */
+} St09JewelState;
+
+extern EntityVtable ST09_JEWEL_VTABLE;
 
 /* Deletes a scene object through its virtual destructor (engine scene_graph.c's inline). */
 static inline void sceneObjectDelete(SceneObject *object) {
@@ -920,10 +930,10 @@ static inline void sceneObjectDelete(SceneObject *object) {
     }
 }
 
-/* Unk800D5BA0's destructor: its cell of jewelCounts emptied (kinds other than 1), the mesh out of the scene and
+/* St09Jewel's destructor: its cell of jewelCounts emptied (kinds other than 1), the mesh out of the scene and
  * deleted, then entityDestroy. */
-void func_800D5DDC(Unk800D5BA0 *this, s32 flags) {
-    this->entity.vtable = &D_800D399C;
+void St09Jewel_destroy(St09Jewel *this, s32 flags) {
+    this->entity.vtable = &ST09_JEWEL_VTABLE;
     if (this->kind != 1) {
         this->stage->jewelCounts[this->column][this->row] = 0;
     }
@@ -935,19 +945,25 @@ void func_800D5DDC(Unk800D5BA0 *this, s32 flags) {
     }
 }
 
-INCLUDE_ASM("st09/nonmatchings/st09", func_800D5EB8);
+/* Not matched yet. St09Jewel's tick: kind 1 moves by its speed; JEWEL_SHOWN eases scale to 0x1000 and goes once
+ * hit (St09Jewel_testHit) or, kind 1, past x 0x500; JEWEL_GOING shrinks it; JEWEL_GONE takes it out of liveJewels and
+ * deletes it; then its mesh's matrix is scale and angle about y (matrixRotateY, St09Jewel_setLocalMatrix). */
+INCLUDE_ASM("st09/nonmatchings/st09", St09Jewel_tick);
 
-INCLUDE_ASM("st09/nonmatchings/st09", func_800D6110);
+/* Not matched yet. Once grown (scale 0xD00), whether a throw of either side (throwPositions) is within 0x80: then a
+ * BonusLandingMark at the jewel, the side's score up by the kind (0: 100, 1: 500, 2: 200), throwHits set and sounds
+ * 0x800C and 0x72; returns 1, else 0. */
+INCLUDE_ASM("st09/nonmatchings/st09", St09Jewel_testHit);
 
-/* Returns the local matrix of the scene object at 0x20. */
-MATRIX *Unk800D5BA0_getLocalMatrix(Unk800D5BA0 *this) {
+/* Returns its mesh's local matrix. */
+MATRIX *St09Jewel_getLocalMatrix(St09Jewel *this) {
     return &this->mesh->object.transform.local.m;
 }
 
-/* Not matched yet. Clears a word of the node (when it has one) and copies a MATRIX (32 bytes) as two block moves of
- * four loads then four stores, which GCC 2.95.2 does not emit (see engine/gfx/camera.c). func_800D6CA0 of st01
- * has the same body. */
-INCLUDE_ASM("st09/nonmatchings/st09", func_800D636C);
+/* Not matched yet. Sets its mesh's local matrix: clears the transform's valid word (when it has a mesh) and copies
+ * the MATRIX (32 bytes) as two block moves of four loads then four stores, which GCC 2.95.2 does not emit (see
+ * engine/gfx/camera.c). func_800D6CA0 of st01 has the same body. */
+INCLUDE_ASM("st09/nonmatchings/st09", St09Jewel_setLocalMatrix);
 
 /* Constructs a BonusLandingMark of owner at pos: a 512 by 512 square. */
 BonusLandingMark *BonusLandingMark_init(BonusLandingMark *this, Fight *owner, Vec3 *pos) {
@@ -1012,6 +1028,6 @@ INCLUDE_RODATA("st09/nonmatchings/st09", JEWEL_HUNT_CONTROLLER_VTABLE);
 INCLUDE_RODATA("st09/nonmatchings/st09", BONUS_LANDING_MARK_VTABLE);
 INCLUDE_RODATA("st09/nonmatchings/st09", BONUS_THROWER_VTABLE);
 INCLUDE_RODATA("st09/nonmatchings/st09", ST09_THROW_VTABLE);
-INCLUDE_RODATA("st09/nonmatchings/st09", D_800D399C);
-INCLUDE_RODATA("st09/nonmatchings/st09", D_800D39C4);
+INCLUDE_RODATA("st09/nonmatchings/st09", ST09_JEWEL_VTABLE);
+INCLUDE_RODATA("st09/nonmatchings/st09", ST09_RINGS_VTABLE);
 INCLUDE_RODATA("st09/nonmatchings/st09", STAGE_JEWEL_HUNT_VTABLE);

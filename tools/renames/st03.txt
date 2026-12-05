@@ -37,7 +37,7 @@ func_800D48D4 St03PaletteLoad_init
 func_800D4928 St03PaletteLoad_tick
 func_800D4CAC St03PaletteLoad_draw
 func_800D8798 St03PaletteLoad_destroy
-# St03Lift: a mesh node moved by an offset while the stage's liftRaised is set; its own method (0x20) moves it
+# St03Lift: a mesh node moved by an offset while the stage's phase is past ST03_PHASE_LIT; its own method (0x20) moves it
 Unk800D4EE8 St03Lift
 Unk800D4EE8Vtable St03LiftVtable
 D_800D3CC4 ST03_LIFT_VTABLE
@@ -75,3 +75,90 @@ D_800D3DDC ST03_ITEM_SPAWN_POINTS
 # the stage's own part of the world's draw (as st05_drawScenery: sprite, tile and sky band at a projected point)
 func_800D4640 st03_drawScenery
 D_800D38D4 ST03_SCENERY_POINT
+
+# r2: the scenery's phase (StageShrine.phase, 0 to 5) read back by a getter nothing in the overlay calls
+func_800D878C StageShrine_getPhase
+# St03LiftPart's St03Hit at 0x40: its destroy entry is St03LiftPart_destroy with delta -0x40
+D_800D3C74 ST03_LIFT_PART_HIT_VTABLE
+# the record type of ST03_PALETTE_LOADS: one VRAM upload of St03PaletteLoad_draw
+Unk800D3964 St03PaletteUpload
+# St03Screen: node 22's mesh bobbing on a sine; its draw puts a quad textured with the shown frame buffer
+# (getShownBufferRect), tinted by convertHsvToRgb of a hue that steps by 8 each tick
+Unk800D5464 St03Screen
+D_800D3C24 ST03_SCREEN_VTABLE
+func_800D5464 St03Screen_init
+func_800D54F0 St03Screen_tick
+func_800D5594 St03Screen_draw
+func_800D89E4 St03Screen_destroy
+D_800D39AC ST03_SCREEN_CORNERS
+# St03Spinner: nodes 23-25's meshes spun about y (as St06Spinner), grown in the dark phase and shrunk after
+Unk800D5804 St03Spinner
+D_800D3BFC ST03_SPINNER_VTABLE
+func_800D5804 St03Spinner_init
+func_800D5880 St03Spinner_tick
+func_800D8A2C St03Spinner_destroy
+# St03BoltSource: nodes 0, 5 and 6 hop between ST03_BOLT_POINTS, then shake and spawn St03Strikes (ST03_SOUND_STRIKE)
+Unk800D59C8 St03BoltSource
+D_800D3BD4 ST03_BOLT_SOURCE_VTABLE
+func_800D59C8 St03BoltSource_init
+func_800D5ADC St03BoltSource_tick
+func_800D8A74 St03BoltSource_destroy
+func_800D5E48 St03BoltSource_showIfClear
+func_800D5F2C St03BoltSource_hide
+# St03DropBlock's steps: the riders test (Fighter_isStandingOn per side), the move and its stops (castMapRay), the
+# grounded state's move, the mesh's placing, the hit's update and the landing particles
+func_800D62B4 St03DropBlock_checkRiders
+func_800D6440 St03DropBlock_move
+func_800D6550 St03DropBlock_stayOnGround
+func_800D66B4 St03DropBlock_placeMesh
+func_800D6738 St03DropBlock_updateHit
+func_800D6874 St03DropBlock_spawnBurst
+# St03Scroller: six quads side by side moving left and wrapping (StageShrine_startRound's st03_initScroller); the
+# fast one (st03_initFastScroller) derives from it, moves twice as fast and draws one quad
+Unk800D69C4 St03Scroller
+D_800D3B84 ST03_SCROLLER_VTABLE
+func_800D69C4 St03Scroller_init
+func_800D6A38 St03Scroller_tick
+func_800D6A6C St03Scroller_draw
+func_800D8ABC St03Scroller_destroy
+D_800D3B5C ST03_FAST_SCROLLER_VTABLE
+func_800D8B4C St03FastScroller_init
+func_800D6C94 St03FastScroller_tick
+func_800D6D0C St03FastScroller_draw
+func_800D8B04 St03FastScroller_destroy
+D_800D3A4C ST03_FAST_SCROLLER_CORNERS
+# St03JitterLine's other methods: reset (lay out, colour, points), one segment's draw (buildPolyGT4 of width), and
+# the small accessors after the class's code
+func_800D6E38 St03JitterLine_reset
+func_800D70BC St03JitterLine_drawSegment
+func_800D8B8C St03JitterLine_layOutFrom
+func_800D8BBC St03JitterLine_layOutTo
+func_800D8BEC St03JitterLine_fadeColorFrom
+func_800D8C24 St03JitterLine_fadeColorTo
+func_800D8C5C St03JitterLine_setJitter
+func_800D8C64 St03JitterLine_setWidth
+func_800D8C6C St03JitterLine_init
+# St03Strike: four St03JitterLines in a cross that grows, with two hit spheres; spawned by St03BoltSource with
+# ST03_SOUND_STRIKE
+Unk800D7534 St03Strike
+D_800D3B34 ST03_STRIKE_VTABLE
+func_800D7534 St03Strike_init
+func_800D7764 St03Strike_tick
+func_800D7AC4 St03Strike_draw
+func_800D8C74 St03Strike_destroy
+# St03Pillar: a quad 0x2C0 high over a drifting point, a random 16-pixel column of its picture each tick, with a hit
+# sphere; spawned every 8 ticks of the scenery's strike phase
+Unk800D7B58 St03Pillar
+D_800D3B0C ST03_PILLAR_VTABLE
+func_800D7B58 St03Pillar_init
+func_800D7D88 St03Pillar_tick
+func_800D7F20 St03Pillar_draw
+func_800D8D24 St03Pillar_destroy
+# St03HitEffect: what St03Hit_apply's withEffect gives the hit fighter: a flickering square that follows it and fades
+Unk800D80DC St03HitEffect
+D_800D3AE4 ST03_HIT_EFFECT_VTABLE
+func_800D80DC St03HitEffect_init
+func_800D8158 St03HitEffect_tick
+func_800D8224 St03HitEffect_draw
+func_800D8DAC St03HitEffect_destroy
+D_800D3A88 ST03_HIT_EFFECT_CORNERS

@@ -159,10 +159,12 @@ public:
 
 #endif /* __cplusplus */
 
-/* The rows (Stepper.index) whose save option OptionItem reads and writes: the options' menu's first two,
+/* The rows (Stepper.index) whose save option OptionItem reads and writes: the options' menu's first four,
  * and the button menu's row after its six button rows. */
 #define OPTION_ROW_LEVEL 0
 #define OPTION_ROW_SOUND 1
+#define OPTION_ROW_TIME_LIMIT 2
+#define OPTION_ROW_AUTO_SAVE 3
 #define BUTTON_MENU_ROW_VIBRATION 6
 
 EXTERN_C_BEGIN

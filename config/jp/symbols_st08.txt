@@ -3,6 +3,8 @@
 // the names tools/rename.py gave (tools/renames/), in address order
 ST08_VIEW_TARGET = 0x800D3824;
 ST08_VIEW_EYE = 0x800D3834;
+ST08_SPARK_NODES = 0x800D3844;
+ST08_TURN_NODES = 0x800D3864;
 EVOLUTION_CONTROLLER_VTABLE = 0x800D3874;
 STAGE_EVOLUTION_VTABLE = 0x800D3894;
 EvolutionController_init = 0x800D390C; // type:func
@@ -18,6 +20,8 @@ st08_checkWinner = 0x800D3DF8; // type:func
 st08_readClut = 0x800D3FB4; // type:func
 st08_cycleClut = 0x800D4018; // type:func
 st08_resetCounts = 0x800D40BC; // type:func
+st08_countPresses = 0x800D40DC; // type:func
+st08_turnSideNodes = 0x800D4590; // type:func
 st08_resetMeters = 0x800D47A4; // type:func
 st08_copyMeters = 0x800D47CC; // type:func
 EvolutionController_destroy = 0x800D47F0; // type:func
