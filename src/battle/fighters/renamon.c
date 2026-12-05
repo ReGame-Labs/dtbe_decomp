@@ -14,8 +14,8 @@
 #include "engine/sound/sound_control.h"
 
 struct RenamonSpecial1Effect *RenamonSpecial1Effect_init(struct RenamonSpecial1Effect *this, Fighter *fighter);
-extern VtableEntry RENAMON_SPECIAL1_HITBOX_HIT_VTABLE[];
-extern EntityVtable RENAMON_SPECIAL1_HITBOX_VTABLE;
+extern const VtableEntry RENAMON_SPECIAL1_HITBOX_HIT_VTABLE[];
+extern const EntityVtableData RENAMON_SPECIAL1_HITBOX_VTABLE;
 
 /* The special move 1's hitbox (RenamonSpecial1Hitbox_init; its tick spawns RenamonSpecial1Hitbox_spawnSparkle's
  * sparkles and RenamonSpecial1Hitbox_spawnBurst's burst at its position). */
@@ -58,13 +58,13 @@ typedef struct Renamon {
     /* 0x4C4 */ RECT vramCopies[2];     /* x and y: where handleInput copies vramAreas (0x80 lower) */
 } Renamon;
 
-extern FaceEntry RENAMON_FACES[];
-extern EntityVtable RENAMON_VTABLE;
+extern const FaceEntry RENAMON_FACES[];
+extern const FighterVtableData RENAMON_VTABLE;
 
 /* Builds Renamon: a Fighter with its own vtable and faces. */
 Renamon *Renamon_init(Renamon *this) {
     Fighter_init(&this->base);
-    this->base.entity.vtable = &RENAMON_VTABLE;
+    this->base.entity.vtable = &RENAMON_VTABLE.entries.entity;
     this->special1SoundTimer = 0;
     Fighter_setFaceTable(&this->base, RENAMON_FACES);
     this->airAttackLanded = 0;
@@ -134,7 +134,7 @@ void Renamon_endMove(Fighter *this) {
  * any fall; at frame 8 it stops and runs the params' air attack; from frame 9 it dives forward and down. On the ground
  * it slows down and stops its clip at the second landed frame. */
 void Renamon_airAttack(Renamon *this, s32 frame) {
-    Attack *attack;
+    const Attack *attack;
 
     Fighter_lockSteering(&this->base);
     attack = &Fighter_getParams(&this->base)->attacks[8];
@@ -197,8 +197,8 @@ void Renamon_throw(Fighter *this, s32 frame) {
         Fighter_setClip(opponent, 0, 0, 0);
         break;
     case 15: {
-        FighterParams *params = Fighter_getParams(this);
-        FighterParams *oppParams = Fighter_getParams(opponent);
+        const FighterParams *params = Fighter_getParams(this);
+        const FighterParams *oppParams = Fighter_getParams(opponent);
         s32 dist = params->height + oppParams->height + 0x80;
 
         if (Fighter_findOpponentInCone(this, &AXIS_Z, dist * dist, 0x1C7) != NULL) {
@@ -534,7 +534,7 @@ RenamonSpecial1Hitbox *RenamonSpecial1Hitbox_init(RenamonSpecial1Hitbox *this, F
     entityInit(&this->parts.entity, ENTITY_KIND_FIGHTER_OBJECT);
     Hit_init(&this->parts.base, fighter, 0x4A80300, (Vec3 *)&ZERO_VECTOR, 0);
     this->parts.base.vtable = RENAMON_SPECIAL1_HITBOX_HIT_VTABLE;
-    this->parts.entity.vtable = &RENAMON_SPECIAL1_HITBOX_VTABLE;
+    this->parts.entity.vtable = &RENAMON_SPECIAL1_HITBOX_VTABLE.entries;
     CollisionSphere_init(&this->parts.part, position, 0, &this->parts.base);
     radius = (mersenneTwisterGenerate(&RANDOM) & 0x1F) + 0x20;
     this->parts.part.entity = &this->parts.entity;
@@ -843,7 +843,7 @@ void RenamonSpecial1Hitbox_draw(RenamonSpecial1Hitbox *this, Camera *camera) {
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, ot, shift);
 }
 
-extern EntityVtable RENAMON_SPECIAL1_EFFECT_VTABLE;
+extern const EntityVtableData RENAMON_SPECIAL1_EFFECT_VTABLE;
 
 /* The special move 1's effect (0x44 bytes). */
 /* RenamonSpecial1Effect.state */
@@ -872,7 +872,7 @@ RenamonSpecial1Effect *RenamonSpecial1Effect_init(RenamonSpecial1Effect *this, F
     s32 facing;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &RENAMON_SPECIAL1_EFFECT_VTABLE;
+    this->entity.vtable = &RENAMON_SPECIAL1_EFFECT_VTABLE.entries;
     facing = Fighter_getFacing(fighter);
     Fighter_getPosition(fighter, &position);
     this->fighter = fighter;
@@ -995,7 +995,7 @@ typedef struct RenamonSpecial2Effect {
     /* 0x40 */ s32 clutY; /* vramY + 0xFE, or + 0xFF one time in four */
 } RenamonSpecial2Effect;
 
-extern EntityVtable RENAMON_SPECIAL2_EFFECT_VTABLE;
+extern const EntityVtableData RENAMON_SPECIAL2_EFFECT_VTABLE;
 
 /* Constructs the effect at the character's position moved by 0 to 127 in x and z, still, with 0x18 to 0x27
  * frames to live and the character's clut row 0xFE further down, or 0xFF one time in four.
@@ -1004,7 +1004,7 @@ RenamonSpecial2Effect *RenamonSpecial2Effect_init(RenamonSpecial2Effect *this, F
     MersenneTwister *random;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &RENAMON_SPECIAL2_EFFECT_VTABLE;
+    this->entity.vtable = &RENAMON_SPECIAL2_EFFECT_VTABLE.entries;
     random = &RANDOM;
     Fighter_getPosition(fighter, &this->position);
     this->position.vx += (s32)mersenneTwisterGenerate(random) % 128;
@@ -1046,7 +1046,7 @@ void RenamonSpecial2Effect_tick(RenamonSpecial2Effect *this) {
 }
 
 /* The corners of a 64 by 64 square around the origin. */
-extern SVECTOR RENAMON_SPECIAL2_EFFECT_CORNERS[4];
+extern const SVECTOR RENAMON_SPECIAL2_EFFECT_CORNERS[4];
 
 /* Draws the effect: the square RENAMON_SPECIAL2_EFFECT_CORNERS at its position, with the 16 by 16 cell (framesLeft & 3)
  * of the texture row at 0x30 and the clut row clutY, with buildPolyFT4.
@@ -1094,7 +1094,7 @@ void RenamonSpecial2Effect_draw(RenamonSpecial2Effect *this, Camera *camera) {
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
 }
 
-extern EntityVtable RENAMON_SPECIAL2_TEXTURE_WIPE_VTABLE;
+extern const EntityVtableData RENAMON_SPECIAL2_TEXTURE_WIPE_VTABLE;
 
 /* The special move 2's texture wipe (0xB4 bytes) that the special move 2 spawns: it moves two VRAM rectangles of the
  * fighter's (RenamonSpecial2TextureWipe_draw, DR_MOVE), first as 56 one-pixel columns of growing heights
@@ -1115,7 +1115,7 @@ RenamonSpecial2TextureWipe *RenamonSpecial2TextureWipe_init(RenamonSpecial2Textu
     s32 i;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &RENAMON_SPECIAL2_TEXTURE_WIPE_VTABLE;
+    this->entity.vtable = &RENAMON_SPECIAL2_TEXTURE_WIPE_VTABLE.entries;
     this->fighter = fighter;
     this->from[0] = from[0];
     this->from[1] = from[1];
@@ -1214,7 +1214,7 @@ void RenamonSpecial1Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
     this->base.vtable = RENAMON_SPECIAL1_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &RENAMON_SPECIAL1_HITBOX_VTABLE;
+    this->entity.vtable = &RENAMON_SPECIAL1_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -1253,19 +1253,112 @@ void RenamonSpecial2TextureWipe_destroy(Entity *this, s32 flags) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/renamon", D_8006A924);
-INCLUDE_RODATA("game/nonmatchings/fighters/renamon", D_8006A92C);
-INCLUDE_RODATA("game/nonmatchings/fighters/renamon", D_8006A934);
-INCLUDE_RODATA("game/nonmatchings/fighters/renamon", D_8006A93C);
-INCLUDE_RODATA("game/nonmatchings/fighters/renamon", D_8006A944);
-INCLUDE_RODATA("game/nonmatchings/fighters/renamon", D_8006A94C);
-INCLUDE_RODATA("game/nonmatchings/fighters/renamon", D_8006A954);
-INCLUDE_RODATA("game/nonmatchings/fighters/renamon", D_8006A964);
-INCLUDE_RODATA("game/nonmatchings/fighters/renamon", RENAMON_FACES);
-INCLUDE_RODATA("game/nonmatchings/fighters/renamon", RENAMON_SPECIAL2_EFFECT_CORNERS);
-INCLUDE_RODATA("game/nonmatchings/fighters/renamon", RENAMON_SPECIAL2_TEXTURE_WIPE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/renamon", RENAMON_SPECIAL2_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/renamon", RENAMON_SPECIAL1_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/renamon", RENAMON_SPECIAL1_HITBOX_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/renamon", RENAMON_SPECIAL1_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/renamon", RENAMON_VTABLE);
+/* Renamon's faces (Fighter_setFace): for each, the frame buffer rectangles it copies and where to. */
+const RECT D_8006A924 = { 0x140, 0x40, 16, 64 };
+const RECT D_8006A92C = { 0x140, 0xFB, 16, 1 };
+const RECT D_8006A934 = { 0x140, 0, 16, 64 };
+const RECT D_8006A93C = { 0x140, 0xFA, 16, 1 };
+const RECT D_8006A944 = { 0x150, 0, 16, 64 };
+const RECT D_8006A94C = { 0x140, 0xF9, 16, 1 };
+const FaceMove D_8006A954[] = { { &D_8006A924, &D_8006A934 }, { &D_8006A92C, &D_8006A93C } };
+const FaceMove D_8006A964[] = { { &D_8006A924, &D_8006A944 }, { &D_8006A92C, &D_8006A94C } };
+const FaceEntry RENAMON_FACES[] = { { D_8006A954, 2 }, { D_8006A964, 2 } };
+
+/* The corners of a 64 by 64 square around the origin. */
+const SVECTOR RENAMON_SPECIAL2_EFFECT_CORNERS[4] = {
+    { -32, -32, 0, 0 },
+    { 32, -32, 0, 0 },
+    { -32, 32, 0, 0 },
+    { 32, 32, 0, 0 },
+};
+
+const EntityVtableData RENAMON_SPECIAL2_TEXTURE_WIPE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, RenamonSpecial2TextureWipe_tick),
+        VTABLE_ENTRY(0, RenamonSpecial2TextureWipe_draw),
+        VTABLE_ENTRY(0, RenamonSpecial2TextureWipe_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData RENAMON_SPECIAL2_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, RenamonSpecial2Effect_tick),
+        VTABLE_ENTRY(0, RenamonSpecial2Effect_draw),
+        VTABLE_ENTRY(0, RenamonSpecial2Effect_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData RENAMON_SPECIAL1_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, RenamonSpecial1Effect_tick),
+        VTABLE_ENTRY(0, RenamonSpecial1Effect_draw),
+        VTABLE_ENTRY(0, RenamonSpecial1Effect_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry RENAMON_SPECIAL1_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, RenamonSpecial1Hitbox_hit),
+    VTABLE_ENTRY(-0x18, RenamonSpecial1Hitbox_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData RENAMON_SPECIAL1_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, RenamonSpecial1Hitbox_tick),
+        VTABLE_ENTRY(0, RenamonSpecial1Hitbox_draw),
+        VTABLE_ENTRY(0, RenamonSpecial1Hitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const FighterVtableData RENAMON_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, Fighter_tick),
+            VTABLE_ENTRY(0, Fighter_draw),
+            VTABLE_ENTRY(0, Renamon_destroy),
+        },
+        VTABLE_ENTRY(0, Renamon_endMove),
+        VTABLE_ENTRY(0, Fighter_hitOpponent),
+        VTABLE_ENTRY(0, Renamon_handleInput),
+        VTABLE_ENTRY(0, Fighter_intro),
+        VTABLE_ENTRY(0, Fighter_getUp),
+        VTABLE_ENTRY(0, Fighter_walkLeft),
+        VTABLE_ENTRY(0, Fighter_walkRight),
+        VTABLE_ENTRY(0, Fighter_dashLeft),
+        VTABLE_ENTRY(0, Fighter_dashRight),
+        VTABLE_ENTRY(0, Fighter_jump),
+        VTABLE_ENTRY(0, Fighter_crouch),
+        VTABLE_ENTRY(0, Fighter_guard),
+        VTABLE_ENTRY(0, Fighter_crouchGuard),
+        VTABLE_ENTRY(0, Fighter_dizzy),
+        VTABLE_ENTRY(0, Fighter_flinch),
+        VTABLE_ENTRY(0, Fighter_airFlinch),
+        VTABLE_ENTRY(0, Fighter_attack1),
+        VTABLE_ENTRY(0, Fighter_attack2),
+        VTABLE_ENTRY(0, Fighter_attack3),
+        VTABLE_ENTRY(0, Fighter_upAttack),
+        VTABLE_ENTRY(0, Fighter_dashAttack),
+        VTABLE_ENTRY(0, Fighter_crouchAttack),
+        VTABLE_ENTRY(0, Renamon_throw),
+        VTABLE_ENTRY(0, Renamon_special1),
+        VTABLE_ENTRY(0, Renamon_special2),
+        VTABLE_ENTRY(0, Fighter_special3),
+        VTABLE_ENTRY(0, Fighter_airSpecial3),
+        VTABLE_ENTRY(0, Renamon_airAttack),
+        VTABLE_ENTRY(0, Fighter_airUpAttack),
+        VTABLE_ENTRY(0, Fighter_airSideAttack),
+        VTABLE_ENTRY(0, Renamon_airSpecial1),
+        VTABLE_ENTRY(0, Fighter_airSpecial2),
+    },
+    VTABLE_END,
+};

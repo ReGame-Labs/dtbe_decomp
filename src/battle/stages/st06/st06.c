@@ -112,7 +112,8 @@ typedef struct St06LineEnds {
 } St06LineEnds;
 
 extern St06LineEnds ST06_TERRAIN_LINE_ENDS[1];
-extern TerrainLine ST06_TERRAIN_LINES[1];
+/* The arena's collision line, built by StageBoss_init. */
+TerrainLine ST06_TERRAIN_LINES[1] = { { 0 } };
 
 INCLUDE_RODATA("st06/nonmatchings/st06", ST06_TERRAIN_LINE_ENDS);
 

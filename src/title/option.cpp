@@ -1,5 +1,7 @@
 /* The options (the task "Option", /title/option.tim). */
 
+/* writes out the virtual tables of its header's classes */
+#pragma implementation
 #include "common.h"
 #include "engine/math/sin_cos.h"
 #include "engine/gfx/fade.h"
@@ -33,29 +35,98 @@ void loadInputTim(NameEntry *entry);
 
 void optionThreadEntry(s32 unused, void *object);
 
-/* the image OptionButtonMenu's draw puts right of the menu's title row */
-extern TitleImage OPTION_BUTTON_MENU_TITLE;
-/* the two images of the options' screen's header */
-extern TitleImage OPTION_HEADER_IMAGES[2];
-/* the texture windows of the background strips (the whole page) and of the header images */
-extern RECT OPTION_STRIP_WINDOW;
-extern RECT OPTION_HEADER_WINDOW;
+/* The pictures of /title/option.tim, in OPTION_IMAGES. */
+enum OptionImage {
+    OPTION_IMAGE_HEADERS = 0,      /* the two of the options' screen's header */
+    OPTION_IMAGE_ROWS = 2,         /* the labels of the options' menu's 9 rows */
+    OPTION_IMAGE_LEVELS = 11,      /* the values of the first row, the level (three) */
+    OPTION_IMAGE_SOUNDS = 14,      /* the sound's two */
+    OPTION_IMAGE_TIME_LIMITS = 16, /* row 2's two */
+    OPTION_IMAGE_ON = 18,          /* the auto save's and the vibration's ON */
+    OPTION_IMAGE_OFF = 19,         /* and OFF */
+    OPTION_IMAGE_BACKGROUND = 20,  /* 320x240; the background is drawn from OPTION_BACKGROUND_TIM instead */
+    OPTION_IMAGE_BUTTON_MENU_TITLE = 21, /* what OptionButtonMenu's draw puts right of the menu's title row */
+    /* the button menu's 11: the labels of its rows ([0], [7], [8], [9], [4], [5] the six button rows, [10] the
+     * vibration, [6] the reset), and what OptionButtonItem's draw shows ([1], and [2], the icons, by cell) */
+    OPTION_IMAGE_BUTTON_MENU = 22,
+    OPTION_IMAGE_COUNT = 33
+};
+
 /* the buttons that step through the options' menus' rows */
-extern StepperButtons OPTION_MENU_BUTTONS;
-/* the button menu's images: the labels of its rows ([0], [7], [8], [9], [4], [5] the six button rows, [10] the
- * vibration, [6] the reset), and what OptionButtonItem's draw shows ([1], and [2], the icons, by cell) */
-extern TitleImage OPTION_BUTTON_MENU_IMAGES[11];
-/* the vibration row's two values */
-extern TitleImage *OPTION_VIBRATION_IMAGES[2];
-/* the labels of the options' menu's rows */
-extern TitleImage OPTION_ROW_IMAGES[9];
+static const StepperButtons OPTION_MENU_BUTTONS = {
+    PADLup, PADLdown, PAD_CONFIRM, PAD_CANCEL, PADLright, PADLleft,
+};
+
+/* the options' pictures in /title/option.tim, OptionImage's */
+static const TitleImage OPTION_IMAGES[OPTION_IMAGE_COUNT] = {
+    TITLE_IMAGE(0x7, 0, 192, 464, 253, 248, 32),
+    TITLE_IMAGE(0x7, 128, 16, 464, 252, 128, 16),
+    TITLE_IMAGE(0x7, 0, 80, 448, 254, 128, 16),
+    TITLE_IMAGE(0x7, 0, 32, 496, 252, 128, 16),
+    TITLE_IMAGE(0x7, 128, 48, 480, 251, 128, 16),
+    TITLE_IMAGE(0x7, 0, 0, 448, 255, 128, 16),
+    TITLE_IMAGE(0x7, 0, 160, 480, 252, 160, 16),
+    TITLE_IMAGE(0x7, 0, 176, 448, 253, 160, 16),
+    TITLE_IMAGE(0x7, 0, 112, 480, 253, 160, 16),
+    TITLE_IMAGE(0x7, 0, 144, 448, 252, 160, 16),
+    TITLE_IMAGE(0x7, 0, 128, 496, 253, 160, 16),
+    TITLE_IMAGE(0x7, 128, 80, 464, 254, 128, 16),
+    TITLE_IMAGE(0x7, 0, 96, 480, 254, 128, 16),
+    TITLE_IMAGE(0x7, 128, 96, 496, 254, 128, 16),
+    TITLE_IMAGE(0x7, 128, 32, 448, 251, 128, 16),
+    TITLE_IMAGE(0x7, 0, 48, 464, 251, 128, 16),
+    TITLE_IMAGE(0x7, 0, 64, 496, 251, 128, 16),
+    TITLE_IMAGE(0x7, 128, 64, 448, 250, 128, 16),
+    TITLE_IMAGE(0x7, 128, 0, 464, 255, 128, 16),
+    TITLE_IMAGE(0x7, 0, 16, 480, 255, 128, 16),
+    TITLE_IMAGE(0x17, 0, 0, 496, 255, 320, 240),
+    TITLE_IMAGE(0x8, 0, 0, 512, 255, 96, 16),
+    TITLE_IMAGE(0x8, 96, 0, 528, 255, 128, 16),
+    TITLE_IMAGE(0x8, 0, 16, 544, 255, 96, 16),
+    TITLE_IMAGE(0x8, 96, 16, 560, 255, 96, 16),
+    TITLE_IMAGE(0x8, 0, 32, 512, 254, 248, 32),
+    TITLE_IMAGE(0x8, 0, 64, 528, 254, 128, 16),
+    TITLE_IMAGE(0x8, 128, 64, 544, 254, 128, 16),
+    TITLE_IMAGE(0x8, 0, 80, 560, 254, 160, 16),
+    TITLE_IMAGE(0x8, 0, 96, 512, 253, 128, 16),
+    TITLE_IMAGE(0x8, 128, 96, 528, 253, 128, 16),
+    TITLE_IMAGE(0x8, 0, 112, 544, 253, 128, 16),
+    TITLE_IMAGE(0x8, 128, 112, 560, 253, 128, 16),
+};
+#define OPTION_HEADER_IMAGES (&OPTION_IMAGES[OPTION_IMAGE_HEADERS])
+#define OPTION_ROW_IMAGES (&OPTION_IMAGES[OPTION_IMAGE_ROWS])
+#define OPTION_BUTTON_MENU_TITLE (OPTION_IMAGES[OPTION_IMAGE_BUTTON_MENU_TITLE])
+#define OPTION_BUTTON_MENU_IMAGES (&OPTION_IMAGES[OPTION_IMAGE_BUTTON_MENU])
+
 /* the values of the options' menu's first four rows: the level (three), the sound, row 2's and the auto save */
-extern TitleImage *OPTION_LEVEL_IMAGES[3];
-extern TitleImage *OPTION_SOUND_IMAGES[2];
-extern TitleImage *OPTION_TIME_LIMIT_IMAGES[2];
-extern TitleImage *OPTION_ON_OFF_IMAGES[2];
+static const TitleImage *const OPTION_LEVEL_IMAGES[3] = {
+    &OPTION_IMAGES[OPTION_IMAGE_LEVELS],
+    &OPTION_IMAGES[OPTION_IMAGE_LEVELS + 1],
+    &OPTION_IMAGES[OPTION_IMAGE_LEVELS + 2],
+};
+static const TitleImage *const OPTION_SOUND_IMAGES[2] = {
+    &OPTION_IMAGES[OPTION_IMAGE_SOUNDS],
+    &OPTION_IMAGES[OPTION_IMAGE_SOUNDS + 1],
+};
+static const TitleImage *const OPTION_TIME_LIMIT_IMAGES[2] = {
+    &OPTION_IMAGES[OPTION_IMAGE_TIME_LIMITS],
+    &OPTION_IMAGES[OPTION_IMAGE_TIME_LIMITS + 1],
+};
+static const TitleImage *const OPTION_ON_OFF_IMAGES[2] = {
+    &OPTION_IMAGES[OPTION_IMAGE_ON],
+    &OPTION_IMAGES[OPTION_IMAGE_OFF],
+};
+/* the vibration row's two values */
+static const TitleImage *const OPTION_VIBRATION_IMAGES[2] = {
+    &OPTION_IMAGES[OPTION_IMAGE_ON],
+    &OPTION_IMAGES[OPTION_IMAGE_OFF],
+};
+
+/* the texture windows of the background strips (the whole page) and of the header images */
+extern const RECT OPTION_STRIP_WINDOW;
+extern const RECT OPTION_HEADER_WINDOW;
 /* the background picture */
-extern TIM_IMAGE OPTION_BACKGROUND_TIM;
+extern const TIM_IMAGE OPTION_BACKGROUND_TIM;
 
 /* a line from (x0, y0) to (x1, y1) */
 typedef struct ScreenPoint {
@@ -70,8 +141,11 @@ typedef struct ScreenLine {
 
 /* the guides OptionScreenItem's draw shows while the screen moves: x 16 and 303, y 16 and 223 */
 #define OPTION_SCREEN_LINE_COUNT 4
-extern ScreenLine OPTION_SCREEN_LINES[OPTION_SCREEN_LINE_COUNT];
+extern const ScreenLine OPTION_SCREEN_LINES[OPTION_SCREEN_LINE_COUNT];
 EXTERN_C_END
+
+/* the first row of the options' menus on the screen: 1 while the button menu is open */
+s32 OPTION_ROW_OFFSET = 0;
 
 /* The x of the menu row index: 45, or 35 on every other row. */
 s32 getOptionRowX(s32 index) {
@@ -84,7 +158,7 @@ s32 getOptionRowY(s32 index) {
 }
 
 /* The same as drawImage. */
-SprtColorWords *optionDrawImage(u_long *ot, s32 x, s32 y, TitleImage *image) {
+SprtColorWords *optionDrawImage(u_long *ot, s32 x, s32 y, const TitleImage *image) {
     SprtColorWords *sprt = (SprtColorWords *)allocSprt();
 
     sprt->xy = (y << 16) | (x & 0xFFFF);
@@ -96,7 +170,7 @@ SprtColorWords *optionDrawImage(u_long *ot, s32 x, s32 y, TitleImage *image) {
 }
 
 /* optionDrawImage's 16 by 16 version: draws cell index of image (u moved by 16 per cell) at (x, y). */
-SprtColorWords *optionDrawImageCell(u_long *ot, s32 x, s32 y, TitleImage *image, s32 index) {
+SprtColorWords *optionDrawImageCell(u_long *ot, s32 x, s32 y, const TitleImage *image, s32 index) {
     SprtColorWords *sprt = (SprtColorWords *)allocSprt16();
 
     sprt->xy = (y << 16) | (x & 0xFFFF);
@@ -186,7 +260,7 @@ s32 OptionItem::cancel(s32 arg, s32 held, s32 own) {
 }
 
 /* Constructs an item drawing image, not blinking. */
-OptionItem::OptionItem(TitleImage *image) {
+OptionItem::OptionItem(const TitleImage *image) {
     this->image = image;
     this->blink = 0;
 }
@@ -240,14 +314,14 @@ void OptionItem::draw(s32 ot, s32 isCurrent, s32 active) {
 }
 
 /* Constructs an item drawing image, and one of the count images for its value. */
-OptionChoiceItem::OptionChoiceItem(TitleImage *image, TitleImage **images, s32 count) : OptionItem(image) {
+OptionChoiceItem::OptionChoiceItem(const TitleImage *image, const TitleImage *const *images, s32 count) : OptionItem(image) {
     this->max = count - 1;
     this->images = images;
 }
 
 /* Draws OptionItem's, then the image of the value 128 pixels right of it, as bright. */
 void OptionChoiceItem::draw(s32 ot, s32 isCurrent, s32 active) {
-    TitleImage **image;
+    const TitleImage *const *image;
     s32 index;
     SPRT *sprt;
     s32 brightness;
@@ -263,7 +337,7 @@ void OptionChoiceItem::draw(s32 ot, s32 isCurrent, s32 active) {
 /* Constructs an item drawing image that starts a memory card task in mode, with no task yet.
  * The match depends on mode being a const member set by the initializer: g++ marks that store unchanging,
  * so it may alias the epilogue's register reloads and stays above them. */
-OptionMemoryCardItem::OptionMemoryCardItem(TitleImage *image, s32 mode) : OptionItem(image), mode(mode) {
+OptionMemoryCardItem::OptionMemoryCardItem(const TitleImage *image, s32 mode) : OptionItem(image), mode(mode) {
     this->task = NULL;
     this->taskHandle = 0;
 }
@@ -309,7 +383,7 @@ OptionMemoryCardItem::~OptionMemoryCardItem() {
 
 /* Constructs an item drawing image, reading the screen position of the save data (refresh, which the
  * constructor calls directly and passes the item itself: a1 is this). */
-OptionScreenItem::OptionScreenItem(TitleImage *image) : OptionItem(image) {
+OptionScreenItem::OptionScreenItem(const TitleImage *image) : OptionItem(image) {
     refresh((s32)this);
 }
 
@@ -397,7 +471,12 @@ s32 OptionScreenItem::input(s32 arg, s32 held, u32 buttons) {
     return this->moving;
 }
 
-INCLUDE_RODATA("title/nonmatchings/option", OPTION_SCREEN_LINES);
+extern const ScreenLine OPTION_SCREEN_LINES[OPTION_SCREEN_LINE_COUNT] = {
+    { { 16, 0 }, { 16, 240 } },
+    { { 303, 0 }, { 303, 240 } },
+    { { 0, 16 }, { 320, 16 } },
+    { { 0, 223 }, { 320, 223 } },
+};
 
 /* Draws OptionItem's, and while active the four white guide lines 16 pixels inside the screen's edges
  * (OPTION_SCREEN_LINES), near the front of the frame. */
@@ -429,7 +508,7 @@ void OptionScreenItem::draw(s32 ot, s32 isCurrent, s32 active) {
 
 /* Constructs an item drawing image, with a name entry on the second character grid whose maxLength goes
  * from 5 to 6, and loads the entry's images ("/zascii.tim", "/title/input.tim"). */
-OptionCodeItem::OptionCodeItem(TitleImage *image) : OptionItem(image) {
+OptionCodeItem::OptionCodeItem(const TitleImage *image) : OptionItem(image) {
     NameEntry_init(&this->entry, NAME_ENTRY_MODE_CODE, 5);
     this->entry.maxLength = 6;
     loadZasciiTim(&this->entry);
@@ -464,11 +543,11 @@ void OptionCodeItem::draw(s32 ot, s32 isCurrent, s32 active) {
 }
 
 /* Constructs an item drawing image. */
-OptionResetButtonsItem::OptionResetButtonsItem(TitleImage *image) : OptionItem(image) {
+OptionResetButtonsItem::OptionResetButtonsItem(const TitleImage *image) : OptionItem(image) {
 }
 
 /* Constructs an item drawing image. */
-OptionButtonItem::OptionButtonItem(TitleImage *image) : OptionItem(image) {
+OptionButtonItem::OptionButtonItem(const TitleImage *image) : OptionItem(image) {
 }
 
 /* Plays the confirm sound; starts changing the two players' button slots of this row, or, with own, stores them in
@@ -589,7 +668,7 @@ void OptionButtonItem::draw(s32 ot, s32 isCurrent, s32 active) {
 
 /* The button settings submenu: a group stepped by OPTION_MENU_BUTTONS, wrapping, open, of the six button rows, the
  * vibration (two values) and the reset. */
-OptionButtonMenu::OptionButtonMenu(TitleImage *image) : StepperGroup(&OPTION_MENU_BUTTONS), OptionItem(image) {
+OptionButtonMenu::OptionButtonMenu(const TitleImage *image) : StepperGroup(&OPTION_MENU_BUTTONS), OptionItem(image) {
     stepperGroupAddChild(new OptionButtonItem(&OPTION_BUTTON_MENU_IMAGES[0]));
     stepperGroupAddChild(new OptionButtonItem(&OPTION_BUTTON_MENU_IMAGES[7]));
     stepperGroupAddChild(new OptionButtonItem(&OPTION_BUTTON_MENU_IMAGES[8]));
@@ -807,36 +886,10 @@ void OptionButtonMenu::refresh(s32 arg) {
     StepperGroup::refresh(arg);
 }
 
-INCLUDE_RODATA("title/nonmatchings/option", OPTION_BACKGROUND_CLUT_RECT);
-INCLUDE_RODATA("title/nonmatchings/option", OPTION_BACKGROUND_PIXEL_RECT);
-INCLUDE_RODATA("title/nonmatchings/option", OPTION_BACKGROUND_TIM);
-INCLUDE_RODATA("title/nonmatchings/option", OPTION_STRIP_WINDOW);
-INCLUDE_RODATA("title/nonmatchings/option", OPTION_HEADER_WINDOW);
-INCLUDE_RODATA("title/nonmatchings/option", _vt.16OptionButtonMenu.7Stepper);
-INCLUDE_RODATA("title/nonmatchings/option", _vt.16OptionButtonItem.7Stepper);
-INCLUDE_RODATA("title/nonmatchings/option", _vt.22OptionResetButtonsItem.7Stepper);
-INCLUDE_RODATA("title/nonmatchings/option", _vt.14OptionCodeItem.7Stepper);
-INCLUDE_RODATA("title/nonmatchings/option", _vt.16OptionScreenItem.7Stepper);
-INCLUDE_RODATA("title/nonmatchings/option", _vt.20OptionMemoryCardItem.7Stepper);
-INCLUDE_RODATA("title/nonmatchings/option", _vt.16OptionChoiceItem.7Stepper);
-INCLUDE_RODATA("title/nonmatchings/option", _vt.10OptionItem.7Stepper);
-INCLUDE_RODATA("title/nonmatchings/option", _vt.10OptionTask);
-INCLUDE_RODATA("title/nonmatchings/option", OPTION_MENU_BUTTONS);
-INCLUDE_RODATA("title/nonmatchings/option", OPTION_HEADER_IMAGES);
-INCLUDE_RODATA("title/nonmatchings/option", OPTION_ROW_IMAGES);
-INCLUDE_RODATA("title/nonmatchings/option", D_80066A2C);
-INCLUDE_RODATA("title/nonmatchings/option", D_80066A38);
-INCLUDE_RODATA("title/nonmatchings/option", D_80066A44);
-INCLUDE_RODATA("title/nonmatchings/option", D_80066A50);
-INCLUDE_RODATA("title/nonmatchings/option", D_80066A5C);
-INCLUDE_RODATA("title/nonmatchings/option", D_80066A68);
-INCLUDE_RODATA("title/nonmatchings/option", D_80066A74);
-INCLUDE_RODATA("title/nonmatchings/option", OPTION_IMAGE_ON);
-INCLUDE_RODATA("title/nonmatchings/option", OPTION_IMAGE_OFF);
-INCLUDE_RODATA("title/nonmatchings/option", OPTION_BUTTON_MENU_TITLE);
-INCLUDE_RODATA("title/nonmatchings/option", OPTION_BUTTON_MENU_IMAGES);
-INCLUDE_RODATA("title/nonmatchings/option", OPTION_LEVEL_IMAGES);
-INCLUDE_RODATA("title/nonmatchings/option", OPTION_SOUND_IMAGES);
-INCLUDE_RODATA("title/nonmatchings/option", OPTION_TIME_LIMIT_IMAGES);
-INCLUDE_RODATA("title/nonmatchings/option", OPTION_ON_OFF_IMAGES);
-INCLUDE_RODATA("title/nonmatchings/option", OPTION_VIBRATION_IMAGES);
+extern const RECT OPTION_BACKGROUND_CLUT_RECT = {496, 255, 16, 1};
+extern const RECT OPTION_BACKGROUND_PIXEL_RECT = {448, 256, 80, 240};
+extern const TIM_IMAGE OPTION_BACKGROUND_TIM = {
+    0, (RECT *)&OPTION_BACKGROUND_CLUT_RECT, NULL, (RECT *)&OPTION_BACKGROUND_PIXEL_RECT, NULL,
+};
+extern const RECT OPTION_STRIP_WINDOW = {0, 0, 255, 255};
+extern const RECT OPTION_HEADER_WINDOW = {0, 0, 64, 64};

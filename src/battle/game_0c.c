@@ -68,7 +68,22 @@ s32 CollisionSphere_overlaps(CollisionSphere *this, CollisionSphere *other) {
     return vecGetLength(&delta) < this->radius + other->radius;
 }
 
-INCLUDE_RODATA("game/nonmatchings/game_0c", COLLISION_SPHERE_OUTLINE);
+/* the points CollisionSphere_draw outlines a sphere through: the unit circle (1.0 = 0x1000) every 45 degrees from
+ * the top, back to it; the pool its local copy is initialized from */
+const SVECTOR COLLISION_SPHERE_OUTLINE[9] = {
+    { 0, 0x1000, 0, 0x1000 },
+    { 0xB50, 0xB50, 0, 0x1000 },
+    { 0x1000, 0, 0, 0x1000 },
+    { 0xB50, -0xB50, 0, 0x1000 },
+    { 0, -0x1000, 0, 0x1000 },
+    { -0xB50, -0xB50, 0, 0x1000 },
+    { -0x1000, 0, 0, 0x1000 },
+    { -0xB50, 0xB50, 0, 0x1000 },
+    { 0, 0x1000, 0, 0x1000 },
+};
+
+/* Draws the sphere's outline (slot 0x18, shapeListDraw). */
+void CollisionSphere_draw(CollisionSphere *this, s32 arg);
 
 INCLUDE_ASM("game/nonmatchings/game_0c", CollisionSphere_draw);
 
@@ -344,7 +359,7 @@ s32 getTerrainLineDot(TerrainLine *this, VECTOR *point);
 s32 getTerrainLineDistance(TerrainLine *this, VECTOR *point);
 s32 isInTerrainLineSpan(TerrainLine *this, VECTOR *point);
 u32 *swapTerrainLines(u32 *a, u32 *b);
-extern Vec3 TERRAIN_UP;
+VECTOR TERRAIN_UP; /* a Vec3 (setTerrainUp), read as a VECTOR */
 
 /* Casts the segment from start to end at the link's collision lines: both ends must lie near the link's plane
  * (|vz| < 8 in world space). Takes the ends into the link's space (flattened onto it) and returns 1 at the first
@@ -367,7 +382,7 @@ s32 castTerrainLink(MeshSceneLink *link, TerrainProbe *probe, Vec3 *start, Vec3 
     matrixTransformVec(&toLocal, &probe->localEnd, (VECTOR *)end);
     probe->localStart.vz = 0;
     probe->localEnd.vz = 0;
-    matrixRotateVec(&toLocal, &up, (VECTOR *)&TERRAIN_UP);
+    matrixRotateVec(&toLocal, &up, &TERRAIN_UP);
     line = (TerrainLine *)link->lines;
     for (i = link->lineCount; i != 0; i--, line++) {
         if (getTerrainLineDot(line, &up) >= 0) {
@@ -459,7 +474,7 @@ Vec3 *setTerrainUp(Vec3 *v) {
     TERRAIN_UP.vx = x;
     TERRAIN_UP.vy = y;
     TERRAIN_UP.vz = z;
-    return &TERRAIN_UP;
+    return (Vec3 *)&TERRAIN_UP;
 }
 
 /* Returns the list of the mesh scene links that have collision lines (mesh_scene.h). */
@@ -498,7 +513,7 @@ void addCollisionLink(MeshSceneLink *link, s32 *lines, s32 lineCount) {
  * ratan2(x0 - x1, y1 - y0)) and the offset that puts both endpoints at distance 0. The match depends on the
  * normal read into locals (the stored fields reload as lhu) and on the angle masked in the index (masked into
  * the local, the table's address loads after the mask). */
-void initTerrainLine(TerrainLine *this, DVECTOR *from, DVECTOR *to) {
+void initTerrainLine(TerrainLine *this, const DVECTOR *from, const DVECTOR *to) {
     s32 angle;
     s32 normalX;
     s32 normalY;
@@ -548,6 +563,23 @@ s32 turnAngleToward(s32 target, s32 from, s32 step) {
     return from + delta;
 }
 
-INCLUDE_RODATA("game/nonmatchings/game_0c", COLLISION_SPHERE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0c", COLLISION_OWNER_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0c", COLLISION_SHAPE_VTABLE);
+const VtableEntry COLLISION_SPHERE_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, CollisionSphere_overlaps),
+    VTABLE_ENTRY(0, CollisionSphere_destroy),
+    VTABLE_ENTRY(0, CollisionSphere_draw),
+    VTABLE_END,
+};
+const VtableEntry COLLISION_OWNER_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, func_8003DF08),
+    VTABLE_ENTRY(0, CollisionOwner_destroy),
+    VTABLE_END,
+};
+const VtableEntry COLLISION_SHAPE_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, func_8003DF08),
+    VTABLE_ENTRY(0, CollisionShape_destroy),
+    VTABLE_ENTRY(0, func_8003DF08),
+    VTABLE_END,
+};

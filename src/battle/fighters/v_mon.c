@@ -15,23 +15,23 @@ struct VMonSpecial1Effect *VMonSpecial1Effect_init(struct VMonSpecial1Effect *th
                                                    Fight *fight);
 void VMon_spawnSpecial1Effect(Fighter *this, s32 arg);
 void VMon_spawnSpecial2Effect(Fighter *this);
-extern FaceEntry V_MON_FACES[];
-extern EntityVtable V_MON_SPECIAL2_EFFECT_VTABLE;
-extern EntityVtable V_MON_SPECIAL1_EFFECT_VTABLE;
-extern EntityVtable V_MON_VTABLE;
-extern VECTOR D_800D348C;
+extern const FaceEntry V_MON_FACES[];
+extern const EntityVtableData V_MON_SPECIAL2_EFFECT_VTABLE;
+extern const EntityVtableData V_MON_SPECIAL1_EFFECT_VTABLE;
+extern const FighterVtableData V_MON_VTABLE;
+VECTOR D_800D348C = { 0, 0, 0, 0x1000 };
 
 /* Builds VMon: a Fighter with its own vtable and faces. */
 Fighter *VMon_init(Fighter *this) {
     Fighter_init(this);
-    this->entity.vtable = &V_MON_VTABLE;
+    this->entity.vtable = &V_MON_VTABLE.entries.entity;
     Fighter_setFaceTable(this, V_MON_FACES);
     return this;
 }
 
 /* VMon's destructor. */
 void VMon_destroy(Entity *this, s32 flags) {
-    this->vtable = &V_MON_VTABLE;
+    this->vtable = &V_MON_VTABLE.entries.entity;
     Fighter_destroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -78,9 +78,9 @@ void VMon_attack2(Fighter *this, s32 frame) {
  * 0x81881300; at frame 5 lunges forward and down by the attack's lunge times the mass; active frames set its parts. */
 void VMon_attack3(Fighter *this, s32 frame) {
     Fighter *opponent = Fighter_getOpponent(this);
-    FighterParams *params;
-    Attack *attack;
-    s32 *lunge;
+    const FighterParams *params;
+    const Attack *attack;
+    const s32 *lunge;
 
     Fighter_lockSteering(this);
     params = Fighter_getParams(this);
@@ -382,7 +382,7 @@ typedef struct VMonSpecial1Effect {
 /* Builds the special move 1's effect for fighter: a square from (-0x80, -0x80) to (0x80, 0x80) at z -0x80. */
 VMonSpecial1Effect *VMonSpecial1Effect_init(VMonSpecial1Effect *this, Fighter *fighter, VECTOR *pos, Fight *fight) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &V_MON_SPECIAL1_EFFECT_VTABLE;
+    this->entity.vtable = &V_MON_SPECIAL1_EFFECT_VTABLE.entries;
     this->fighter = fighter;
     this->fight = fight;
     this->frames = 0;
@@ -400,14 +400,14 @@ VMonSpecial1Effect *VMonSpecial1Effect_init(VMonSpecial1Effect *this, Fighter *f
 
 /* The special move 1 effect's destructor. */
 void VMonSpecial1Effect_destroy(Entity *this, s32 flags) {
-    this->vtable = &V_MON_SPECIAL1_EFFECT_VTABLE;
+    this->vtable = &V_MON_SPECIAL1_EFFECT_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-extern VECTOR D_800D349C;
+VECTOR D_800D349C = { 0, 0, 0, 0x1000 };
 
 /* The tick of VMonSpecial1Effect_init's entity: puts it at the character's point 2 moved by D_800D349C, and deletes
  * it after 11 frames. The match depends on the unit's -fno-cse-follow-jumps (Makefile): the else block reloads 0x26. */
@@ -525,7 +525,7 @@ VMonSpecial2Effect *VMonSpecial2Effect_init(VMonSpecial2Effect *this, Fighter *f
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &V_MON_SPECIAL2_EFFECT_VTABLE;
+    this->entity.vtable = &V_MON_SPECIAL2_EFFECT_VTABLE.entries;
     this->fighter = fighter;
     this->fight = fight;
     this->frames = 0;
@@ -552,7 +552,7 @@ VMonSpecial2Effect *VMonSpecial2Effect_init(VMonSpecial2Effect *this, Fighter *f
 
 /* The special move 2 effect's destructor. */
 void VMonSpecial2Effect_destroy(Entity *this, s32 flags) {
-    this->vtable = &V_MON_SPECIAL2_EFFECT_VTABLE;
+    this->vtable = &V_MON_SPECIAL2_EFFECT_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -656,21 +656,92 @@ void VMonSpecial2Effect_draw(VMonSpecial2Effect *this, Camera *camera) {
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, camera->ot.slots, camera->zShift);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/v_mon", D_8006C284);
-INCLUDE_RODATA("game/nonmatchings/fighters/v_mon", D_8006C28C);
-INCLUDE_RODATA("game/nonmatchings/fighters/v_mon", D_8006C294);
-INCLUDE_RODATA("game/nonmatchings/fighters/v_mon", D_8006C29C);
-INCLUDE_RODATA("game/nonmatchings/fighters/v_mon", D_8006C2A4);
-INCLUDE_RODATA("game/nonmatchings/fighters/v_mon", D_8006C2AC);
-INCLUDE_RODATA("game/nonmatchings/fighters/v_mon", D_8006C2B4);
-INCLUDE_RODATA("game/nonmatchings/fighters/v_mon", D_8006C2BC);
-INCLUDE_RODATA("game/nonmatchings/fighters/v_mon", D_8006C2C4);
-INCLUDE_RODATA("game/nonmatchings/fighters/v_mon", D_8006C2CC);
-INCLUDE_RODATA("game/nonmatchings/fighters/v_mon", D_8006C2D4);
-INCLUDE_RODATA("game/nonmatchings/fighters/v_mon", D_8006C2DC);
-INCLUDE_RODATA("game/nonmatchings/fighters/v_mon", D_8006C2E4);
-INCLUDE_RODATA("game/nonmatchings/fighters/v_mon", D_8006C304);
-INCLUDE_RODATA("game/nonmatchings/fighters/v_mon", V_MON_FACES);
-INCLUDE_RODATA("game/nonmatchings/fighters/v_mon", V_MON_SPECIAL2_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/v_mon", V_MON_SPECIAL1_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/v_mon", V_MON_VTABLE);
+/* V-mon's faces (Fighter_setFace): for each, the frame buffer rectangles it copies and where to. */
+const RECT D_8006C284 = { 0x140, 0x84, 12, 40 };
+const RECT D_8006C28C = { 0x170, 0xEB, 16, 1 };
+const RECT D_8006C294 = { 0x146, 0xAC, 6, 40 };
+const RECT D_8006C29C = { 0x170, 0xF0, 16, 1 };
+const RECT D_8006C2A4 = { 0x15F, 0x20, 12, 40 };
+const RECT D_8006C2AC = { 0x170, 0xD4, 16, 1 };
+const RECT D_8006C2B4 = { 0x159, 0x48, 6, 40 };
+const RECT D_8006C2BC = { 0x170, 0xD3, 16, 1 };
+const RECT D_8006C2C4 = { 0x153, 0x20, 12, 40 };
+const RECT D_8006C2CC = { 0x170, 0xD6, 16, 1 };
+const RECT D_8006C2D4 = { 0x153, 0x48, 6, 40 };
+const RECT D_8006C2DC = { 0x170, 0xD5, 16, 1 };
+const FaceMove D_8006C2E4[] = {
+    { &D_8006C284, &D_8006C2A4 },
+    { &D_8006C28C, &D_8006C2AC },
+    { &D_8006C294, &D_8006C2B4 },
+    { &D_8006C29C, &D_8006C2BC },
+};
+const FaceMove D_8006C304[] = {
+    { &D_8006C284, &D_8006C2C4 },
+    { &D_8006C28C, &D_8006C2CC },
+    { &D_8006C294, &D_8006C2D4 },
+    { &D_8006C29C, &D_8006C2DC },
+};
+const FaceEntry V_MON_FACES[] = { { D_8006C2E4, 4 }, { D_8006C304, 4 } };
+const EntityVtableData V_MON_SPECIAL2_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, VMonSpecial2Effect_tick),
+        VTABLE_ENTRY(0, VMonSpecial2Effect_draw),
+        VTABLE_ENTRY(0, VMonSpecial2Effect_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData V_MON_SPECIAL1_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, VMonSpecial1Effect_tick),
+        VTABLE_ENTRY(0, VMonSpecial1Effect_draw),
+        VTABLE_ENTRY(0, VMonSpecial1Effect_destroy),
+    },
+    VTABLE_END,
+};
+
+const FighterVtableData V_MON_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, Fighter_tick),
+            VTABLE_ENTRY(0, Fighter_draw),
+            VTABLE_ENTRY(0, VMon_destroy),
+        },
+        VTABLE_ENTRY(0, VMon_endMove),
+        VTABLE_ENTRY(0, Fighter_hitOpponent),
+        VTABLE_ENTRY(0, Fighter_handleInput),
+        VTABLE_ENTRY(0, Fighter_intro),
+        VTABLE_ENTRY(0, Fighter_getUp),
+        VTABLE_ENTRY(0, Fighter_walkLeft),
+        VTABLE_ENTRY(0, Fighter_walkRight),
+        VTABLE_ENTRY(0, Fighter_dashLeft),
+        VTABLE_ENTRY(0, Fighter_dashRight),
+        VTABLE_ENTRY(0, Fighter_jump),
+        VTABLE_ENTRY(0, Fighter_crouch),
+        VTABLE_ENTRY(0, Fighter_guard),
+        VTABLE_ENTRY(0, Fighter_crouchGuard),
+        VTABLE_ENTRY(0, Fighter_dizzy),
+        VTABLE_ENTRY(0, Fighter_flinch),
+        VTABLE_ENTRY(0, Fighter_airFlinch),
+        VTABLE_ENTRY(0, VMon_attack1),
+        VTABLE_ENTRY(0, VMon_attack2),
+        VTABLE_ENTRY(0, VMon_attack3),
+        VTABLE_ENTRY(0, Fighter_upAttack),
+        VTABLE_ENTRY(0, Fighter_dashAttack),
+        VTABLE_ENTRY(0, Fighter_crouchAttack),
+        VTABLE_ENTRY(0, VMon_throw),
+        VTABLE_ENTRY(0, VMon_special1),
+        VTABLE_ENTRY(0, VMon_special2),
+        VTABLE_ENTRY(0, Fighter_special3),
+        VTABLE_ENTRY(0, Fighter_airSpecial3),
+        VTABLE_ENTRY(0, Fighter_airAttack),
+        VTABLE_ENTRY(0, Fighter_airUpAttack),
+        VTABLE_ENTRY(0, Fighter_airSideAttack),
+        VTABLE_ENTRY(0, VMon_airSpecial1),
+        VTABLE_ENTRY(0, Fighter_airSpecial2),
+    },
+    VTABLE_END,
+};

@@ -69,7 +69,7 @@ FileRef *fileRefSetOwned(FileRef *fileRef, void *file);
 Chara *charaInit(Chara *chara, s32 id);
 void charaDestroy(Chara *chara, s32 flags);
 Chara *charaFindSameId(Chara *chara);
-void charaSetPlayerTint(Chara *chara, s32 player, HsvColor *tint);
+void charaSetPlayerTint(Chara *chara, s32 player, const HsvColor *tint);
 void charaLoad(Chara *chara);
 void *charaLoadFile(Chara *chara, char *ext);
 void *charaLoadRawFile(Chara *chara, char *ext);

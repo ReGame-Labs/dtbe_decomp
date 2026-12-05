@@ -15,7 +15,7 @@ void initEntityHeap(s32 size, void *base, HandleTable *handles) {
 
 /* Constructs an entity of a kind (ENTITY_KIND_*), alone in its list, with a handle. */
 Entity *entityInit(Entity *this, s32 kind) {
-    this->vtable = &ENTITY_VTABLE;
+    this->vtable = &ENTITY_VTABLE.entries;
     this->kind = kind;
     this->link.next = &this->link;
     this->link.prev = &this->link;
@@ -25,7 +25,7 @@ Entity *entityInit(Entity *this, s32 kind) {
 
 /* Destroys an entity: frees its handle and takes it out of its list. */
 void entityDestroy(Entity *this, s32 flags) {
-    this->vtable = &ENTITY_VTABLE;
+    this->vtable = &ENTITY_VTABLE.entries;
     handleTableRemove(ENTITY_HANDLES, this->handle);
     listRemove(&this->link);
     if (flags & DESTROY_FREE) {
@@ -260,4 +260,12 @@ void entityGroupAdd(EntityGroup *this, Entity *entity) {
     entityGroupAppend(this, entity);
 }
 
-INCLUDE_RODATA("main/nonmatchings/task/entity", ENTITY_VTABLE);
+const EntityVtableData ENTITY_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        { 0, 0, entityTick },
+        { 0, 0, entityDraw },
+        { 0, 0, entityDestroy },
+    },
+    VTABLE_END,
+};

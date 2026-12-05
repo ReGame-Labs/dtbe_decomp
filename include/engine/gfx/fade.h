@@ -21,7 +21,7 @@ typedef struct FadeControl {
 /* the priority of the fade task */
 #define FADE_CONTROL_PRIORITY 0xF000
 
-extern struct TaskVtable FADE_CONTROL_VTABLE; /* the virtual table of FadeControl */
+extern const struct TaskVtableData FADE_CONTROL_VTABLE; /* the virtual table of FadeControl */
 
 /* the task that fades the screen */
 extern struct FadeControl FADE_CONTROL;

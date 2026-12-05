@@ -37,12 +37,22 @@ typedef struct TitleImage {
     } wh;
 } TitleImage;
 
+/* a TitleImage as data: its tpage, its texture's u and v, its CLUT's place in VRAM and its size */
+#define TITLE_IMAGE(tpage, u, v, clutX, clutY, w, h) \
+    { (tpage), { 0, 0 }, { (u) | ((v) << 8) | ((u32)getClut(clutX, clutY) << 16) }, { (w) | ((h) << 16) } }
+
 /* The constructor of StepperGroup (engine/menu/stepper.h), a C++ class, as the C of title.bin calls it (inCharge
  * 1: it builds the virtual base too). */
 void *stepperGroupInit(void *group, s32 inCharge, const void *buttons);
 
 /* The destructor of StepperGroup (engine/menu/stepper.h), a C++ class, as the C of title.bin calls it. */
 void stepperGroupDestroy(void *group, s32 flags) __asm__("_._12StepperGroup");
+
+/* Stepper's own methods (engine/menu/stepper.h), as the virtual tables of title.bin's C point at them */
+void stepperBlur(void *stepper, s32 arg);
+void stepperStepUp(void *stepper, s32 arg, s32 held, u32 buttons);
+void stepperStepDown(void *stepper, s32 arg, s32 held, u32 buttons);
+void stepperRefresh(void *stepper, s32 arg);
 
 /* A character model of the title (TitleChara_init, TITLE_CHARA_VTABLE): character 0x18's model seen by
  * camera, which the character select and the guide show. It blinks, moves its mouth while its voice plays
@@ -217,6 +227,12 @@ typedef struct TickTaskVtable {
     /* 0x20 */ VtableEntry tick;
 } TickTaskVtable;
 
+/* a TickTask virtual table as defined in C, with g++'s zero entry at the end */
+typedef struct TickTaskVtableData {
+    /* 0x00 */ TickTaskVtable entries;
+    /* 0x28 */ VtableEntry end;
+} TickTaskVtableData;
+
 typedef struct TickTask {
     /* 0x00 */ ListNode link; /* Task's fields (engine/task/task.h), with this virtual table type */
     /* 0x08 */ char *name;
@@ -224,7 +240,7 @@ typedef struct TickTask {
     /* 0x10 */ s32 priority;
     /* 0x14 */ struct Scheduler *scheduler;
     /* 0x18 */ s32 killed;
-    /* 0x1C */ TickTaskVtable *vtable;
+    /* 0x1C */ const TickTaskVtable *vtable;
     /* 0x20 */ s32 updateArg; /* the argument of the last update */
 } TickTask;
 #endif

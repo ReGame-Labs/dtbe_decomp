@@ -11,10 +11,10 @@
 #include "engine/gfx/lights.h"
 
 void Wormmon_spawnSpecial1Hitbox(Fighter *this, s32 arg);
-extern FaceEntry WORMMON_FACES[];
-extern VtableEntry WORMMON_SPECIAL1_HITBOX_HIT_VTABLE[];
-extern EntityVtable WORMMON_SPECIAL1_HITBOX_VTABLE;
-extern EntityVtable WORMMON_VTABLE;
+extern const FaceEntry WORMMON_FACES[];
+extern const VtableEntry WORMMON_SPECIAL1_HITBOX_HIT_VTABLE[];
+extern const EntityVtableData WORMMON_SPECIAL1_HITBOX_VTABLE;
+extern const FighterVtableData WORMMON_VTABLE;
 struct WormmonSpecial1Hitbox *WormmonSpecial1Hitbox_init(struct WormmonSpecial1Hitbox *this, Fighter *fighter,
                                                          Vec3 *position, Vec3 *velocity, Fight *fight);
 struct WormmonGuardEffect *WormmonGuardEffect_init(struct WormmonGuardEffect *this, Fighter *fighter,
@@ -23,7 +23,7 @@ struct WormmonGuardEffect *WormmonGuardEffect_init(struct WormmonGuardEffect *th
 /* Builds Wormmon: a Fighter with its own vtable and faces, no guard effect out. */
 Wormmon *Wormmon_init(Wormmon *this) {
     Fighter_init(&this->base);
-    this->base.entity.vtable = &WORMMON_VTABLE;
+    this->base.entity.vtable = &WORMMON_VTABLE.entries.entity;
     Fighter_setFaceTable(&this->base, WORMMON_FACES);
     this->guardEffectActive = 0;
     return this;
@@ -31,7 +31,7 @@ Wormmon *Wormmon_init(Wormmon *this) {
 
 /* Wormmon's destructor. */
 void Wormmon_destroy(Entity *this, s32 flags) {
-    this->vtable = &WORMMON_VTABLE;
+    this->vtable = &WORMMON_VTABLE.entries.entity;
     Fighter_destroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -127,15 +127,16 @@ void Wormmon_special1(Fighter *this, s32 frame) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/wormmon", D_8006C4AC);
-INCLUDE_RODATA("game/nonmatchings/fighters/wormmon", D_8006C4B4);
-INCLUDE_RODATA("game/nonmatchings/fighters/wormmon", D_8006C4BC);
-INCLUDE_RODATA("game/nonmatchings/fighters/wormmon", D_8006C4C4);
-INCLUDE_RODATA("game/nonmatchings/fighters/wormmon", D_8006C4CC);
-INCLUDE_RODATA("game/nonmatchings/fighters/wormmon", D_8006C4D4);
-INCLUDE_RODATA("game/nonmatchings/fighters/wormmon", D_8006C4DC);
-INCLUDE_RODATA("game/nonmatchings/fighters/wormmon", D_8006C4EC);
-INCLUDE_RODATA("game/nonmatchings/fighters/wormmon", WORMMON_FACES);
+/* Wormmon's faces (Fighter_setFace): for each, the frame buffer rectangles it copies and where to. */
+const RECT D_8006C4AC = { 0x150, 0, 16, 53 };
+const RECT D_8006C4B4 = { 0x170, 0xF4, 16, 1 };
+const RECT D_8006C4BC = { 0x150, 0x9C, 16, 53 };
+const RECT D_8006C4C4 = { 0x160, 0xFF, 16, 1 };
+const RECT D_8006C4CC = { 0x140, 0x9C, 16, 53 };
+const RECT D_8006C4D4 = { 0x160, 0xFE, 16, 1 };
+const FaceMove D_8006C4DC[] = { { &D_8006C4AC, &D_8006C4BC }, { &D_8006C4B4, &D_8006C4C4 } };
+const FaceMove D_8006C4EC[] = { { &D_8006C4AC, &D_8006C4CC }, { &D_8006C4B4, &D_8006C4D4 } };
+const FaceEntry WORMMON_FACES[] = { { D_8006C4DC, 2 }, { D_8006C4EC, 2 } };
 
 void Wormmon_spawnSpecial2Trail(Fighter *this);
 
@@ -310,21 +311,24 @@ void Wormmon_airSpecial2(Fighter *this, s32 frame) {
     }
 }
 
-/* Wormmon_spawnSpecial2Trail's local table of three entries, copied whole from its constant (.rodata stays in asm). */
-typedef struct Unk8006C5FC {
+/* Wormmon_spawnSpecial2Trail's local table of three entries, copied whole from its constant. */
+typedef struct WormmonTrailPoints {
     TrailPoint entries[3];
-} Unk8006C5FC;
+} WormmonTrailPoints;
 
-extern Unk8006C5FC D_8006C5FC;
+/* the special move 2's trail: from point 18 0xA0 down, point 0 0x28 down, and point 3 */
+const WormmonTrailPoints WORMMON_SPECIAL2_TRAIL_POINTS = { {
+    { 0x12, { 0, -0xA0, 0, 0 }, { 0x80, 0x40, 0xFF, 0 } },
+    { 0, { 0, -0x28, 0, 0 }, { 0xFF, 0x80, 0xFF, 0 } },
+    { 3, { 0, 0, 0, 0 }, { 0x08, 0x08, 0x20, 0 } },
+} };
 
-INCLUDE_RODATA("game/nonmatchings/fighters/wormmon", D_8006C5FC);
-
-/* Spawns the special move 2's trail (a copy of D_8006C5FC, 3, 8, 23) and plays sound 0x102. */
+/* Spawns the special move 2's trail (a copy of WORMMON_SPECIAL2_TRAIL_POINTS, 3, 8, 23) and plays sound 0x102. */
 void Wormmon_spawnSpecial2Trail(Fighter *this) {
-    Unk8006C5FC table;
+    WormmonTrailPoints table;
     Entity *child;
 
-    table = D_8006C5FC;
+    table = WORMMON_SPECIAL2_TRAIL_POINTS;
     child = allocEntityMemory(0x690);
     if (child != NULL) {
         Trail_init(entityOperatorNewAt(0x690, child), this, table.entries, 3, 8, 23);
@@ -395,7 +399,7 @@ WormmonSpecial1Hitbox *WormmonSpecial1Hitbox_init(WormmonSpecial1Hitbox *this, F
     entityInit(&this->parts.entity, ENTITY_KIND_FIGHTER_OBJECT);
     Hit_init(&this->parts.base, fighter, 0x7A80F00, velocity, 2);
     this->parts.base.vtable = WORMMON_SPECIAL1_HITBOX_HIT_VTABLE;
-    this->parts.entity.vtable = &WORMMON_SPECIAL1_HITBOX_VTABLE;
+    this->parts.entity.vtable = &WORMMON_SPECIAL1_HITBOX_VTABLE.entries;
     CollisionSphere_init(&this->parts.part, position, 0, &this->parts.base);
     this->speed = vecGetLength((VECTOR *)velocity);
     this->count = 0;
@@ -452,7 +456,7 @@ void WormmonSpecial1Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
     this->base.vtable = WORMMON_SPECIAL1_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &WORMMON_SPECIAL1_HITBOX_VTABLE;
+    this->entity.vtable = &WORMMON_SPECIAL1_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -621,14 +625,14 @@ typedef struct WormmonSpecial1HitEffect {
     /* 0x000 */ TransformSphere base;
     /* 0x4A8 */ s16 vramY; /* Fighter_getVramY of the character */
 } WormmonSpecial1HitEffect;
-extern EntityVtable WORMMON_SPECIAL1_HIT_EFFECT_VTABLE;
+extern const EntityVtableData WORMMON_SPECIAL1_HIT_EFFECT_VTABLE;
 
 /* Constructs the special move 1's hit effect for fighter and owner: TransformSphere_init's entity, its width cut to
  * 5/6. */
 WormmonSpecial1HitEffect *WormmonSpecial1HitEffect_init(WormmonSpecial1HitEffect *this, Fighter *fighter,
                                                         BattleSide *owner) {
     TransformSphere_init(&this->base, owner);
-    this->base.entity.vtable = &WORMMON_SPECIAL1_HIT_EFFECT_VTABLE;
+    this->base.entity.vtable = &WORMMON_SPECIAL1_HIT_EFFECT_VTABLE.entries;
     this->vramY = Fighter_getVramY(fighter);
     this->base.width = this->base.width * 5 / 6;
     return this;
@@ -747,13 +751,13 @@ typedef struct WormmonGuardEffect {
     /* 0x48 */ s32 scale;       /* of the rectangle, in 4096ths; 0 draws nothing */
 } WormmonGuardEffect;
 
-extern EntityVtable WORMMON_GUARD_EFFECT_VTABLE;
+extern const EntityVtableData WORMMON_GUARD_EFFECT_VTABLE;
 
 /* Builds the guard effect for fighter: it keeps its handle and facing, and sits 200 in front of it and 0x84 up when
  * standing (crouching 0), 0xE8 in front and 0x60 up when crouching (1), 0x80 toward the camera. */
 WormmonGuardEffect *WormmonGuardEffect_init(WormmonGuardEffect *this, Fighter *fighter, s32 crouching) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &WORMMON_GUARD_EFFECT_VTABLE;
+    this->entity.vtable = &WORMMON_GUARD_EFFECT_VTABLE.entries;
     this->handle = entityGetHandle(&fighter->entity);
     this->facing = Fighter_getFacing(fighter);
     {
@@ -775,7 +779,7 @@ WormmonGuardEffect *WormmonGuardEffect_init(WormmonGuardEffect *this, Fighter *f
 
 /* The guard effect's destructor: clears the character's guardEffectActive, so that it can make another. */
 void WormmonGuardEffect_destroy(WormmonGuardEffect *this, s32 flags) {
-    this->entity.vtable = &WORMMON_GUARD_EFFECT_VTABLE;
+    this->entity.vtable = &WORMMON_GUARD_EFFECT_VTABLE.entries;
     this->fighter->guardEffectActive = 0;
     entityDestroy(&this->entity, 0);
     if (flags & DESTROY_FREE) {
@@ -832,15 +836,25 @@ void WormmonGuardEffect_tick(WormmonGuardEffect *this) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/wormmon", D_8006C644);
-INCLUDE_RODATA("game/nonmatchings/fighters/wormmon", D_8006C664);
-
-extern SVECTOR D_8006C644[4];
-extern SVECTOR D_8006C664[4];
+/* the guard effect's rectangle facing right: 400 behind the position, 150 up and down */
+const SVECTOR WORMMON_GUARD_EFFECT_CORNERS_RIGHT[4] = {
+    { -0x190, -0x96, 0, 0 },
+    { 0, -0x96, 0, 0 },
+    { -0x190, 0x96, 0, 0 },
+    { 0, 0x96, 0, 0 },
+};
+/* the same facing left */
+const SVECTOR WORMMON_GUARD_EFFECT_CORNERS_LEFT[4] = {
+    { 0x190, -0x96, 0, 0 },
+    { 0, -0x96, 0, 0 },
+    { 0x190, 0x96, 0, 0 },
+    { 0, 0x96, 0, 0 },
+};
 
 /* Draws the guard's effect when scale is non-zero: the 64 by 48 picture at (0, 0) of the texture page at
  * (0x1C0, vramY) with CLUT (0x1C0, vramY + 0x7F), shaded 0x606060 and semi-transparent, on the rectangle extending
- * 400 behind the position (D_8006C644 facing right, D_8006C664 facing left) and 150 up and down, scaled by scale. */
+ * 400 behind the position (WORMMON_GUARD_EFFECT_CORNERS_RIGHT facing right, WORMMON_GUARD_EFFECT_CORNERS_LEFT facing
+ * left) and 150 up and down, scaled by scale. */
 void WormmonGuardEffect_draw(WormmonGuardEffect *this, Camera *camera) {
     MatrixWords m;
     PolyFT4Shape shape;
@@ -861,15 +875,15 @@ void WormmonGuardEffect_draw(WormmonGuardEffect *this, Camera *camera) {
         setModelMatrix(&m.m);
         shape.flags = 0;
         if (this->facing > 0) {
-            shape.corners[0] = D_8006C644;
-            shape.corners[1] = &D_8006C644[1];
-            shape.corners[2] = &D_8006C644[2];
-            shape.corners[3] = &D_8006C644[3];
+            shape.corners[0] = WORMMON_GUARD_EFFECT_CORNERS_RIGHT;
+            shape.corners[1] = &WORMMON_GUARD_EFFECT_CORNERS_RIGHT[1];
+            shape.corners[2] = &WORMMON_GUARD_EFFECT_CORNERS_RIGHT[2];
+            shape.corners[3] = &WORMMON_GUARD_EFFECT_CORNERS_RIGHT[3];
         } else {
-            shape.corners[0] = D_8006C664;
-            shape.corners[1] = &D_8006C664[1];
-            shape.corners[2] = &D_8006C664[2];
-            shape.corners[3] = &D_8006C664[3];
+            shape.corners[0] = WORMMON_GUARD_EFFECT_CORNERS_LEFT;
+            shape.corners[1] = &WORMMON_GUARD_EFFECT_CORNERS_LEFT[1];
+            shape.corners[2] = &WORMMON_GUARD_EFFECT_CORNERS_LEFT[2];
+            shape.corners[3] = &WORMMON_GUARD_EFFECT_CORNERS_LEFT[3];
         }
         shape.color = 0x606060;
         UV_BYTES(shape.uv0)[0] = 0;
@@ -896,8 +910,83 @@ void WormmonSpecial1HitEffect_destroy(Entity *this, s32 flags) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/wormmon", WORMMON_GUARD_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/wormmon", WORMMON_SPECIAL1_HITBOX_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/wormmon", WORMMON_SPECIAL1_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/wormmon", WORMMON_SPECIAL1_HIT_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/wormmon", WORMMON_VTABLE);
+const EntityVtableData WORMMON_GUARD_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, WormmonGuardEffect_tick),
+        VTABLE_ENTRY(0, WormmonGuardEffect_draw),
+        VTABLE_ENTRY(0, WormmonGuardEffect_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry WORMMON_SPECIAL1_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, WormmonSpecial1Hitbox_hit),
+    VTABLE_ENTRY(-0x18, WormmonSpecial1Hitbox_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData WORMMON_SPECIAL1_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, WormmonSpecial1Hitbox_tick),
+        VTABLE_ENTRY(0, WormmonSpecial1Hitbox_draw),
+        VTABLE_ENTRY(0, WormmonSpecial1Hitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData WORMMON_SPECIAL1_HIT_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, WormmonSpecial1HitEffect_tick),
+        VTABLE_ENTRY(0, WormmonSpecial1HitEffect_draw),
+        VTABLE_ENTRY(0, WormmonSpecial1HitEffect_destroy),
+    },
+    VTABLE_END,
+};
+
+const FighterVtableData WORMMON_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, Fighter_tick),
+            VTABLE_ENTRY(0, Fighter_draw),
+            VTABLE_ENTRY(0, Wormmon_destroy),
+        },
+        VTABLE_ENTRY(0, Fighter_endMove),
+        VTABLE_ENTRY(0, Fighter_hitOpponent),
+        VTABLE_ENTRY(0, Fighter_handleInput),
+        VTABLE_ENTRY(0, Fighter_intro),
+        VTABLE_ENTRY(0, Fighter_getUp),
+        VTABLE_ENTRY(0, Fighter_walkLeft),
+        VTABLE_ENTRY(0, Fighter_walkRight),
+        VTABLE_ENTRY(0, Fighter_dashLeft),
+        VTABLE_ENTRY(0, Fighter_dashRight),
+        VTABLE_ENTRY(0, Fighter_jump),
+        VTABLE_ENTRY(0, Fighter_crouch),
+        VTABLE_ENTRY(0, Wormmon_guard),
+        VTABLE_ENTRY(0, Wormmon_crouchGuard),
+        VTABLE_ENTRY(0, Fighter_dizzy),
+        VTABLE_ENTRY(0, Fighter_flinch),
+        VTABLE_ENTRY(0, Fighter_airFlinch),
+        VTABLE_ENTRY(0, Fighter_attack1),
+        VTABLE_ENTRY(0, Fighter_attack2),
+        VTABLE_ENTRY(0, Fighter_attack3),
+        VTABLE_ENTRY(0, Wormmon_upAttack),
+        VTABLE_ENTRY(0, Fighter_dashAttack),
+        VTABLE_ENTRY(0, Fighter_crouchAttack),
+        VTABLE_ENTRY(0, Wormmon_throw),
+        VTABLE_ENTRY(0, Wormmon_special1),
+        VTABLE_ENTRY(0, Wormmon_special2),
+        VTABLE_ENTRY(0, Fighter_special3),
+        VTABLE_ENTRY(0, Fighter_airSpecial3),
+        VTABLE_ENTRY(0, Fighter_airAttack),
+        VTABLE_ENTRY(0, Wormmon_airUpAttack),
+        VTABLE_ENTRY(0, Fighter_airSideAttack),
+        VTABLE_ENTRY(0, Wormmon_airSpecial1),
+        VTABLE_ENTRY(0, Wormmon_airSpecial2),
+    },
+    VTABLE_END,
+};

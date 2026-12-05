@@ -43,6 +43,13 @@ typedef struct TaskVtable {
     /* 0x18 */ VtableEntryS32 survives; /* (Task *): whether killing it leaves it running */
 } TaskVtable;
 
+/* a Task virtual table as defined in C: the entries its objects point at, then the zero entry g++ ends
+ * a virtual table with */
+typedef struct TaskVtableData {
+    /* 0x00 */ TaskVtable entries;
+    /* 0x20 */ VtableEntry end;
+} TaskVtableData;
+
 /* Something run every frame by a Scheduler; the base class of the game's tasks. */
 typedef struct Task {
     /* 0x00 */ ListNode link;
@@ -51,7 +58,7 @@ typedef struct Task {
     /* 0x10 */ s32 priority;
     /* 0x14 */ struct Scheduler *scheduler;
     /* 0x18 */ s32 killed;
-    /* 0x1C */ TaskVtable *vtable;
+    /* 0x1C */ const TaskVtable *vtable;
 } Task;
 
 #endif /* __cplusplus */
@@ -69,7 +76,7 @@ EXTERN_C_BEGIN
 
 #ifndef __cplusplus
 /* the virtual table of Task */
-extern TaskVtable TASK_VTABLE;
+extern const TaskVtableData TASK_VTABLE;
 
 Task *taskInit(Task *task, s32 priority, char *name);
 /* Task's destructor, by g++'s name for it */

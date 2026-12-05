@@ -11,11 +11,40 @@
 #include "engine/math/sin_cos.h"
 #include "gte.h"
 
-extern FaceEntry PATAMON_FACES[];
-extern EntityVtable PATAMON_SPECIAL2_EFFECT_VTABLE;
-extern EntityVtable PATAMON_SPECIAL1_EFFECT_VTABLE;
-extern EntityVtable PATAMON_VTABLE;
-extern s16 PATAMON_THROW_OFFSETS[][4];
+extern const FaceEntry PATAMON_FACES[];
+extern const EntityVtableData PATAMON_SPECIAL2_EFFECT_VTABLE;
+extern const EntityVtableData PATAMON_SPECIAL1_EFFECT_VTABLE;
+extern const FighterVtableData PATAMON_VTABLE;
+
+/* By the thrown character: where Patamon_throw holds it, an (x, y) offset when the two face opposite ways, then one
+ * when they face the same way. */
+s16 PATAMON_THROW_OFFSETS[CHARACTER_COUNT][4] = {
+    { 0x4C, 0xC0, 0, 0xC0 },       /* AGUMON */
+    { 0x66, 0x1D9, 0, 0x1D9 },     /* DUKEMON */
+    { 0x33, 0xC0, 0, 0xC0 },       /* GABUMON */
+    { 0xA6, 0xF3, -0x66, 0xF3 },   /* GUILMON */
+    { 0xB3, 0x166, 0x19, 0x100 },  /* HOLYDRAMON */
+    { 0x33, 0x18C, 0, 0x18C },     /* IMPERIALDRAMON */
+    { 0x33, 0x18C, 0, 0x18C },     /* IMPERIALDRAMON_PALADIN_MODE */
+    { 0xC, 0xCC, 0x33, 0xCC },     /* IMPMON */
+    { 0x73, 0x1A6, -0x33, 0x1A6 }, /* BEELZEBUMON */
+    { 0xC0, 0x1CC, 0x33, 0x119 },  /* METALGARURUMON */
+    { 0x59, 0x1B3, -0x33, 0x1B3 }, /* OMEGAMON */
+    { 0x26, 0x87, 0x26, 0x87 },    /* PATAMON */
+    { 0x59, 0x14C, -0x2E, 0x14C }, /* RENAMON */
+    { 0x26, 0x199, 0, 0x199 },     /* SAKUYAMON */
+    { 0, 0x1A6, 0, 0x1A6 },        /* SAINTGARGOMON */
+    { 0x66, 0x1A6, -0x19, 0x1A6 }, /* SERAPHIMON */
+    { -0x33, 0x166, 0x66, 0x166 }, /* STINGMON */
+    { 0xC, 0xCC, 0xC, 0xCC },      /* TAILMON */
+    { 0x26, 0xB3, 0xC, 0xB3 },     /* TERRIERMON */
+    { 0x4C, 0xB3, -0xC, 0xB3 },    /* V_MON */
+    { 0x8C, 0x59, -0x40, 0x59 },   /* WORMMON */
+    { 0xC, 0x199, 0x19, 0x199 },   /* WARGREYMON */
+    { 0x99, 0x200, -0x66, 0x200 }, /* GOKUMON */
+    { 0xC, 0x199, 0x19, 0x199 },   /* BLACKWARGREYMON */
+};
+
 extern const VECTOR D_8006A774;
 void Patamon_moveAlongLine(Patamon *this, Fighter *fighter);
 struct PatamonSpecial1Hitbox *PatamonSpecial1Hitbox_init(struct PatamonSpecial1Hitbox *this, Fighter *fighter,
@@ -24,7 +53,7 @@ struct PatamonSpecial1Hitbox *PatamonSpecial1Hitbox_init(struct PatamonSpecial1H
 /* Builds Patamon: a Fighter with its own vtable and faces. */
 Patamon *Patamon_init(Patamon *this) {
     Fighter_init(&this->base);
-    this->base.entity.vtable = &PATAMON_VTABLE;
+    this->base.entity.vtable = &PATAMON_VTABLE.entries.entity;
     Fighter_setFaceTable(&this->base, PATAMON_FACES);
     this->special1Active = 0;
     return this;
@@ -32,7 +61,7 @@ Patamon *Patamon_init(Patamon *this) {
 
 /* Patamon's destructor. */
 void Patamon_destroy(Entity *this, s32 flags) {
-    this->vtable = &PATAMON_VTABLE;
+    this->vtable = &PATAMON_VTABLE.entries.entity;
     Fighter_destroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -489,7 +518,7 @@ void Patamon_spawnSpecial2Effect(Fighter *this) {
         Entity *e = entityOperatorNewAt(0x120, child);
 
         WarGreymonSpecial2Effect_init(e, this);
-        e->vtable = &PATAMON_SPECIAL2_EFFECT_VTABLE;
+        e->vtable = &PATAMON_SPECIAL2_EFFECT_VTABLE.entries;
     }
     Fighter_addEntity(this, child);
 }
@@ -511,7 +540,7 @@ typedef struct PatamonSpecial1Hitbox {
     /* 0xC4 */ u16 vramY; /* Fighter_getVramY of the fighter */
 } PatamonSpecial1Hitbox;
 
-extern EntityVtable PATAMON_SPECIAL1_HITBOX_VTABLE;
+extern const EntityVtableData PATAMON_SPECIAL1_HITBOX_VTABLE;
 
 /* Builds the special move 1 hitbox of fighter at position, moving by velocity: a sphere in its side's list of fight,
  * hitting 0x7A81AA0 with a knockback of 64 times velocity's x and as much up; it sets the fighter's
@@ -523,7 +552,7 @@ PatamonSpecial1Hitbox *PatamonSpecial1Hitbox_init(PatamonSpecial1Hitbox *this, F
     s32 vx, vy, vz;
 
     entityInit(&this->parts.entity, ENTITY_KIND_FIGHTER_OBJECT);
-    this->parts.entity.vtable = &PATAMON_SPECIAL1_HITBOX_VTABLE;
+    this->parts.entity.vtable = &PATAMON_SPECIAL1_HITBOX_VTABLE.entries;
     TrackedHit_init(&this->parts.unk18, fighter, 0x7A81AA0, (Vec3 *)velocity, 0);
     CollisionSphere_init(&this->parts.part, position, 0, &this->parts.unk18);
     knockback = *velocity;
@@ -567,7 +596,7 @@ PatamonSpecial1Hitbox *PatamonSpecial1Hitbox_init(PatamonSpecial1Hitbox *this, F
 void PatamonSpecial1Hitbox_destroy(PatamonSpecial1Hitbox *this, s32 flags) {
     ListNode *node;
 
-    this->parts.entity.vtable = &PATAMON_SPECIAL1_HITBOX_VTABLE;
+    this->parts.entity.vtable = &PATAMON_SPECIAL1_HITBOX_VTABLE.entries;
     this->fighter->special1Active = 0;
     Fighter_setSpecial1Cooldown(&this->fighter->base, 1);
     this->parts.part.vtable = COLLISION_SHAPE_VTABLE;
@@ -646,6 +675,7 @@ void PatamonSpecial1Hitbox_tick(PatamonSpecial1Hitbox *this) {
     this->ticks++;
 }
 
+void PatamonSpecial1Hitbox_draw(PatamonSpecial1Hitbox *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/patamon", PatamonSpecial1Hitbox_draw);
 
 /* The special move 1's effect (0x4C bytes), which the hitbox leaves every frame while it shrinks: a ring of 16
@@ -668,7 +698,7 @@ PatamonSpecial1Effect *PatamonSpecial1Effect_init(PatamonSpecial1Effect *this, V
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &PATAMON_SPECIAL1_EFFECT_VTABLE;
+    this->entity.vtable = &PATAMON_SPECIAL1_EFFECT_VTABLE.entries;
     x = position->vx;
     y = position->vy;
     z = position->vz;
@@ -689,7 +719,7 @@ PatamonSpecial1Effect *PatamonSpecial1Effect_init(PatamonSpecial1Effect *this, V
 
 /* The special move 1 effect's destructor. */
 void PatamonSpecial1Effect_destroy(Entity *this, s32 flags) {
-    this->vtable = &PATAMON_SPECIAL1_EFFECT_VTABLE;
+    this->vtable = &PATAMON_SPECIAL1_EFFECT_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -814,6 +844,7 @@ void PatamonSpecial1Effect_draw(PatamonSpecial1Effect *this, Camera *camera) {
     PRIM_BUFFER_FREE = packet;
 }
 
+void PatamonSpecial2Effect_draw(Entity *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/patamon", PatamonSpecial2Effect_draw);
 
 /* The special move 2's effect's destructor, which Patamon_spawnSpecial2Effect and PatamonSpecial2Effect_init install.
@@ -829,21 +860,95 @@ void PatamonSpecial2Effect_destroy(Entity *this, s32 flags) {
  * effect. */
 Entity *PatamonSpecial2Effect_init(Entity *this, Fighter *fighter) {
     WarGreymonSpecial2Effect_init(this, fighter);
-    this->vtable = &PATAMON_SPECIAL2_EFFECT_VTABLE;
+    this->vtable = &PATAMON_SPECIAL2_EFFECT_VTABLE.entries;
     return this;
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/patamon", D_8006A714);
-INCLUDE_RODATA("game/nonmatchings/fighters/patamon", D_8006A71C);
-INCLUDE_RODATA("game/nonmatchings/fighters/patamon", D_8006A724);
-INCLUDE_RODATA("game/nonmatchings/fighters/patamon", D_8006A72C);
-INCLUDE_RODATA("game/nonmatchings/fighters/patamon", D_8006A734);
-INCLUDE_RODATA("game/nonmatchings/fighters/patamon", D_8006A73C);
-INCLUDE_RODATA("game/nonmatchings/fighters/patamon", D_8006A744);
-INCLUDE_RODATA("game/nonmatchings/fighters/patamon", D_8006A754);
-INCLUDE_RODATA("game/nonmatchings/fighters/patamon", PATAMON_FACES);
-INCLUDE_RODATA("game/nonmatchings/fighters/patamon", D_8006A774);
-INCLUDE_RODATA("game/nonmatchings/fighters/patamon", PATAMON_SPECIAL2_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/patamon", PATAMON_SPECIAL1_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/patamon", PATAMON_SPECIAL1_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/patamon", PATAMON_VTABLE);
+/* Patamon's faces (Fighter_setFace): for each, the frame buffer rectangles it copies and where to. */
+const RECT D_8006A714 = { 0x140, 0, 12, 40 };
+const RECT D_8006A71C = { 0x140, 0xFA, 16, 1 };
+const RECT D_8006A724 = { 0x14C, 0x28, 12, 40 };
+const RECT D_8006A72C = { 0x140, 0xE8, 16, 1 };
+const RECT D_8006A734 = { 0x140, 0x28, 12, 40 };
+const RECT D_8006A73C = { 0x140, 0xE7, 16, 1 };
+const FaceMove D_8006A744[] = { { &D_8006A714, &D_8006A724 }, { &D_8006A71C, &D_8006A72C } };
+const FaceMove D_8006A754[] = { { &D_8006A714, &D_8006A734 }, { &D_8006A71C, &D_8006A73C } };
+const FaceEntry PATAMON_FACES[] = { { D_8006A744, 2 }, { D_8006A754, 2 } };
+/* the knockback of the throw's hit (Fighter_takeHit) */
+const VECTOR D_8006A774 = { 0, 0x100, 0, 0 };
+/* the methods of other classes these virtual tables keep */
+void WarGreymonSpecial2Effect_tick(Entity *this);
+
+const EntityVtableData PATAMON_SPECIAL2_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, WarGreymonSpecial2Effect_tick),
+        VTABLE_ENTRY(0, PatamonSpecial2Effect_draw),
+        VTABLE_ENTRY(0, PatamonSpecial2Effect_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData PATAMON_SPECIAL1_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, PatamonSpecial1Effect_tick),
+        VTABLE_ENTRY(0, PatamonSpecial1Effect_draw),
+        VTABLE_ENTRY(0, PatamonSpecial1Effect_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData PATAMON_SPECIAL1_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, PatamonSpecial1Hitbox_tick),
+        VTABLE_ENTRY(0, PatamonSpecial1Hitbox_draw),
+        VTABLE_ENTRY(0, PatamonSpecial1Hitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const FighterVtableData PATAMON_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, Fighter_tick),
+            VTABLE_ENTRY(0, Fighter_draw),
+            VTABLE_ENTRY(0, Patamon_destroy),
+        },
+        VTABLE_ENTRY(0, Patamon_endMove),
+        VTABLE_ENTRY(0, Fighter_hitOpponent),
+        VTABLE_ENTRY(0, Fighter_handleInput),
+        VTABLE_ENTRY(0, Patamon_intro),
+        VTABLE_ENTRY(0, Fighter_getUp),
+        VTABLE_ENTRY(0, Fighter_walkLeft),
+        VTABLE_ENTRY(0, Fighter_walkRight),
+        VTABLE_ENTRY(0, Fighter_dashLeft),
+        VTABLE_ENTRY(0, Fighter_dashRight),
+        VTABLE_ENTRY(0, Fighter_jump),
+        VTABLE_ENTRY(0, Fighter_crouch),
+        VTABLE_ENTRY(0, Fighter_guard),
+        VTABLE_ENTRY(0, Fighter_crouchGuard),
+        VTABLE_ENTRY(0, Fighter_dizzy),
+        VTABLE_ENTRY(0, Fighter_flinch),
+        VTABLE_ENTRY(0, Fighter_airFlinch),
+        VTABLE_ENTRY(0, Fighter_attack1),
+        VTABLE_ENTRY(0, Fighter_attack2),
+        VTABLE_ENTRY(0, Fighter_attack3),
+        VTABLE_ENTRY(0, Fighter_upAttack),
+        VTABLE_ENTRY(0, Fighter_dashAttack),
+        VTABLE_ENTRY(0, Fighter_crouchAttack),
+        VTABLE_ENTRY(0, Patamon_throw),
+        VTABLE_ENTRY(0, Patamon_special1),
+        VTABLE_ENTRY(0, Patamon_special2),
+        VTABLE_ENTRY(0, Fighter_special3),
+        VTABLE_ENTRY(0, Fighter_airSpecial3),
+        VTABLE_ENTRY(0, Fighter_airAttack),
+        VTABLE_ENTRY(0, Fighter_airUpAttack),
+        VTABLE_ENTRY(0, Fighter_airSideAttack),
+        VTABLE_ENTRY(0, Patamon_airSpecial1),
+        VTABLE_ENTRY(0, Fighter_airSpecial2),
+    },
+    VTABLE_END,
+};

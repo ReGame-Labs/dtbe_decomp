@@ -16,18 +16,18 @@
 Entity *ImperialdramonSpecial1Effect_init(Entity *this, Fighter *fighter, VECTOR *pos, Fight *fight);
 extern VECTOR D_800690E0;
 extern TrailPoint D_800690F0[];
-extern EntityVtable IMPERIALDRAMON_SPECIAL3_SPIRAL_VTABLE;
-extern VtableEntry IMPERIALDRAMON_SPECIAL3_HITBOX_HIT_VTABLE[];
-extern EntityVtable IMPERIALDRAMON_SPECIAL3_HITBOX_VTABLE;
-extern EntityVtable IMPERIALDRAMON_SPECIAL3_EFFECT_VTABLE;
-extern VtableEntry IMPERIALDRAMON_SPECIAL2_HITBOX_HIT_VTABLE[];
-extern EntityVtable IMPERIALDRAMON_SPECIAL2_HITBOX_VTABLE;
-extern EntityVtable IMPERIALDRAMON_SPECIAL1_EFFECT_VTABLE;
-extern VtableEntry IMPERIALDRAMON_SPECIAL1_HITBOX_HIT_VTABLE[];
-extern EntityVtable IMPERIALDRAMON_SPECIAL1_HITBOX_VTABLE;
-extern EntityVtable IMPERIALDRAMON_SPECIAL3_OPPONENT_SPARK_VTABLE;
-extern EntityVtable IMPERIALDRAMON_SPECIAL3_SPARK_VTABLE;
-extern EntityVtable IMPERIALDRAMON_VTABLE;
+extern const EntityVtableData IMPERIALDRAMON_SPECIAL3_SPIRAL_VTABLE;
+extern const VtableEntry IMPERIALDRAMON_SPECIAL3_HITBOX_HIT_VTABLE[];
+extern const EntityVtableData IMPERIALDRAMON_SPECIAL3_HITBOX_VTABLE;
+extern const EntityVtableData IMPERIALDRAMON_SPECIAL3_EFFECT_VTABLE;
+extern const VtableEntry IMPERIALDRAMON_SPECIAL2_HITBOX_HIT_VTABLE[];
+extern const EntityVtableData IMPERIALDRAMON_SPECIAL2_HITBOX_VTABLE;
+extern const EntityVtableData IMPERIALDRAMON_SPECIAL1_EFFECT_VTABLE;
+extern const VtableEntry IMPERIALDRAMON_SPECIAL1_HITBOX_HIT_VTABLE[];
+extern const EntityVtableData IMPERIALDRAMON_SPECIAL1_HITBOX_VTABLE;
+extern const EntityVtableData IMPERIALDRAMON_SPECIAL3_OPPONENT_SPARK_VTABLE;
+extern const EntityVtableData IMPERIALDRAMON_SPECIAL3_SPARK_VTABLE;
+extern const FighterVtableData IMPERIALDRAMON_VTABLE;
 
 /* The entity ImperialdramonSpecial1Effect_init constructs (virtual table IMPERIALDRAMON_SPECIAL1_EFFECT_VTABLE): ten
  * points scattered around a centre, each with an angle. */
@@ -64,7 +64,7 @@ extern VECTOR D_800690D0;
 /* Builds Imperialdramon: a Fighter with its own vtable and its hold state from 0x4A6 cleared. */
 Imperialdramon *Imperialdramon_init(Imperialdramon *this) {
     Fighter_init(&this->base);
-    this->base.entity.vtable = &IMPERIALDRAMON_VTABLE;
+    this->base.entity.vtable = &IMPERIALDRAMON_VTABLE.entries.entity;
     this->special3Parts = 0;
     this->holding = 0;
     this->hitPending = 0;
@@ -81,7 +81,7 @@ Imperialdramon *Imperialdramon_init(Imperialdramon *this) {
 
 /* Imperialdramon's destructor. */
 void Imperialdramon_destroy(Entity *this, s32 flags) {
-    this->vtable = &IMPERIALDRAMON_VTABLE;
+    this->vtable = &IMPERIALDRAMON_VTABLE.entries.entity;
     Fighter_destroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -434,13 +434,13 @@ typedef struct ImperialdramonSpecial3HitSpark {
     /* 0x48 */ u16 vramY; /* Fighter_getVramY of the fighter that spawns it */
 } ImperialdramonSpecial3HitSpark;
 
-extern EntityVtable IMPERIALDRAMON_SPECIAL3_HIT_SPARK_VTABLE;
+extern const EntityVtableData IMPERIALDRAMON_SPECIAL3_HIT_SPARK_VTABLE;
 
 /* The hit spark's constructor (ImperialdramonSpecial3HitSpark_init), which Imperialdramon_special3Hold has inline. */
 static inline void constructHitSpark(ImperialdramonSpecial3HitSpark *this, u16 vramY, Vec3 *position, VECTOR *unk,
                                      s32 unk3, u32 color) {
     HitSpark_init(&this->base, position, unk, unk3, color);
-    this->base.entity.vtable = &IMPERIALDRAMON_SPECIAL3_HIT_SPARK_VTABLE;
+    this->base.entity.vtable = &IMPERIALDRAMON_SPECIAL3_HIT_SPARK_VTABLE.entries;
     this->vramY = vramY;
 }
 
@@ -824,7 +824,7 @@ void Imperialdramon_spawnAttackBurst(Fighter *this) {
 Unk8008E9B4 *ImperialdramonSpecial3Spark_init(Unk8008E9B4 *this, Fighter *owner, Fight *fight, Vec3 *pos, s32 size) {
     Flare_init(&this->base, pos, size, 0xFFC080);
     /* The match depends on this order: vtable, unk54, life. */
-    this->base.entity.vtable = &IMPERIALDRAMON_SPECIAL3_SPARK_VTABLE;
+    this->base.entity.vtable = &IMPERIALDRAMON_SPECIAL3_SPARK_VTABLE.entries;
     this->unk54 = owner;
     this->base.life = 6;
     return this;
@@ -849,7 +849,7 @@ Unk8008E9B4 *ImperialdramonSpecial3OpponentSpark_init(Unk8008E9B4 *this, Fighter
                                                       s32 size) {
     Flare_init(&this->base, pos, size, 0xFFC080);
     /* The match depends on this order, as in ImperialdramonSpecial3Spark_init. */
-    this->base.entity.vtable = &IMPERIALDRAMON_SPECIAL3_OPPONENT_SPARK_VTABLE;
+    this->base.entity.vtable = &IMPERIALDRAMON_SPECIAL3_OPPONENT_SPARK_VTABLE.entries;
     this->unk54 = owner;
     this->base.life = 6;
     return this;
@@ -886,7 +886,7 @@ Entity *ImperialdramonSpecial1Hitbox_init(void *this, Fighter *fighter, Vec3 *po
     entityInit(this, ENTITY_KIND_FIGHTER_OBJECT);
     Hit_init(&h->parts.base, fighter, 0x5A81F33, velocity, 3);
     h->parts.base.vtable = IMPERIALDRAMON_SPECIAL1_HITBOX_HIT_VTABLE;
-    h->parts.entity.vtable = &IMPERIALDRAMON_SPECIAL1_HITBOX_VTABLE;
+    h->parts.entity.vtable = &IMPERIALDRAMON_SPECIAL1_HITBOX_VTABLE.entries;
     CollisionSphere_init(&h->parts.part, position, 0xF0, &h->parts.base);
     knockback = *(VECTOR *)velocity;
     knockback.vx <<= 6;
@@ -979,7 +979,7 @@ void ImperialdramonSpecial1Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
     this->base.vtable = IMPERIALDRAMON_SPECIAL1_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &IMPERIALDRAMON_SPECIAL1_HITBOX_VTABLE;
+    this->entity.vtable = &IMPERIALDRAMON_SPECIAL1_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -1070,6 +1070,7 @@ void ImperialdramonSpecial1Hitbox_hit(UnkPartsEntity38 *this, CollisionSphere *s
     }
 }
 
+void ImperialdramonSpecial1Hitbox_draw(ImperialdramonSpecial1Hitbox *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/imperialdramon", ImperialdramonSpecial1Hitbox_draw);
 
 /* Constructs the special move 1 effect for fighter in fight at pos (unk20 0xF00 on the ground, 0xC00 when pos->pad is
@@ -1082,7 +1083,7 @@ Entity *ImperialdramonSpecial1Effect_init(Entity *this, Fighter *fighter, VECTOR
     long *pz, *py, *px;
 
     entityInit(this, 0);
-    e->entity.vtable = &IMPERIALDRAMON_SPECIAL1_EFFECT_VTABLE;
+    e->entity.vtable = &IMPERIALDRAMON_SPECIAL1_EFFECT_VTABLE.entries;
     e->vramY = Fighter_getVramY(fighter);
     e->fighter = fighter;
     e->fight = fight;
@@ -1153,7 +1154,7 @@ Entity *ImperialdramonSpecial1Effect_init(Entity *this, Fighter *fighter, VECTOR
 
 /* The special move 1 effect's destructor. */
 void ImperialdramonSpecial1Effect_destroy(Entity *this, s32 flags) {
-    this->vtable = &IMPERIALDRAMON_SPECIAL1_EFFECT_VTABLE;
+    this->vtable = &IMPERIALDRAMON_SPECIAL1_EFFECT_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1404,7 +1405,7 @@ Entity *ImperialdramonSpecial2Hitbox_init(void *this, Fighter *fighter, Vec3 *po
     entityInit(this, 0);
     Hit_init(&h->parts.base, fighter, 0x5AC118C, velocity, 3);
     h->parts.base.vtable = IMPERIALDRAMON_SPECIAL2_HITBOX_HIT_VTABLE;
-    h->parts.entity.vtable = &IMPERIALDRAMON_SPECIAL2_HITBOX_VTABLE;
+    h->parts.entity.vtable = &IMPERIALDRAMON_SPECIAL2_HITBOX_VTABLE.entries;
     CollisionSphere_init(&h->parts.part, position, 0x80, &h->parts.base);
     knockback = *(VECTOR *)velocity;
     off = &offset;
@@ -1451,7 +1452,7 @@ void ImperialdramonSpecial2Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
     this->base.vtable = IMPERIALDRAMON_SPECIAL2_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &IMPERIALDRAMON_SPECIAL2_HITBOX_VTABLE;
+    this->entity.vtable = &IMPERIALDRAMON_SPECIAL2_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -1612,7 +1613,7 @@ Entity *ImperialdramonSpecial3Effect_init(void *this, Fighter *fighter, Vec3 *po
     ImperialdramonSpecial3Effect *p;
 
     entityInit(this, 0);
-    e->entity.vtable = &IMPERIALDRAMON_SPECIAL3_EFFECT_VTABLE;
+    e->entity.vtable = &IMPERIALDRAMON_SPECIAL3_EFFECT_VTABLE.entries;
     e->vramY = Fighter_getVramY(fighter);
     e->brightness[0] = 0x80;
     e->fighter = fighter;
@@ -1682,7 +1683,7 @@ Entity *ImperialdramonSpecial3Effect_init(void *this, Fighter *fighter, Vec3 *po
 
 /* The special move 3 effect's destructor. */
 void ImperialdramonSpecial3Effect_destroy(Entity *this, s32 flags) {
-    this->vtable = &IMPERIALDRAMON_SPECIAL3_EFFECT_VTABLE;
+    this->vtable = &IMPERIALDRAMON_SPECIAL3_EFFECT_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1794,6 +1795,7 @@ void ImperialdramonSpecial3Effect_tick(ImperialdramonSpecial3Effect *this) {
     this->timer++;
 }
 
+void ImperialdramonSpecial3Effect_draw(ImperialdramonSpecial3Effect *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/imperialdramon", ImperialdramonSpecial3Effect_draw);
 
 /* The special move 3's hitbox (0xAC bytes): parts that move from position by velocity every frame until they have gone
@@ -1818,7 +1820,7 @@ ImperialdramonSpecial3Hitbox *ImperialdramonSpecial3Hitbox_init(ImperialdramonSp
     entityInit(&this->parts.entity, ENTITY_KIND_FIGHTER_OBJECT);
     Hit_init(&this->parts.base, fighter, 0x45B03000, knockback, 2);
     this->parts.base.vtable = IMPERIALDRAMON_SPECIAL3_HITBOX_HIT_VTABLE;
-    this->parts.entity.vtable = &IMPERIALDRAMON_SPECIAL3_HITBOX_VTABLE;
+    this->parts.entity.vtable = &IMPERIALDRAMON_SPECIAL3_HITBOX_VTABLE.entries;
     CollisionSphere_init(&this->parts.part, position, 0x180, &this->parts.base);
     this->owner = (Imperialdramon *)fighter;
     /* vecGetLength reads only the first three words */
@@ -1861,7 +1863,7 @@ void ImperialdramonSpecial3Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
     this->base.vtable = IMPERIALDRAMON_SPECIAL3_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &IMPERIALDRAMON_SPECIAL3_HITBOX_VTABLE;
+    this->entity.vtable = &IMPERIALDRAMON_SPECIAL3_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -2005,7 +2007,7 @@ ImperialdramonSpecial3Spiral *ImperialdramonSpecial3Spiral_init(ImperialdramonSp
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &IMPERIALDRAMON_SPECIAL3_SPIRAL_VTABLE;
+    this->entity.vtable = &IMPERIALDRAMON_SPECIAL3_SPIRAL_VTABLE.entries;
     this->vramY = Fighter_getVramY(fighter);
     this->fighter = fighter;
     this->age = 0;
@@ -2024,7 +2026,7 @@ ImperialdramonSpecial3Spiral *ImperialdramonSpecial3Spiral_init(ImperialdramonSp
 
 /* The spiral's destructor. */
 void ImperialdramonSpecial3Spiral_destroy(Entity *this, s32 flags) {
-    this->vtable = &IMPERIALDRAMON_SPECIAL3_SPIRAL_VTABLE;
+    this->vtable = &IMPERIALDRAMON_SPECIAL3_SPIRAL_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -2163,7 +2165,7 @@ void ImperialdramonSpecial3OpponentSpark_destroy(Entity *this, s32 flags) {
 /* A copy of the destructor of the entity class of vtable HIT_SPARK_VTABLE, which HitSpark_init
  * installs: game has 2 identical ones. */
 void ImperialdramonSpecial3HitSpark_destroy(Entity *this, s32 flags) {
-    this->vtable = &HIT_SPARK_VTABLE;
+    this->vtable = &HIT_SPARK_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -2176,20 +2178,165 @@ ImperialdramonSpecial3HitSpark *ImperialdramonSpecial3HitSpark_init(Imperialdram
     /* The match depends on HitSpark_init being declared to return this (it does): its v0 sends the vtable to v1. */
     HitSpark_init(&this->base, position, unk, unk3, color); /* the base class constructor */
     this->vramY = vramY;
-    this->base.entity.vtable = &IMPERIALDRAMON_SPECIAL3_HIT_SPARK_VTABLE;
+    this->base.entity.vtable = &IMPERIALDRAMON_SPECIAL3_HIT_SPARK_VTABLE.entries;
     return this;
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", IMPERIALDRAMON_SPECIAL3_HIT_SPARK_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", IMPERIALDRAMON_SPECIAL3_SPIRAL_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", IMPERIALDRAMON_SPECIAL3_HITBOX_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", IMPERIALDRAMON_SPECIAL3_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", IMPERIALDRAMON_SPECIAL3_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", IMPERIALDRAMON_SPECIAL2_HITBOX_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", IMPERIALDRAMON_SPECIAL2_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", IMPERIALDRAMON_SPECIAL1_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", IMPERIALDRAMON_SPECIAL1_HITBOX_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", IMPERIALDRAMON_SPECIAL1_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", IMPERIALDRAMON_SPECIAL3_OPPONENT_SPARK_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", IMPERIALDRAMON_SPECIAL3_SPARK_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", IMPERIALDRAMON_VTABLE);
+/* the methods of other classes these virtual tables keep */
+void Flare_draw(Flare *this, Camera *camera);
+void HitSpark_tick(HitSpark *this);
+
+const EntityVtableData IMPERIALDRAMON_SPECIAL3_HIT_SPARK_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, HitSpark_tick),
+        VTABLE_ENTRY(0, ImperialdramonSpecial3HitSpark_draw),
+        VTABLE_ENTRY(0, ImperialdramonSpecial3HitSpark_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData IMPERIALDRAMON_SPECIAL3_SPIRAL_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, ImperialdramonSpecial3Spiral_tick),
+        VTABLE_ENTRY(0, ImperialdramonSpecial3Spiral_draw),
+        VTABLE_ENTRY(0, ImperialdramonSpecial3Spiral_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry IMPERIALDRAMON_SPECIAL3_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, ImperialdramonSpecial3Hitbox_hit),
+    VTABLE_ENTRY(-0x18, ImperialdramonSpecial3Hitbox_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData IMPERIALDRAMON_SPECIAL3_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, ImperialdramonSpecial3Hitbox_tick),
+        VTABLE_ENTRY(0, entityDraw),
+        VTABLE_ENTRY(0, ImperialdramonSpecial3Hitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData IMPERIALDRAMON_SPECIAL3_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, ImperialdramonSpecial3Effect_tick),
+        VTABLE_ENTRY(0, ImperialdramonSpecial3Effect_draw),
+        VTABLE_ENTRY(0, ImperialdramonSpecial3Effect_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry IMPERIALDRAMON_SPECIAL2_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, ImperialdramonSpecial2Hitbox_hit),
+    VTABLE_ENTRY(-0x18, ImperialdramonSpecial2Hitbox_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData IMPERIALDRAMON_SPECIAL2_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, ImperialdramonSpecial2Hitbox_tick),
+        VTABLE_ENTRY(0, ImperialdramonSpecial2Hitbox_draw),
+        VTABLE_ENTRY(0, ImperialdramonSpecial2Hitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData IMPERIALDRAMON_SPECIAL1_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, ImperialdramonSpecial1Effect_tick),
+        VTABLE_ENTRY(0, ImperialdramonSpecial1Effect_draw),
+        VTABLE_ENTRY(0, ImperialdramonSpecial1Effect_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry IMPERIALDRAMON_SPECIAL1_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, ImperialdramonSpecial1Hitbox_hit),
+    VTABLE_ENTRY(-0x18, ImperialdramonSpecial1Hitbox_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData IMPERIALDRAMON_SPECIAL1_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, ImperialdramonSpecial1Hitbox_tick),
+        VTABLE_ENTRY(0, ImperialdramonSpecial1Hitbox_draw),
+        VTABLE_ENTRY(0, ImperialdramonSpecial1Hitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData IMPERIALDRAMON_SPECIAL3_OPPONENT_SPARK_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, Flare_tick),
+        VTABLE_ENTRY(0, Flare_draw),
+        VTABLE_ENTRY(0, ImperialdramonSpecial3OpponentSpark_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData IMPERIALDRAMON_SPECIAL3_SPARK_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, ImperialdramonSpecial3Spark_tick),
+        VTABLE_ENTRY(0, Flare_draw),
+        VTABLE_ENTRY(0, ImperialdramonSpecial3Spark_destroy),
+    },
+    VTABLE_END,
+};
+
+const FighterVtableData IMPERIALDRAMON_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, Fighter_tick),
+            VTABLE_ENTRY(0, Fighter_draw),
+            VTABLE_ENTRY(0, Imperialdramon_destroy),
+        },
+        VTABLE_ENTRY(0, Imperialdramon_endMove),
+        VTABLE_ENTRY(0, Fighter_hitOpponent),
+        VTABLE_ENTRY(0, Fighter_handleInput),
+        VTABLE_ENTRY(0, Fighter_intro),
+        VTABLE_ENTRY(0, Fighter_getUp),
+        VTABLE_ENTRY(0, Fighter_walkLeft),
+        VTABLE_ENTRY(0, Fighter_walkRight),
+        VTABLE_ENTRY(0, Fighter_dashLeft),
+        VTABLE_ENTRY(0, Fighter_dashRight),
+        VTABLE_ENTRY(0, Fighter_jump),
+        VTABLE_ENTRY(0, Fighter_crouch),
+        VTABLE_ENTRY(0, Fighter_guard),
+        VTABLE_ENTRY(0, Fighter_crouchGuard),
+        VTABLE_ENTRY(0, Fighter_dizzy),
+        VTABLE_ENTRY(0, Fighter_flinch),
+        VTABLE_ENTRY(0, Fighter_airFlinch),
+        VTABLE_ENTRY(0, Imperialdramon_attack1),
+        VTABLE_ENTRY(0, Imperialdramon_attack2),
+        VTABLE_ENTRY(0, Imperialdramon_attack3),
+        VTABLE_ENTRY(0, Imperialdramon_upAttack),
+        VTABLE_ENTRY(0, Imperialdramon_dashAttack),
+        VTABLE_ENTRY(0, Fighter_crouchAttack),
+        VTABLE_ENTRY(0, Imperialdramon_throw),
+        VTABLE_ENTRY(0, Imperialdramon_special1),
+        VTABLE_ENTRY(0, Imperialdramon_special2),
+        VTABLE_ENTRY(0, Imperialdramon_special3),
+        VTABLE_ENTRY(0, Fighter_airSpecial3),
+        VTABLE_ENTRY(0, Fighter_airAttack),
+        VTABLE_ENTRY(0, Imperialdramon_airUpAttack),
+        VTABLE_ENTRY(0, Fighter_airSideAttack),
+        VTABLE_ENTRY(0, Imperialdramon_airSpecial1),
+        VTABLE_ENTRY(0, Fighter_airSpecial2),
+    },
+    VTABLE_END,
+};

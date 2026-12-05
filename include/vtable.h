@@ -46,12 +46,36 @@ typedef struct MemberFunction {
     } u;
 } MemberFunction;
 
+/* A MemberFunction constant of a non-virtual function. */
+#ifdef __cplusplus
+#define NONVIRTUAL_MEMBER(function) { 0, -1, { (void (*)(...))(function) } }
+#else
+#define NONVIRTUAL_MEMBER(function) { 0, -1, { (void (*)())(function) } }
+#endif
+
+/* The rows of a virtual table defined in C, as g++ 2.95 emits one: aligned to 8 (.align 3); a first entry with no
+ * function (the game has no type info) but the table's delta; an entry per virtual function, with the delta that
+ * moves `this` from the object holding the table to the class that defines the function; then 8 zero bytes
+ * (.space 8). */
+#define VTABLE_ALIGN __attribute__((aligned(8)))
+#define VTABLE_START(delta) { (delta), 0, NULL }
+#ifdef __cplusplus
+#define VTABLE_ENTRY(delta, function) { (delta), 0, (void (*)(...))(function) }
+#else
+#define VTABLE_ENTRY(delta, function) { (delta), 0, (void (*)())(function) }
+#endif
+#define VTABLE_END { 0, 0, NULL }
+
 /* A virtual table entry that fits a register pair (g++ keeps the one a pointer to member function reaches in
  * one). */
 typedef union VirtualFunction {
     VtableEntry entry;
     u64 pair;
 } VirtualFunction;
+
+/* The entry of a method only the subclasses define (Printer's putChar, SoundFile's setData): an empty function.
+ * It follows __builtin_vec_new in the library code, so probably libgcc's __pure_virtual (unverified). */
+void func_8003DF08(void);
 
 /* the flags a deleting destructor is called with */
 #define DESTROY_FREE 1   /* free the object's memory afterwards */

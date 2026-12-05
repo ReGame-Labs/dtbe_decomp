@@ -80,18 +80,23 @@ typedef struct {
 } Unk80021C58;
 
 /* the size of a TMD primitive, by type (TMD_PRIM_TYPE) */
-extern s32 TMD_PRIM_SIZES[];
+extern const s32 TMD_PRIM_SIZES[];
 
 /* The low-level GsTMDfast* functions that add count primitives of one type
  * to an ordering table, by primitive type. libgs declares them without a
- * prototype: the lit types take the normals as well. */
-extern PACKET *(*TMD_DRAW_FUNCS[])();
+ * prototype (and only in an #if 0 block): the lit types take the normals as
+ * well. */
+extern PACKET *(*const TMD_DRAW_FUNCS[])();
+PACKET *GsTMDfastF3L(), *GsTMDfastTF3L(), *GsTMDfastTNF3(), *GsTMDfastF4L(), *GsTMDfastTF4L(), *GsTMDfastTNF4();
+PACKET *GsTMDfastG3L(), *GsTMDfastTG3L(), *GsTMDfastTNG3(), *GsTMDfastG4L(), *GsTMDfastTG4L(), *GsTMDfastTNG4();
 /* The functions that move the textures of count primitives of one type to
- * the lower half of VRAM, by primitive type (NULL for untextured types). */
-extern void (*TMD_MOVE_TEXTURES_DOWN_FUNCS[])(void *prim, s32 count);
+ * the lower half of VRAM, by primitive type (NULL for untextured types):
+ * (prim, count), each with its own type of primitive. */
+extern void (*const TMD_MOVE_TEXTURES_DOWN_FUNCS[])();
 /* The functions that grow a bounding box by the vertices of count primitives
- * of one type, by primitive type. */
-extern void (*TMD_GROW_BOUNDS_FUNCS[])(void *prim, s32 count, SVECTOR *vertTop, Bounds *bounds);
+ * of one type, by primitive type: (prim, count, vertTop, bounds), each with
+ * its own type of primitive. */
+extern void (*const TMD_GROW_BOUNDS_FUNCS[])();
 
 void setGteViewMatrix(void);
 s32 func_80021C58(Unk80021C58 *unk80021C58);

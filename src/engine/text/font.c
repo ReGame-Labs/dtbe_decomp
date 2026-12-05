@@ -57,7 +57,7 @@ FontCache *getFontCache(void) {
 FontCache *fontCacheInit(FontCache *this) {
     cacheInit(&this->cache, FONT_CACHE_AREAS, sizeof(FONT_CACHE_AREAS) / sizeof(RECT), FONT_CELL_WIDTH,
                   FONT_CELL_HEIGHT);
-    this->cache.vtable = &FONT_CACHE_VTABLE;
+    this->cache.vtable = &FONT_CACHE_VTABLE.entries;
     LoadImage2(&FONT_PALETTE_RECT, (u_long *)FONT_PALETTE);
     this->font = NULL;
     return this;
@@ -68,7 +68,7 @@ FontCache *fontCacheInit(FontCache *this) {
  * box. */
 void fontCacheLoadGlyph(FontCache *this, s16 x, s16 y, u32 code) {
     u8 image[FONT_CELL_HEIGHT][FONT_GLYPH_WIDTH / 2];
-    u8 *glyph;
+    const u8 *glyph;
     u8 *out;
     s32 row;
 
@@ -153,7 +153,7 @@ u8 *fontFindGlyph(Font *this, u16 code) {
 /* Builds a printer into the ordering table, in grey with a dark grey
  * shadow, the shadow off. */
 TextPrinter *textPrinterInit(TextPrinter *this, u_long *ot) {
-    this->printer.vtable = &TEXT_PRINTER_VTABLE;
+    this->printer.vtable = &TEXT_PRINTER_VTABLE.entries;
     this->ot = addNestedOt(ot, allocDrTpage(TEXT_TPAGE));
     this->color = TEXT_PRINTER_COLOR;
     this->shadowColor = TEXT_PRINTER_SHADOW_COLOR;
@@ -289,7 +289,7 @@ u_long *addNestedOt(u_long *ot, void *prim) {
 }
 
 /* The index of a code in the count codes in increasing order, or -1. */
-s32 findCodeIndex(u16 *codes, s32 count, u16 code) {
+s32 findCodeIndex(const u16 *codes, s32 count, u16 code) {
     s32 high = count - 1;
     s32 low = 0;
     s32 middle = high / 2;
@@ -313,16 +313,58 @@ s32 findCodeIndex(u16 *codes, s32 count, u16 code) {
 
 /* Destroys the printer. */
 void printerDestroy(Printer *this, s32 flags) {
-    this->vtable = &PRINTER_VTABLE;
+    this->vtable = &PRINTER_VTABLE.entries;
     if (flags & DESTROY_FREE) {
         operatorDelete(this);
     }
 }
 
-INCLUDE_RODATA("main/nonmatchings/text/font", TEXT_PRINTER_VTABLE);
+const PrinterVtableData TEXT_PRINTER_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        { 0, 0, textPrinterPutChar },
+        { 0, 0, textPrinterSetColor },
+        { 0, 0, func_80032878 },
+        { 0, 0, textPrinterDestroy },
+    },
+    VTABLE_END,
+};
 
-INCLUDE_RODATA("main/nonmatchings/text/font", FONT_CACHE_VTABLE);
+const CacheVtableData FONT_CACHE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, fontCacheLoadGlyph),
+        { 0, 0, fontCacheDestroy },
+    },
+    VTABLE_END,
+};
 
-INCLUDE_RODATA("main/nonmatchings/text/font", FONT_NO_GLYPH);
+/* a big-endian halfword of 1-bit pixels a row, leftmost pixel first */
+const u8 FONT_NO_GLYPH[FONT_GLYPH_SIZE] = {
+    0x00, 0x00,
+    0x3F, 0xF8,
+    0x5F, 0xF4,
+    0x6F, 0xEC,
+    0x77, 0xDC,
+    0x7B, 0xBC,
+    0x7D, 0x7C,
+    0x7E, 0xFC,
+    0x7D, 0x7C,
+    0x7B, 0xBC,
+    0x77, 0xDC,
+    0x6F, 0xEC,
+    0x5F, 0xF4,
+    0x3F, 0xF8,
+    0x00, 0x00,
+};
 
-INCLUDE_RODATA("main/nonmatchings/text/font", PRINTER_VTABLE);
+const PrinterVtableData PRINTER_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        { 0, 0, func_8003DF08 },
+        { 0, 0, printerIgnoreColor },
+        { 0, 0, func_80032878 },
+        { 0, 0, printerDestroy },
+    },
+    VTABLE_END,
+};

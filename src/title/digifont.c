@@ -32,7 +32,7 @@ typedef struct DigifontCache {
 /* a glyph's width and height, in pixels */
 #define DIGIFONT_CHAR_SIZE 24
 
-extern CacheVtable DIGIFONT_CACHE_VTABLE;
+extern const CacheVtableData DIGIFONT_CACHE_VTABLE;
 
 void DigifontCache_loadFile(DigifontCache *this, char *path);
 
@@ -41,7 +41,7 @@ void DigifontCache_loadFile(DigifontCache *this, char *path);
  * neutral gray, and the font file at path loaded. */
 DigifontCache *DigifontCache_init(DigifontCache *this, RECT *area, char *path) {
     cacheInit(&this->cache, area, 1, 6, DIGIFONT_CHAR_SIZE);
-    this->cache.vtable = &DIGIFONT_CACHE_VTABLE;
+    this->cache.vtable = &DIGIFONT_CACHE_VTABLE.entries;
     this->area = *area;
     this->area.x &= ~0x3F;
     this->area.y &= ~0xFF;
@@ -57,14 +57,12 @@ DigifontCache *DigifontCache_init(DigifontCache *this, RECT *area, char *path) {
 
 /* The digifont cache's destructor: frees the font file, then destroys the Cache. */
 void DigifontCache_destroy(DigifontCache *this, s32 flags) {
-    this->cache.vtable = &DIGIFONT_CACHE_VTABLE;
+    this->cache.vtable = &DIGIFONT_CACHE_VTABLE.entries;
     mainHeapFree(this->file);
     cacheDestroy(&this->cache, flags);
 }
 
-extern u16 DIGIFONT_CLUT[];
-
-INCLUDE_RODATA("title/nonmatchings/digifont", DIGIFONT_CLUT);
+extern const u16 DIGIFONT_CLUT[];
 
 /* Loads the font file at path, builds its codes and glyphs tables, and loads DIGIFONT_CLUT into VRAM. */
 void DigifontCache_loadFile(DigifontCache *this, char *path) {
@@ -355,4 +353,15 @@ void DigifontCache_setAlternate(DigifontCache *this, s32 value) {
     this->alternate = value;
 }
 
-INCLUDE_RODATA("title/nonmatchings/digifont", DIGIFONT_CACHE_VTABLE);
+/* the font's 4 colors: transparent, then three grays up to white. Defined after DigifontCache_loadFile: there, the
+ * table's word alignment would turn memcpy's unaligned loads into lw. */
+const u16 DIGIFONT_CLUT[4] = { 0x0000, 0xA94A, 0xD6B5, 0xFFFF };
+
+const CacheVtableData DIGIFONT_CACHE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, DigifontCache_load),
+        { 0, 0, DigifontCache_destroy },
+    },
+    VTABLE_END,
+};

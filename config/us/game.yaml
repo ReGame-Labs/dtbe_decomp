@@ -133,15 +133,20 @@ segments:
       - [0x676AC, c, hud]
       - [0x6BFBC, c, battle_loading]
       - [0x6C1BC, c, game_0k]
-      - [0x6F1C4, data, game_main]
-      - [0x6F1C8, data, battle_scene]
-      - [0x6F238, data, fighter]
-      - [0x6F288, data, fighters/omegamon]
-      - [0x6F2AC, data, fighters/patamon]
-      - [0x6F36C, data, fighters/stingmon]
-      - [0x6F37C, data, fighters/tailmon]
-      - [0x6F3AC, data, fighters/v_mon]
-      - [0x6F3CC, data, fighters/wargreymon]
-      - [0x6F4EC, data, fighters/gokumon]
-      - [0x6F5C4, data, hud]
+      - [0x6F1C4, .data, game_main]
+      - [0x6F1C8, .data, battle_scene]
+      - [0x6F238, .data, fighter]
+      - [0x6F288, .data, fighters/omegamon]
+      - [0x6F2AC, .data, fighters/patamon]
+      - [0x6F36C, .data, fighters/stingmon]
+      - [0x6F37C, .data, fighters/tailmon]
+      - [0x6F3AC, .data, fighters/v_mon]
+      - [0x6F3CC, .data, fighters/wargreymon]
+      - [0x6F4EC, .data, fighters/gokumon]
+      - [0x6F5C4, .data, hud]
+      # the file keeps the .bss as zeros: battle_scene's, game_0c's, fighter's and game_0i's globals
+      - { start: 0x6F698, type: .bss, vram: 0x800D3A58, name: battle_scene }
+      - { start: 0x6F6A0, type: .bss, vram: 0x800D3A60, name: game_0c }
+      - { start: 0x6F6B0, type: .bss, vram: 0x800D3A70, name: fighter }
+      - { start: 0x6F6B8, type: .bss, vram: 0x800D3A78, name: game_0i }
   - [0x6F73C]

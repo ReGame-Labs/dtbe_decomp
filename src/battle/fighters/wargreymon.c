@@ -17,22 +17,22 @@ SakuyamonSpecial3Hitbox *SakuyamonSpecial3Hitbox_init(SakuyamonSpecial3Hitbox *t
 void WarGreymonSpecial3Explosion_stopSound(WarGreymonSpecial3Explosion *this);
 void WarGreymonSpecial3Explosion_drawSquare(Entity *this, s32 arg);
 void WarGreymonSpecial3Explosion_drawRing(Entity *this, s32 arg);
-extern VtableEntry WARGREYMON_SPECIAL1_HITBOX_HIT_VTABLE[];
-extern EntityVtable WARGREYMON_SPECIAL1_HITBOX_VTABLE;
+extern const VtableEntry WARGREYMON_SPECIAL1_HITBOX_HIT_VTABLE[];
+extern const EntityVtableData WARGREYMON_SPECIAL1_HITBOX_VTABLE;
 
-extern EntityVtable WARGREYMON_VTABLE;
+extern const WarGreymonVtableData WARGREYMON_VTABLE;
 
 /* 4 bytes WarGreymonSpecial3Explosion_init copies to 0x94 of its entity */
 extern CVECTOR WARGREYMON_SPECIAL3_EXPLOSION_COLOR;
 
 
-extern VtableEntry WARGREYMON_SPECIAL3_EXPLOSION_HIT_VTABLE[];
+extern const VtableEntry WARGREYMON_SPECIAL3_EXPLOSION_HIT_VTABLE[];
 extern EntityVtable WARGREYMON_SPECIAL3_EXPLOSION_VTABLE;
 
 /* Builds WarGreymon: a Fighter with its own vtable, its eight words 0 but 0x4B0, which is 1. */
 WarGreymon *WarGreymon_init(WarGreymon *this) {
     Fighter_init(&this->base);
-    this->base.entity.vtable = &WARGREYMON_VTABLE;
+    this->base.entity.vtable = &WARGREYMON_VTABLE.entries.base.entity;
     this->unk4A4 = 0;
     this->unk4A8 = 0;
     this->unk4AC = 0;
@@ -102,8 +102,22 @@ void WarGreymon_airSideAttack(Fighter *this, s32 frame) {
 
 /* Trail_init's tables for WarGreymon_spawnAttackTrails: three pairs of entries, D_800D34AC for kind 16, D_800D353C
  * otherwise. */
-extern TrailPoint D_800D34AC[6];
-extern TrailPoint D_800D353C[6];
+TrailPoint D_800D34AC[6] = {
+    { 16, { 0x25, 0xDC, 0x11, 0 }, { 0x40, 0x40, 0x40, 0 } },
+    { 16, { -2, 0x90, 0x14, 0 }, { 0x00, 0x00, 0x00, 0 } },
+    { 16, { 0x25, 0xDC, 4, 0 }, { 0x40, 0x40, 0x40, 0 } },
+    { 16, { -7, 0x92, 2, 0 }, { 0x00, 0x00, 0x00, 0 } },
+    { 16, { 0x25, 0xDC, -0xE, 0 }, { 0x40, 0x40, 0x40, 0 } },
+    { 16, { -2, 0x90, -0x12, 0 }, { 0x00, 0x00, 0x00, 0 } },
+};
+TrailPoint D_800D353C[6] = {
+    { 5, { -0x25, 0xDC, 0x11, 0 }, { 0x40, 0x40, 0x40, 0 } },
+    { 5, { 2, 0x90, 0x14, 0 }, { 0x00, 0x00, 0x00, 0 } },
+    { 5, { -0x25, 0xDC, 4, 0 }, { 0x40, 0x40, 0x40, 0 } },
+    { 5, { 7, 0x92, 2, 0 }, { 0x00, 0x00, 0x00, 0 } },
+    { 5, { -0x25, 0xDC, -0xE, 0 }, { 0x40, 0x40, 0x40, 0 } },
+    { 5, { 2, 0x90, -0x12, 0 }, { 0x00, 0x00, 0x00, 0 } },
+};
 
 void Trail_setColors(Trail *this, CVECTOR *colors, s32 count);
 
@@ -260,7 +274,7 @@ typedef struct WarGreymonThrowEffect {
     /* 0x24 */ s32 y;      /* the opponent's height (Fighter_getPosition) */
 } WarGreymonThrowEffect;
 
-extern EntityVtable WARGREYMON_THROW_EFFECT_VTABLE;
+extern const EntityVtableData WARGREYMON_THROW_EFFECT_VTABLE;
 
 /* Builds the throw's effect for fighter: keeps the opponent's handle and height, and throws the opponent
  * (Fighter_takeHit) with velocity (facing * 0xE38, 0xD548, 0). */
@@ -269,7 +283,7 @@ WarGreymonThrowEffect *WarGreymonThrowEffect_init(WarGreymonThrowEffect *this, F
     Vec3 vec;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &WARGREYMON_THROW_EFFECT_VTABLE;
+    this->entity.vtable = &WARGREYMON_THROW_EFFECT_VTABLE.entries;
     opponent = Fighter_getOpponent(fighter);
     this->handle = entityGetHandle(&opponent->entity);
     this->fighter = fighter;
@@ -795,7 +809,7 @@ WarGreymonSpecial1Hitbox *WarGreymonSpecial1Hitbox_init(WarGreymonSpecial1Hitbox
     entityInit(&this->parts.entity, ENTITY_KIND_FIGHTER_OBJECT);
     Hit_init(&this->parts.base, fighter, damage, knockback, 2);
     this->parts.base.vtable = WARGREYMON_SPECIAL1_HITBOX_HIT_VTABLE;
-    this->parts.entity.vtable = &WARGREYMON_SPECIAL1_HITBOX_VTABLE;
+    this->parts.entity.vtable = &WARGREYMON_SPECIAL1_HITBOX_VTABLE.entries;
     CollisionSphere_init(&this->parts.part, &this->position, radius, &this->parts.base);
     Fighter_getPosition(fighter, &this->position);
     this->position.vx += radius * Fighter_getFacing(fighter);
@@ -984,7 +998,7 @@ typedef struct WarGreymonSpecial1Effect {
     /* 0x54 */ s32 vramY;  /* Fighter_getVramY */
 } WarGreymonSpecial1Effect;
 
-extern EntityVtable WARGREYMON_SPECIAL1_EFFECT_VTABLE;
+extern const EntityVtableData WARGREYMON_SPECIAL1_EFFECT_VTABLE;
 
 /* Sets the matrix to a translation by v, as matrixInitTranslationVec (engine/math/matrix_ops.c) does. The match
  * depends on this taking the effect, not the matrix: the stores go through this. */
@@ -1012,7 +1026,7 @@ WarGreymonSpecial1Effect *WarGreymonSpecial1Effect_init(WarGreymonSpecial1Effect
     s32 facing;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &WARGREYMON_SPECIAL1_EFFECT_VTABLE;
+    this->entity.vtable = &WARGREYMON_SPECIAL1_EFFECT_VTABLE.entries;
     facing = Fighter_getFacing(fighter);
     Fighter_getPosition(fighter, (Vec3 *)&position);
     position.vy -= tilt >> 2;
@@ -1109,13 +1123,13 @@ typedef struct WarGreymonSpecial1TrailPiece {
     /* 0x44 */ s32 vramY;  /* the special move 1's trail piece's last argument: the VRAM half of the clut and tpage */
 } WarGreymonSpecial1TrailPiece;
 
-extern EntityVtable WARGREYMON_SPECIAL1_TRAIL_PIECE_VTABLE;
+extern const EntityVtableData WARGREYMON_SPECIAL1_TRAIL_PIECE_VTABLE;
 
 /* Constructs the special move 1's trail piece at position, thrown up at 0x14, for 0x14 frames. */
 WarGreymonSpecial1TrailPiece *WarGreymonSpecial1TrailPiece_init(WarGreymonSpecial1TrailPiece *this, VECTOR position,
                                                                 s32 vramY) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &WARGREYMON_SPECIAL1_TRAIL_PIECE_VTABLE;
+    this->entity.vtable = &WARGREYMON_SPECIAL1_TRAIL_PIECE_VTABLE.entries;
     this->velocity.vx = 0;
     this->velocity.vy = -0x14;
     this->velocity.vz = 0;
@@ -1427,12 +1441,6 @@ void WarGreymonSpecial3Hitbox_tick(WarGreymonSpecial3Hitbox *this) {
     this->unkCC++;
 }
 
-/* The special move 3's hitbox's virtual table: Entity's methods, then explode. */
-typedef struct WarGreymonSpecial3HitboxVtable {
-    /* 0x00 */ EntityVtable entity;
-    /* 0x20 */ VtableEntry explode; /* (this, fighter): WarGreymonSpecial3Hitbox_explode */
-} WarGreymonSpecial3HitboxVtable;
-
 /* The special move 3's hitbox's hit: Hit_apply with sum; when getHitFighter finds a
  * character in sum, takes its position to 0xA4, sets 0xC4 to 2, explodes with Fighter_getOpponent's
  * character and unlinks the part at 0x38. */
@@ -1578,7 +1586,7 @@ void WarGreymonSpecial3Hitbox_draw(WarGreymonSpecial3Hitbox *this, s32 cameraArg
  * then sets its knockback and color. */
 WarGreymonSpecial3Explosion *WarGreymonSpecial3Explosion_init(WarGreymonSpecial3Explosion *this, s32 fighter,
                                                               Vec3 *position, u32 damage, s32 maxRadius,
-                                                              CVECTOR *color) {
+                                                              const CVECTOR *color) {
     Hit *hit;
     ListNode *node;
     VECTOR knockback;
@@ -1942,7 +1950,7 @@ void WarGreymonSpecial1Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
     this->base.vtable = WARGREYMON_SPECIAL1_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &WARGREYMON_SPECIAL1_HITBOX_VTABLE;
+    this->entity.vtable = &WARGREYMON_SPECIAL1_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -2021,15 +2029,112 @@ void WarGreymonSpecial3Explosion_destroy(WarGreymonSpecial3Explosion *this, s32 
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL3_EXPLOSION_HIT_VTABLE);
+const VtableEntry WARGREYMON_SPECIAL3_EXPLOSION_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, WarGreymonSpecial3Explosion_hit),
+    VTABLE_ENTRY(-0x18, WarGreymonSpecial3Explosion_destroy),
+    VTABLE_END,
+};
 INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL3_EXPLOSION_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL3_HITBOX_HIT_VTABLE);
+const VtableEntry WARGREYMON_SPECIAL3_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, WarGreymonSpecial3Hitbox_hit),
+    VTABLE_ENTRY(-0x18, WarGreymonSpecial3Hitbox_destroy),
+    VTABLE_END,
+};
 INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL3_HITBOX_VTABLE);
 INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL2_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL1_TRAIL_PIECE_VTABLE);
+const EntityVtableData WARGREYMON_SPECIAL1_TRAIL_PIECE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, WarGreymonSpecial1TrailPiece_tick),
+        VTABLE_ENTRY(0, WarGreymonSpecial1TrailPiece_draw),
+        VTABLE_ENTRY(0, WarGreymonSpecial1TrailPiece_destroy),
+    },
+    VTABLE_END,
+};
 INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL1_TRAIL_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL1_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL1_HITBOX_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL1_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_THROW_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_VTABLE);
+const EntityVtableData WARGREYMON_SPECIAL1_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, WarGreymonSpecial1Effect_tick),
+        VTABLE_ENTRY(0, WarGreymonSpecial1Effect_draw),
+        VTABLE_ENTRY(0, WarGreymonSpecial1Effect_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry WARGREYMON_SPECIAL1_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, WarGreymonSpecial1Hitbox_hit),
+    VTABLE_ENTRY(-0x18, WarGreymonSpecial1Hitbox_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData WARGREYMON_SPECIAL1_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, WarGreymonSpecial1Hitbox_tick),
+        VTABLE_ENTRY(0, entityDraw),
+        VTABLE_ENTRY(0, WarGreymonSpecial1Hitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData WARGREYMON_THROW_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, WarGreymonThrowEffect_tick),
+        VTABLE_ENTRY(0, entityDraw),
+        VTABLE_ENTRY(0, WarGreymonThrowEffect_destroy),
+    },
+    VTABLE_END,
+};
+
+const WarGreymonVtableData WARGREYMON_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            {
+                VTABLE_START(0),
+                VTABLE_ENTRY(0, Fighter_tick),
+                VTABLE_ENTRY(0, Fighter_draw),
+                VTABLE_ENTRY(0, WarGreymon_destroy),
+            },
+            VTABLE_ENTRY(0, WarGreymon_endMove),
+            VTABLE_ENTRY(0, Fighter_hitOpponent),
+            VTABLE_ENTRY(0, Fighter_handleInput),
+            VTABLE_ENTRY(0, Fighter_intro),
+            VTABLE_ENTRY(0, Fighter_getUp),
+            VTABLE_ENTRY(0, Fighter_walkLeft),
+            VTABLE_ENTRY(0, Fighter_walkRight),
+            VTABLE_ENTRY(0, Fighter_dashLeft),
+            VTABLE_ENTRY(0, Fighter_dashRight),
+            VTABLE_ENTRY(0, Fighter_jump),
+            VTABLE_ENTRY(0, Fighter_crouch),
+            VTABLE_ENTRY(0, Fighter_guard),
+            VTABLE_ENTRY(0, Fighter_crouchGuard),
+            VTABLE_ENTRY(0, Fighter_dizzy),
+            VTABLE_ENTRY(0, Fighter_flinch),
+            VTABLE_ENTRY(0, Fighter_airFlinch),
+            VTABLE_ENTRY(0, Fighter_attack1),
+            VTABLE_ENTRY(0, WarGreymon_attack2),
+            VTABLE_ENTRY(0, WarGreymon_attack3),
+            VTABLE_ENTRY(0, WarGreymon_upAttack),
+            VTABLE_ENTRY(0, WarGreymon_dashAttack),
+            VTABLE_ENTRY(0, Fighter_crouchAttack),
+            VTABLE_ENTRY(0, WarGreymon_throw),
+            VTABLE_ENTRY(0, WarGreymon_special1),
+            VTABLE_ENTRY(0, WarGreymon_special2),
+            VTABLE_ENTRY(0, WarGreymon_special3),
+            VTABLE_ENTRY(0, WarGreymon_airSpecial3),
+            VTABLE_ENTRY(0, Fighter_airAttack),
+            VTABLE_ENTRY(0, WarGreymon_airUpAttack),
+            VTABLE_ENTRY(0, WarGreymon_airSideAttack),
+            VTABLE_ENTRY(0, Fighter_airSpecial1),
+            VTABLE_ENTRY(0, WarGreymon_airSpecial2),
+        },
+        VTABLE_ENTRY(0, WarGreymon_spawnSpecial2Effect),
+        VTABLE_ENTRY(0, WarGreymon_spawnSpecial3Hitbox),
+    },
+    VTABLE_END,
+};

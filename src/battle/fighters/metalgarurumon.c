@@ -21,10 +21,10 @@ void MetalGarurumonSpecial1Effect_drawLayer2(Entity *this, s32 arg);
 void MetalGarurumonSpecial1Effect_drawLayer3(Entity *this, s32 arg);
 struct MetalGarurumonSpecial1Effect *MetalGarurumonSpecial1Effect_init(struct MetalGarurumonSpecial1Effect *this,
                                                                        Fighter *fighter, s32 vramY);
-extern EntityVtable METALGARURUMON_SPECIAL3_EFFECT_VTABLE;
-extern VtableEntry METALGARURUMON_SPECIAL3_HITBOX_HIT_VTABLE[];
-extern EntityVtable METALGARURUMON_SPECIAL3_HITBOX_VTABLE;
-extern EntityVtable METALGARURUMON_VTABLE;
+extern const EntityVtableData METALGARURUMON_SPECIAL3_EFFECT_VTABLE;
+extern const VtableEntry METALGARURUMON_SPECIAL3_HITBOX_HIT_VTABLE[];
+extern const EntityVtableData METALGARURUMON_SPECIAL3_HITBOX_VTABLE;
+extern const FighterVtableData METALGARURUMON_VTABLE;
 
 /* MetalGarurumon's class (CHARACTER_METALGARURUMON). */
 typedef struct MetalGarurumon {
@@ -50,7 +50,7 @@ typedef struct MetalGarurumonSpecial3Effect {
 /* Builds MetalGarurumon: a Fighter with its own vtable. */
 MetalGarurumon *MetalGarurumon_init(MetalGarurumon *this) {
     Fighter_init(&this->base);
-    this->base.entity.vtable = &METALGARURUMON_VTABLE;
+    this->base.entity.vtable = &METALGARURUMON_VTABLE.entries.entity;
     this->heldOpponent = 0;
     this->soundHandle = 0;
     return this;
@@ -65,7 +65,7 @@ void MetalGarurumon_endMove(MetalGarurumon *this) {
 /* Attack 2: locks the steering; the clip at frame 0, then the attack (Fighter_getParams's entry 1) from frame 5 on
  * (Fighter_runAttack). */
 void MetalGarurumon_attack2(Fighter *this, s32 frame) {
-    Attack *record;
+    const Attack *record;
 
     Fighter_lockSteering(this);
     record = &Fighter_getParams(this)->attacks[1];
@@ -85,7 +85,7 @@ void MetalGarurumon_attack2(Fighter *this, s32 frame) {
 /* Dash attack: locks the steering; the clip at frame 0, then the attack (Fighter_getParams's entry 3) from frame 6 on
  * (Fighter_runAttack). */
 void MetalGarurumon_dashAttack(Fighter *this, s32 frame) {
-    Attack *record;
+    const Attack *record;
 
     Fighter_lockSteering(this);
     record = &Fighter_getParams(this)->attacks[3];
@@ -520,7 +520,7 @@ void MetalGarurumon_spawnSpecial3Hitboxes(Fighter *this) {
     Fighter_playSound(this, 0xB7);
 }
 
-extern EntityVtable METALGARURUMON_SPECIAL1_EFFECT_VTABLE;
+extern const EntityVtableData METALGARURUMON_SPECIAL1_EFFECT_VTABLE;
 
 /* The special move 1's effect (constructor MetalGarurumonSpecial1Effect_init, size 0x4C). */
 typedef struct MetalGarurumonSpecial1Effect {
@@ -541,7 +541,7 @@ typedef struct MetalGarurumonSpecial1Effect {
 MetalGarurumonSpecial1Effect *MetalGarurumonSpecial1Effect_init(MetalGarurumonSpecial1Effect *this, Fighter *fighter,
                                                                 s32 vramY) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &METALGARURUMON_SPECIAL1_EFFECT_VTABLE;
+    this->entity.vtable = &METALGARURUMON_SPECIAL1_EFFECT_VTABLE.entries;
     this->fighter = fighter;
     Fighter_getNodePosition(fighter, &this->position, 5, &D_80069D2C);
     this->unk2C = 4;
@@ -555,6 +555,7 @@ MetalGarurumonSpecial1Effect *MetalGarurumonSpecial1Effect_init(MetalGarurumonSp
     return this;
 }
 
+void MetalGarurumonSpecial1Effect_tick(MetalGarurumonSpecial1Effect *this);
 INCLUDE_ASM("game/nonmatchings/fighters/metalgarurumon", MetalGarurumonSpecial1Effect_tick);
 
 /* The special move 1's effect's draw: MetalGarurumonSpecial1Effect_drawLayer1, MetalGarurumonSpecial1Effect_drawLayer2,
@@ -644,8 +645,8 @@ INCLUDE_ASM("game/nonmatchings/fighters/metalgarurumon", MetalGarurumonSpecial1S
 
 INCLUDE_ASM("game/nonmatchings/fighters/metalgarurumon", MetalGarurumonSpecial1StartEffect_draw);
 
-extern EntityVtable METALGARURUMON_SPECIAL2_PROJECTILE_VTABLE;
-extern VtableEntry METALGARURUMON_SPECIAL2_PROJECTILE_HIT_VTABLE[];
+extern const EntityVtableData METALGARURUMON_SPECIAL2_PROJECTILE_VTABLE;
+extern const VtableEntry METALGARURUMON_SPECIAL2_PROJECTILE_HIT_VTABLE[];
 
 /* Builds the special move 2's projectile: Projectile_init (size 0x80, 0x1000, 3), its vtables and Hit_set(0x84AC4000,
  * 7). */
@@ -654,7 +655,7 @@ MetalGarurumonSpecial2Projectile *MetalGarurumonSpecial2Projectile_init(MetalGar
                                                                         Vec3 *velocity) {
     Projectile_init(&this->base, fighter, position, velocity, 0x80, 0, 0x1000, 3);
     this->base.parts.base.vtable = METALGARURUMON_SPECIAL2_PROJECTILE_HIT_VTABLE;
-    this->base.parts.entity.vtable = &METALGARURUMON_SPECIAL2_PROJECTILE_VTABLE;
+    this->base.parts.entity.vtable = &METALGARURUMON_SPECIAL2_PROJECTILE_VTABLE.entries;
     Hit_set(&this->base.parts.base, 0x84AC4000, 7);
     this->unkC0 = 0;
     this->unkC4 = 0;
@@ -832,7 +833,7 @@ MetalGarurumonSpecial3Hitbox *MetalGarurumonSpecial3Hitbox_init(MetalGarurumonSp
     entityInit(&this->parts.entity, ENTITY_KIND_FIGHTER_OBJECT);
     Hit_init(&this->parts.base, fighter, 0x4B00C00, (Vec3 *)&ZERO_VECTOR, 1);
     this->parts.base.vtable = METALGARURUMON_SPECIAL3_HITBOX_HIT_VTABLE;
-    this->parts.entity.vtable = &METALGARURUMON_SPECIAL3_HITBOX_VTABLE;
+    this->parts.entity.vtable = &METALGARURUMON_SPECIAL3_HITBOX_VTABLE.entries;
     CollisionSphere_init(&this->parts.part, position, 0x80, &this->parts.base);
     opponent = Fighter_getOpponent(fighter);
     this->targetHandle = entityGetHandle(&opponent->entity);
@@ -1132,8 +1133,8 @@ void MetalGarurumonSpecial3Hitbox_drawHead(MetalGarurumonSpecial3Hitbox *this, C
 
 INCLUDE_ASM("game/nonmatchings/fighters/metalgarurumon", MetalGarurumonSpecial3Hitbox_drawTrail);
 
-extern EntityVtable METALGARURUMON_SPECIAL3_PROJECTILE_VTABLE;
-extern VtableEntry METALGARURUMON_SPECIAL3_PROJECTILE_HIT_VTABLE[];
+extern const EntityVtableData METALGARURUMON_SPECIAL3_PROJECTILE_VTABLE;
+extern const VtableEntry METALGARURUMON_SPECIAL3_PROJECTILE_HIT_VTABLE[];
 
 /* Constructs the special move 3's projectile (and its _HIT_VTABLE for its base at 0x18) on the special move 2
  * projectile's for fighter at position, moving by velocity, with 0x6B08000 and 7 in its
@@ -1143,7 +1144,7 @@ MetalGarurumonSpecial2Projectile *MetalGarurumonSpecial3Projectile_init(MetalGar
                                                                         Vec3 *velocity) {
     MetalGarurumonSpecial2Projectile_init(this, fighter, position, velocity);
     this->base.parts.base.vtable = METALGARURUMON_SPECIAL3_PROJECTILE_HIT_VTABLE;
-    this->base.parts.entity.vtable = &METALGARURUMON_SPECIAL3_PROJECTILE_VTABLE;
+    this->base.parts.entity.vtable = &METALGARURUMON_SPECIAL3_PROJECTILE_VTABLE.entries;
     Hit_set(&this->base.parts.base, 0x6B08000, 7);
     return this;
 }
@@ -1233,7 +1234,7 @@ void MetalGarurumonSpecial3Projectile_draw(MetalGarurumonSpecial2Projectile *thi
 /* Constructs the special move 3's effect for fighter. */
 MetalGarurumonSpecial3Effect *MetalGarurumonSpecial3Effect_init(MetalGarurumonSpecial3Effect *this, Fighter *fighter) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &METALGARURUMON_SPECIAL3_EFFECT_VTABLE;
+    this->entity.vtable = &METALGARURUMON_SPECIAL3_EFFECT_VTABLE.entries;
     this->fighter = fighter;
     this->brightness = 0;
     this->ticks = 0;
@@ -1263,9 +1264,10 @@ void MetalGarurumonSpecial3Effect_tick(MetalGarurumonSpecial3Effect *this) {
 
 INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", D_8006A0F0);
 
+void MetalGarurumonSpecial3Effect_draw(MetalGarurumonSpecial3Effect *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/metalgarurumon", MetalGarurumonSpecial3Effect_draw);
 
-extern EntityVtable METALGARURUMON_SPECIAL3_RING_VTABLE;
+extern const EntityVtableData METALGARURUMON_SPECIAL3_RING_VTABLE;
 
 /* One of the 17 points of the special move 3's ring: on a circle of 0x1000 at height 0, and 1.25 times as far out at
  * height -0x400. */
@@ -1297,7 +1299,7 @@ Entity *MetalGarurumonSpecial3Ring_init(MetalGarurumonSpecial3Ring *this, Fighte
     s16 cos;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &METALGARURUMON_SPECIAL3_RING_VTABLE;
+    this->entity.vtable = &METALGARURUMON_SPECIAL3_RING_VTABLE.entries;
     this->fighter = fighter;
     Fighter_getPosition(fighter, &this->position);
     this->size = 0x100;
@@ -1411,7 +1413,7 @@ void MetalGarurumonSpecial2Projectile_destroy(UnkPartsEntity38 *this, s32 flags)
     ListNode *node;
 
     this->base.vtable = PROJECTILE_HIT_VTABLE;
-    this->entity.vtable = &PROJECTILE_VTABLE;
+    this->entity.vtable = &PROJECTILE_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -1431,7 +1433,7 @@ void MetalGarurumonSpecial3Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
     this->base.vtable = METALGARURUMON_SPECIAL3_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &METALGARURUMON_SPECIAL3_HITBOX_VTABLE;
+    this->entity.vtable = &METALGARURUMON_SPECIAL3_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -1452,7 +1454,7 @@ void MetalGarurumonSpecial3Projectile_destroy(UnkPartsEntity38 *this, s32 flags)
     ListNode *node;
 
     this->base.vtable = PROJECTILE_HIT_VTABLE;
-    this->entity.vtable = &PROJECTILE_VTABLE;
+    this->entity.vtable = &PROJECTILE_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -1483,14 +1485,127 @@ void MetalGarurumonSpecial3Ring_destroy(Entity *this, s32 flags) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", METALGARURUMON_SPECIAL3_RING_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", METALGARURUMON_SPECIAL3_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", METALGARURUMON_SPECIAL3_PROJECTILE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", METALGARURUMON_SPECIAL3_PROJECTILE_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", METALGARURUMON_SPECIAL3_HITBOX_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", METALGARURUMON_SPECIAL3_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", METALGARURUMON_SPECIAL2_PROJECTILE_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", METALGARURUMON_SPECIAL2_PROJECTILE_VTABLE);
+const EntityVtableData METALGARURUMON_SPECIAL3_RING_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, MetalGarurumonSpecial3Ring_tick),
+        VTABLE_ENTRY(0, MetalGarurumonSpecial3Ring_draw),
+        VTABLE_ENTRY(0, MetalGarurumonSpecial3Ring_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData METALGARURUMON_SPECIAL3_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, MetalGarurumonSpecial3Effect_tick),
+        VTABLE_ENTRY(0, MetalGarurumonSpecial3Effect_draw),
+        VTABLE_ENTRY(0, MetalGarurumonSpecial3Effect_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData METALGARURUMON_SPECIAL3_PROJECTILE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, MetalGarurumonSpecial2Projectile_tick),
+        VTABLE_ENTRY(0, MetalGarurumonSpecial3Projectile_draw),
+        VTABLE_ENTRY(0, MetalGarurumonSpecial3Projectile_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry METALGARURUMON_SPECIAL3_PROJECTILE_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, MetalGarurumonSpecial3Projectile_hit),
+    VTABLE_ENTRY(-0x18, MetalGarurumonSpecial3Projectile_destroy),
+    VTABLE_END,
+};
+
+const VtableEntry METALGARURUMON_SPECIAL3_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, MetalGarurumonSpecial3Hitbox_hit),
+    VTABLE_ENTRY(-0x18, MetalGarurumonSpecial3Hitbox_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData METALGARURUMON_SPECIAL3_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, MetalGarurumonSpecial3Hitbox_tick),
+        VTABLE_ENTRY(0, MetalGarurumonSpecial3Hitbox_draw),
+        VTABLE_ENTRY(0, MetalGarurumonSpecial3Hitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry METALGARURUMON_SPECIAL2_PROJECTILE_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, MetalGarurumonSpecial2Projectile_hit),
+    VTABLE_ENTRY(-0x18, MetalGarurumonSpecial2Projectile_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData METALGARURUMON_SPECIAL2_PROJECTILE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, MetalGarurumonSpecial2Projectile_tick),
+        VTABLE_ENTRY(0, MetalGarurumonSpecial2Projectile_draw),
+        VTABLE_ENTRY(0, MetalGarurumonSpecial2Projectile_destroy),
+    },
+    VTABLE_END,
+};
 INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", METALGARURUMON_SPECIAL1_START_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", METALGARURUMON_SPECIAL1_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", METALGARURUMON_VTABLE);
+const EntityVtableData METALGARURUMON_SPECIAL1_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, MetalGarurumonSpecial1Effect_tick),
+        VTABLE_ENTRY(0, MetalGarurumonSpecial1Effect_draw),
+        VTABLE_ENTRY(0, MetalGarurumonSpecial1Effect_destroy),
+    },
+    VTABLE_END,
+};
+
+const FighterVtableData METALGARURUMON_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, Fighter_tick),
+            VTABLE_ENTRY(0, Fighter_draw),
+            VTABLE_ENTRY(0, MetalGarurumon_destroy),
+        },
+        VTABLE_ENTRY(0, MetalGarurumon_endMove),
+        VTABLE_ENTRY(0, Fighter_hitOpponent),
+        VTABLE_ENTRY(0, Fighter_handleInput),
+        VTABLE_ENTRY(0, Fighter_intro),
+        VTABLE_ENTRY(0, Fighter_getUp),
+        VTABLE_ENTRY(0, Fighter_walkLeft),
+        VTABLE_ENTRY(0, Fighter_walkRight),
+        VTABLE_ENTRY(0, Fighter_dashLeft),
+        VTABLE_ENTRY(0, Fighter_dashRight),
+        VTABLE_ENTRY(0, Fighter_jump),
+        VTABLE_ENTRY(0, Fighter_crouch),
+        VTABLE_ENTRY(0, Fighter_guard),
+        VTABLE_ENTRY(0, Fighter_crouchGuard),
+        VTABLE_ENTRY(0, Fighter_dizzy),
+        VTABLE_ENTRY(0, Fighter_flinch),
+        VTABLE_ENTRY(0, Fighter_airFlinch),
+        VTABLE_ENTRY(0, Fighter_attack1),
+        VTABLE_ENTRY(0, MetalGarurumon_attack2),
+        VTABLE_ENTRY(0, Fighter_attack3),
+        VTABLE_ENTRY(0, Fighter_upAttack),
+        VTABLE_ENTRY(0, MetalGarurumon_dashAttack),
+        VTABLE_ENTRY(0, Fighter_crouchAttack),
+        VTABLE_ENTRY(0, MetalGarurumon_throw),
+        VTABLE_ENTRY(0, MetalGarurumon_special1),
+        VTABLE_ENTRY(0, MetalGarurumon_special2),
+        VTABLE_ENTRY(0, MetalGarurumon_special3),
+        VTABLE_ENTRY(0, Fighter_airSpecial3),
+        VTABLE_ENTRY(0, MetalGarurumon_airAttack),
+        VTABLE_ENTRY(0, Fighter_airUpAttack),
+        VTABLE_ENTRY(0, MetalGarurumon_airSideAttack),
+        VTABLE_ENTRY(0, MetalGarurumon_airSpecial1),
+        VTABLE_ENTRY(0, MetalGarurumon_airSpecial2),
+    },
+    VTABLE_END,
+};

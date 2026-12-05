@@ -136,5 +136,5 @@ St03Strike_destroy = 0x800D8F54; // type:func
 St03Pillar_destroy = 0x800D9004; // type:func
 St03HitEffect_destroy = 0x800D908C; // type:func
 func_800D8DF4 = 0x800D90D4; // type:func
-D_800D8E3C = 0x800D911C;
+ST03_CYCLE_COLORS = 0x800D911C;
 ST03_TERRAIN_LINES = 0x800D9134;

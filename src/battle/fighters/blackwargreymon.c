@@ -11,8 +11,8 @@
 #include "engine/gfx/prim_buffer.h"
 #include "engine/math/matrix.h"
 
-extern EntityVtable BLACKWARGREYMON_SPECIAL2_EFFECT_VTABLE;
-extern EntityVtable BLACKWARGREYMON_VTABLE;
+extern const EntityVtableData BLACKWARGREYMON_SPECIAL2_EFFECT_VTABLE;
+extern const WarGreymonVtableData BLACKWARGREYMON_VTABLE;
 
 /* BlackWarGreymon's class (CHARACTER_BLACKWARGREYMON), derived from WarGreymon's. */
 typedef struct BlackWarGreymon {
@@ -23,13 +23,28 @@ typedef struct BlackWarGreymon {
 
 extern s32 WARGREYMON_THROW_HELD_CLIPS[];
 void WarGreymon_holdOpponent(Fighter *this);
+/* WarGreymon's methods this class keeps in its virtual tables */
+void WarGreymon_endMove(WarGreymon *this);
+void WarGreymon_attack2(Fighter *this, s32 frame);
+void WarGreymon_attack3(Fighter *this, s32 frame);
+void WarGreymon_upAttack(Fighter *this, s32 frame);
+void WarGreymon_dashAttack(Fighter *this, s32 frame);
+void WarGreymon_special1(WarGreymon *this, s32 frame);
+void WarGreymon_special2(WarGreymon *this, s32 frame);
+void WarGreymon_airUpAttack(Fighter *this, s32 frame);
+void WarGreymon_airSideAttack(Fighter *this, s32 frame);
+void WarGreymon_airSpecial2(WarGreymon *this, s32 frame);
+void WarGreymon_airSpecial3(WarGreymon *this, s32 frame);
+void WarGreymonSpecial2Effect_tick(void);
+void WarGreymonSpecial3Hitbox_tick(WarGreymonSpecial3Hitbox *this);
+void WarGreymonSpecial3Hitbox_hit(WarGreymonSpecial3Hitbox *this, CollisionSphere *sum);
 s32 BlackWarGreymon_isOpponentInReach(Fighter *this);
 
 typedef struct {
     s32 words[8];
 } AlignedSV4;
 
-extern AlignedSV4 D_8006CFAC;
+extern const AlignedSV4 BLACKWARGREYMON_SPECIAL3_HITBOX_CORNERS;
 
 static inline void setTranslation(long *t, Vec3 *v) {
     s32 x = v->vx;
@@ -54,15 +69,14 @@ typedef struct WarGreymonSpecial2Effect {
 
 WarGreymonSpecial3Hitbox *BlackWarGreymonSpecial3Hitbox_init(WarGreymonSpecial3Hitbox *this, Fighter *owner,
                                                              Vec3 *velocity, s32 chargeFrames, s32 chargeRadius);
-extern CVECTOR BLACKWARGREYMON_SPECIAL3_EXPLOSION_COLOR;
-extern CVECTOR BLACKWARGREYMON_INTRO_EXPLOSION_COLOR; /* the intro hitbox's colour */
-extern VECTOR BLACKWARGREYMON_THROW_REACH_OFFSET;
+extern const CVECTOR BLACKWARGREYMON_SPECIAL3_EXPLOSION_COLOR;
+extern const VECTOR BLACKWARGREYMON_THROW_REACH_OFFSET;
 void BlackWarGreymon_bounceThrownOpponent(BlackWarGreymon *this);
 
 /* Builds BlackWarGreymon: a WarGreymon with its own vtable, 0x4C4 0. */
 BlackWarGreymon *BlackWarGreymon_init(BlackWarGreymon *this) {
     WarGreymon_init(&this->base);
-    this->base.base.entity.vtable = &BLACKWARGREYMON_VTABLE;
+    this->base.base.entity.vtable = &BLACKWARGREYMON_VTABLE.entries.base.entity;
     this->throwBounce = 0;
     return this;
 }
@@ -73,7 +87,8 @@ void BlackWarGreymon_handleInput(void *this, void *arg) {
     BlackWarGreymon_bounceThrownOpponent(this);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/blackwargreymon", BLACKWARGREYMON_INTRO_EXPLOSION_COLOR);
+/* the intro hitbox's colour */
+const CVECTOR BLACKWARGREYMON_INTRO_EXPLOSION_COLOR = { 0x9C, 0x1F, 0x3F, 0 };
 
 /* Intro: at frame 24 the intro's hitbox (WarGreymonSpecial3Explosion_init) at the fighter's top
  * (Fighter_getTopPosition) and sound 0x11C; at frame 80 it faces the opponent's half (right on side 0). */
@@ -194,9 +209,7 @@ void BlackWarGreymon_throw(BlackWarGreymon *this, s32 frame) {
 }
 
 /* the velocity BlackWarGreymon_bounceThrownOpponent throws the opponent with */
-extern VECTOR BLACKWARGREYMON_THROW_BOUNCE_VELOCITY;
-
-INCLUDE_RODATA("game/nonmatchings/fighters/blackwargreymon", BLACKWARGREYMON_THROW_BOUNCE_VELOCITY);
+const VECTOR BLACKWARGREYMON_THROW_BOUNCE_VELOCITY = { 0, -0x4E34, 0, 0 };
 
 /* This class's own step (BlackWarGreymon_handleInput): when the opponent (Fighter_getOpponent) is over 0x800 above its
  * last position, 0x4C4 goes back to 0; at 1, once the opponent is on the ground, stops its force and velocity, throws
@@ -224,7 +237,8 @@ void BlackWarGreymon_bounceThrownOpponent(BlackWarGreymon *this) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/blackwargreymon", BLACKWARGREYMON_THROW_REACH_OFFSET);
+/* where BlackWarGreymon_isOpponentInReach measures from: point 10 moved by it */
+const VECTOR BLACKWARGREYMON_THROW_REACH_OFFSET = { 0, 3, 0x4D, 0 };
 
 /* Whether point 10 moved by BLACKWARGREYMON_THROW_REACH_OFFSET is nearer the opponent's top
  * (Fighter_getOpponentTopPosition) than its height plus 512. */
@@ -259,7 +273,7 @@ void BlackWarGreymon_spawnSpecial2Effect(Fighter *this) {
         Entity *e = entityOperatorNewAt(0x120, child);
 
         WarGreymonSpecial2Effect_init(e, this);
-        e->vtable = &BLACKWARGREYMON_SPECIAL2_EFFECT_VTABLE;
+        e->vtable = &BLACKWARGREYMON_SPECIAL2_EFFECT_VTABLE.entries;
     }
     Fighter_addEntity(this, child);
 }
@@ -364,8 +378,8 @@ void BlackWarGreymonSpecial2Effect_draw(WarGreymonSpecial2Effect *this, Camera *
     PRIM_BUFFER_FREE = packet;
 }
 
-extern VtableEntry BLACKWARGREYMON_SPECIAL3_HITBOX_HIT_VTABLE[];
-extern EntityVtable BLACKWARGREYMON_SPECIAL3_HITBOX_VTABLE;
+extern const VtableEntry BLACKWARGREYMON_SPECIAL3_HITBOX_HIT_VTABLE[];
+extern const WarGreymonSpecial3HitboxVtableData BLACKWARGREYMON_SPECIAL3_HITBOX_VTABLE;
 
 /* Constructs the special move 3's hitbox (and BLACKWARGREYMON_SPECIAL3_HITBOX_HIT_VTABLE for its base at 0x18) on
  * the special move 3's hitbox's, with 0x5B05333 and 0 in its base's 0x8 and 0xC. */
@@ -373,12 +387,13 @@ WarGreymonSpecial3Hitbox *BlackWarGreymonSpecial3Hitbox_init(WarGreymonSpecial3H
                                                              Vec3 *velocity, s32 chargeFrames, s32 chargeRadius) {
     WarGreymonSpecial3Hitbox_init(this, owner, velocity, chargeFrames, chargeRadius);
     this->unk18.vtable = BLACKWARGREYMON_SPECIAL3_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &BLACKWARGREYMON_SPECIAL3_HITBOX_VTABLE;
+    this->entity.vtable = &BLACKWARGREYMON_SPECIAL3_HITBOX_VTABLE.entries.entity;
     Hit_set(&this->unk18, 0x5B05333, 0);
     return this;
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/blackwargreymon", BLACKWARGREYMON_SPECIAL3_EXPLOSION_COLOR);
+/* the special move 3's explosion's colour */
+const CVECTOR BLACKWARGREYMON_SPECIAL3_EXPLOSION_COLOR = { 0x9C, 0x1F, 0x3F, 0 };
 
 /* The special move 3's hitbox's explosion: adds the explosion and a ParticleBurst at 0xA4 as siblings, then plays
  * sound 0x11C. */
@@ -398,7 +413,11 @@ void BlackWarGreymonSpecial3Hitbox_explode(WarGreymonSpecial3Hitbox *this, s32 f
     soundControlPlaySound(&SOUND_CONTROL, 0x11C, 0);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/blackwargreymon", D_8006CFAC);
+/* the hitbox's square, -0x1000 to 0x1000 in x and y: four SVECTORs, each two words (x | y << 16, then 0), copied a
+ * word at a time */
+const AlignedSV4 BLACKWARGREYMON_SPECIAL3_HITBOX_CORNERS = {
+    { 0xF000F000, 0, 0xF0001000, 0, 0x1000F000, 0, 0x10001000, 0 },
+};
 
 void BlackWarGreymonSpecial3Hitbox_draw(WarGreymonSpecial3Hitbox *this, Camera *camera) {
     MATRIX matrix;
@@ -427,7 +446,7 @@ void BlackWarGreymonSpecial3Hitbox_draw(WarGreymonSpecial3Hitbox *this, Camera *
     shape.corners[1] = &corners[1];
     shape.corners[2] = &corners[2];
     shape.corners[3] = &corners[3];
-    *(AlignedSV4 *)corners = D_8006CFAC;
+    *(AlignedSV4 *)corners = BLACKWARGREYMON_SPECIAL3_HITBOX_CORNERS;
 
     vramY = this->vramY;
     shape.flags = 9;
@@ -503,7 +522,7 @@ void BlackWarGreymonSpecial2Effect_destroy(Entity *this, s32 flags) {
 /* Constructs the special move 2's effect, which derives from WarGreymon's. */
 Entity *BlackWarGreymonSpecial2Effect_init(Entity *this, Fighter *arg) {
     WarGreymonSpecial2Effect_init(this, arg);
-    this->vtable = &BLACKWARGREYMON_SPECIAL2_EFFECT_VTABLE;
+    this->vtable = &BLACKWARGREYMON_SPECIAL2_EFFECT_VTABLE.entries;
     return this;
 }
 
@@ -528,7 +547,80 @@ void BlackWarGreymonSpecial3Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/blackwargreymon", BLACKWARGREYMON_SPECIAL3_HITBOX_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/blackwargreymon", BLACKWARGREYMON_SPECIAL3_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/blackwargreymon", BLACKWARGREYMON_SPECIAL2_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/blackwargreymon", BLACKWARGREYMON_VTABLE);
+const VtableEntry BLACKWARGREYMON_SPECIAL3_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, WarGreymonSpecial3Hitbox_hit),
+    VTABLE_ENTRY(-0x18, BlackWarGreymonSpecial3Hitbox_destroy),
+    VTABLE_END,
+};
+
+const WarGreymonSpecial3HitboxVtableData BLACKWARGREYMON_SPECIAL3_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, WarGreymonSpecial3Hitbox_tick),
+            VTABLE_ENTRY(0, BlackWarGreymonSpecial3Hitbox_draw),
+            VTABLE_ENTRY(0, BlackWarGreymonSpecial3Hitbox_destroy),
+        },
+        VTABLE_ENTRY(0, BlackWarGreymonSpecial3Hitbox_explode),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData BLACKWARGREYMON_SPECIAL2_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, WarGreymonSpecial2Effect_tick),
+        VTABLE_ENTRY(0, BlackWarGreymonSpecial2Effect_draw),
+        VTABLE_ENTRY(0, BlackWarGreymonSpecial2Effect_destroy),
+    },
+    VTABLE_END,
+};
+
+const WarGreymonVtableData BLACKWARGREYMON_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            {
+                VTABLE_START(0),
+                VTABLE_ENTRY(0, Fighter_tick),
+                VTABLE_ENTRY(0, Fighter_draw),
+                VTABLE_ENTRY(0, BlackWarGreymon_destroy),
+            },
+            VTABLE_ENTRY(0, WarGreymon_endMove),
+            VTABLE_ENTRY(0, Fighter_hitOpponent),
+            VTABLE_ENTRY(0, BlackWarGreymon_handleInput),
+            VTABLE_ENTRY(0, BlackWarGreymon_intro),
+            VTABLE_ENTRY(0, Fighter_getUp),
+            VTABLE_ENTRY(0, Fighter_walkLeft),
+            VTABLE_ENTRY(0, Fighter_walkRight),
+            VTABLE_ENTRY(0, Fighter_dashLeft),
+            VTABLE_ENTRY(0, Fighter_dashRight),
+            VTABLE_ENTRY(0, Fighter_jump),
+            VTABLE_ENTRY(0, Fighter_crouch),
+            VTABLE_ENTRY(0, Fighter_guard),
+            VTABLE_ENTRY(0, Fighter_crouchGuard),
+            VTABLE_ENTRY(0, Fighter_dizzy),
+            VTABLE_ENTRY(0, Fighter_flinch),
+            VTABLE_ENTRY(0, Fighter_airFlinch),
+            VTABLE_ENTRY(0, Fighter_attack1),
+            VTABLE_ENTRY(0, WarGreymon_attack2),
+            VTABLE_ENTRY(0, WarGreymon_attack3),
+            VTABLE_ENTRY(0, WarGreymon_upAttack),
+            VTABLE_ENTRY(0, WarGreymon_dashAttack),
+            VTABLE_ENTRY(0, Fighter_crouchAttack),
+            VTABLE_ENTRY(0, BlackWarGreymon_throw),
+            VTABLE_ENTRY(0, WarGreymon_special1),
+            VTABLE_ENTRY(0, WarGreymon_special2),
+            VTABLE_ENTRY(0, BlackWarGreymon_special3),
+            VTABLE_ENTRY(0, WarGreymon_airSpecial3),
+            VTABLE_ENTRY(0, Fighter_airAttack),
+            VTABLE_ENTRY(0, WarGreymon_airUpAttack),
+            VTABLE_ENTRY(0, WarGreymon_airSideAttack),
+            VTABLE_ENTRY(0, Fighter_airSpecial1),
+            VTABLE_ENTRY(0, WarGreymon_airSpecial2),
+        },
+        VTABLE_ENTRY(0, BlackWarGreymon_spawnSpecial2Effect),
+        VTABLE_ENTRY(0, BlackWarGreymon_spawnSpecial3Hitbox),
+    },
+    VTABLE_END,
+};

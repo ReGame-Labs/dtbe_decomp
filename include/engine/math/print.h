@@ -8,6 +8,8 @@
 
 EXTERN_C_BEGIN
 
+extern const char STR_VEC_PRINT_FORMAT[]; /* vecPrint's format */
+
 s32 func_80023468(s32 value);
 void matrixPrint(MATRIX *m);
 void svecPrint(SVECTOR *v);

@@ -12,14 +12,14 @@
 #include "engine/math/sin_cos.h"
 
 void Stingmon_spawnSpecial1Projectile(Fighter *this, s32 air);
-extern VtableEntry STINGMON_ATTACK3_HITBOX_HIT_VTABLE[];
-extern EntityVtable STINGMON_ATTACK3_HITBOX_VTABLE;
-extern EntityVtable STINGMON_SPECIAL3_EFFECT_VTABLE;
-extern EntityVtable STINGMON_SPECIAL2_FLASH_VTABLE;
-extern EntityVtable STINGMON_SPECIAL2_EFFECT_VTABLE;
-extern VtableEntry STINGMON_SPECIAL2_HITBOX_HIT_VTABLE[];
-extern EntityVtable STINGMON_SPECIAL2_HITBOX_VTABLE;
-extern EntityVtable STINGMON_VTABLE;
+extern const VtableEntry STINGMON_ATTACK3_HITBOX_HIT_VTABLE[];
+extern const EntityVtableData STINGMON_ATTACK3_HITBOX_VTABLE;
+extern const EntityVtableData STINGMON_SPECIAL3_EFFECT_VTABLE;
+extern const EntityVtableData STINGMON_SPECIAL2_FLASH_VTABLE;
+extern const EntityVtableData STINGMON_SPECIAL2_EFFECT_VTABLE;
+extern const VtableEntry STINGMON_SPECIAL2_HITBOX_HIT_VTABLE[];
+extern const EntityVtableData STINGMON_SPECIAL2_HITBOX_VTABLE;
+extern const FighterVtableData STINGMON_VTABLE;
 
 /* Stingmon's class (CHARACTER_STINGMON). */
 typedef struct Stingmon {
@@ -58,14 +58,14 @@ void Stingmon_spawnAttack3Hitbox(Stingmon *this);
 /* Builds Stingmon: a Fighter with its own vtable, inSpecial3 0. */
 Stingmon *Stingmon_init(Stingmon *this) {
     Fighter_init(&this->base);
-    this->base.entity.vtable = &STINGMON_VTABLE;
+    this->base.entity.vtable = &STINGMON_VTABLE.entries.entity;
     this->inSpecial3 = 0;
     return this;
 }
 
 /* Stingmon's destructor. */
 void Stingmon_destroy(Entity *this, s32 flags) {
-    this->vtable = &STINGMON_VTABLE;
+    this->vtable = &STINGMON_VTABLE.entries.entity;
     Fighter_destroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -244,7 +244,7 @@ void Stingmon_special3(Stingmon *this, s32 frame) {
  * frame 3, parts 0x20 hit forward from frame 13 until frame 20; a rise is braked every frame, and from frame 17
  * Fighter_setCancelable. */
 void Stingmon_airUpAttack(Fighter *this, s32 frame) {
-    FighterParams *params = Fighter_getParams(this);
+    const FighterParams *params = Fighter_getParams(this);
 
     switch (frame) {
     case 0:
@@ -401,12 +401,12 @@ void Stingmon_upAttack(Fighter *this, s32 frame) {
     }
 }
 
-extern EntityVtable STINGMON_SPECIAL3_SPARK_VTABLE;
+extern const EntityVtableData STINGMON_SPECIAL3_SPARK_VTABLE;
 
 /* Constructs the special move 3's spark (Imperialdramon's special move 3 spark), aged 12 with a life of 24. */
 Unk8008E9B4 *StingmonSpecial3Spark_init(Unk8008E9B4 *this, Fighter *owner, Fight *fight, Vec3 *pos, s32 size) {
     Flare_init(&this->base, pos, size, 0xFFC080);
-    this->base.entity.vtable = &STINGMON_SPECIAL3_SPARK_VTABLE;
+    this->base.entity.vtable = &STINGMON_SPECIAL3_SPARK_VTABLE.entries;
     this->unk54 = owner;
     this->base.age = 12;
     this->base.life = 24;
@@ -640,7 +640,7 @@ StingmonSpecial2Hitbox *StingmonSpecial2Hitbox_init(StingmonSpecial2Hitbox *this
     entityInit(&this->parts.entity, 0x30000);
     Hit_init(&this->parts.base, fighter, 0x7AC1FD9, (Vec3 *)velocity, 1);
     this->parts.base.vtable = STINGMON_SPECIAL2_HITBOX_HIT_VTABLE;
-    this->parts.entity.vtable = &STINGMON_SPECIAL2_HITBOX_VTABLE;
+    this->parts.entity.vtable = &STINGMON_SPECIAL2_HITBOX_VTABLE.entries;
     CollisionSphere_init(&this->parts.part, position, 0x80, &this->parts.base);
     this->vramY = Fighter_getVramY(fighter);
     this->facing = Fighter_getFacing(fighter);
@@ -686,7 +686,7 @@ void StingmonSpecial2Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
     this->base.vtable = STINGMON_SPECIAL2_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &STINGMON_SPECIAL2_HITBOX_VTABLE;
+    this->entity.vtable = &STINGMON_SPECIAL2_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -701,7 +701,7 @@ void StingmonSpecial2Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     }
 }
 
-extern VECTOR STINGMON_SPECIAL2_HITBOX_OFFSET;
+VECTOR STINGMON_SPECIAL2_HITBOX_OFFSET = { 0x20, 0x94, 0, 0x1000 };
 
 /* The special move 2 hitbox's tick: states 0-3 fade brightness in, hold it holdFrames frames and fade it out, then
  * it deletes itself; with holdFrames 10, frame 7 launches it (Hit_set and a velocity from the character's unk3C4
@@ -779,6 +779,7 @@ void StingmonSpecial2Hitbox_hit(Unk800AD5BC *this, void *arg) {
     }
 }
 
+void StingmonSpecial2Hitbox_draw(StingmonSpecial2Hitbox *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/stingmon", StingmonSpecial2Hitbox_draw);
 
 /* The special move 2's effect (0x3C bytes), made for a character at a position. */
@@ -803,7 +804,7 @@ StingmonSpecial2Effect *StingmonSpecial2Effect_init(StingmonSpecial2Effect *this
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &STINGMON_SPECIAL2_EFFECT_VTABLE;
+    this->entity.vtable = &STINGMON_SPECIAL2_EFFECT_VTABLE.entries;
     this->vramY = Fighter_getVramY(fighter);
     this->facing = Fighter_getFacing(fighter);
     this->fighter = fighter;
@@ -824,7 +825,7 @@ StingmonSpecial2Effect *StingmonSpecial2Effect_init(StingmonSpecial2Effect *this
 
 /* The special move 2 effect's destructor. */
 void StingmonSpecial2Effect_destroy(Entity *this, s32 flags) {
-    this->vtable = &STINGMON_SPECIAL2_EFFECT_VTABLE;
+    this->vtable = &STINGMON_SPECIAL2_EFFECT_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -945,7 +946,7 @@ StingmonSpecial2Flash *StingmonSpecial2Flash_init(StingmonSpecial2Flash *this, F
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &STINGMON_SPECIAL2_FLASH_VTABLE;
+    this->entity.vtable = &STINGMON_SPECIAL2_FLASH_VTABLE.entries;
     this->vramY = Fighter_getVramY(fighter);
     this->facing = Fighter_getFacing(fighter);
     this->fighter = fighter;
@@ -965,7 +966,7 @@ StingmonSpecial2Flash *StingmonSpecial2Flash_init(StingmonSpecial2Flash *this, F
 
 /* The special move 2's flash's destructor. */
 void StingmonSpecial2Flash_destroy(Entity *this, s32 flags) {
-    this->vtable = &STINGMON_SPECIAL2_FLASH_VTABLE;
+    this->vtable = &STINGMON_SPECIAL2_FLASH_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1073,8 +1074,8 @@ void StingmonSpecial2Flash_draw(StingmonSpecial2Flash *this, Camera *camera) {
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift + 1);
 }
 
-extern VtableEntry STINGMON_SPECIAL1_PROJECTILE_HIT_VTABLE[];
-extern EntityVtable STINGMON_SPECIAL1_PROJECTILE_VTABLE;
+extern const VtableEntry STINGMON_SPECIAL1_PROJECTILE_HIT_VTABLE[];
+extern const EntityVtableData STINGMON_SPECIAL1_PROJECTILE_VTABLE;
 
 /* The special move 1's projectile (a Projectile, 0xE0 bytes). */
 typedef struct StingmonSpecial1Projectile {
@@ -1094,7 +1095,7 @@ StingmonSpecial1Projectile *StingmonSpecial1Projectile_init(StingmonSpecial1Proj
 
     Projectile_init(&this->base, fighter, position, velocity, 0x90, 0x7A82100, 0xD00, 3);
     this->base.parts.base.vtable = STINGMON_SPECIAL1_PROJECTILE_HIT_VTABLE;
-    this->base.parts.entity.vtable = &STINGMON_SPECIAL1_PROJECTILE_VTABLE;
+    this->base.parts.entity.vtable = &STINGMON_SPECIAL1_PROJECTILE_VTABLE.entries;
     this->cell = 0;
     this->angle = ratan2(velocity->vy, velocity->vx);
     /* The match depends on reading the position whole before storing it (a struct copy: 13 diffs). */
@@ -1250,8 +1251,8 @@ void StingmonSpecial1Projectile_drawStart(StingmonSpecial1Projectile *this, Came
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift);
 }
 
-extern VtableEntry STINGMON_SPECIAL3_HITBOX_HIT_VTABLE[];
-extern EntityVtable STINGMON_SPECIAL3_HITBOX_VTABLE;
+extern const VtableEntry STINGMON_SPECIAL3_HITBOX_HIT_VTABLE[];
+extern const EntityVtableData STINGMON_SPECIAL3_HITBOX_VTABLE;
 
 /* Builds the special move 3's hitbox: 16 points around position, sphere at radius 0x180, zero damage until
  * StingmonSpecial3Hitbox_tick sets it. */
@@ -1270,7 +1271,7 @@ StingmonSpecial3Hitbox *StingmonSpecial3Hitbox_init(StingmonSpecial3Hitbox *this
     entityInit(&this->entity, ENTITY_KIND_FIGHTER_OBJECT);
     Hit_init(&this->hit, &fighter->base, 0, (Vec3 *)knockback, 1);
     this->hit.vtable = STINGMON_SPECIAL3_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &STINGMON_SPECIAL3_HITBOX_VTABLE;
+    this->entity.vtable = &STINGMON_SPECIAL3_HITBOX_VTABLE.entries;
     CollisionSphere_init(&this->part, position, 0x180, &this->hit);
 
     this->vramY = Fighter_getVramY(&fighter->base);
@@ -1336,7 +1337,7 @@ void StingmonSpecial3Hitbox_destroy(StingmonSpecial3Hitbox *this, s32 flags) {
     ListNode *node;
 
     this->hit.vtable = STINGMON_SPECIAL3_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &STINGMON_SPECIAL3_HITBOX_VTABLE;
+    this->entity.vtable = &STINGMON_SPECIAL3_HITBOX_VTABLE.entries;
     if (this->holdingOpponent != 0) {
         Fighter_hold(Fighter_getOpponent(this->fighter), 0);
     }
@@ -1622,7 +1623,7 @@ StingmonSpecial3Effect *StingmonSpecial3Effect_init(StingmonSpecial3Effect *this
     s32 i, j;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &STINGMON_SPECIAL3_EFFECT_VTABLE;
+    this->entity.vtable = &STINGMON_SPECIAL3_EFFECT_VTABLE.entries;
     this->vramY = Fighter_getVramY(&owner->base);
     this->owner = owner;
     this->state = 0;
@@ -1649,7 +1650,7 @@ StingmonSpecial3Effect *StingmonSpecial3Effect_init(StingmonSpecial3Effect *this
 
 /* The special move 3 effect's destructor. */
 void StingmonSpecial3Effect_destroy(Entity *this, s32 flags) {
-    this->vtable = &STINGMON_SPECIAL3_EFFECT_VTABLE;
+    this->vtable = &STINGMON_SPECIAL3_EFFECT_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1700,6 +1701,7 @@ void StingmonSpecial3Effect_tick(StingmonSpecial3Effect *this) {
     this->ticks++;
 }
 
+void StingmonSpecial3Effect_draw(StingmonSpecial3Effect *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/stingmon", StingmonSpecial3Effect_draw);
 
 /* Builds the attack 3's hitbox at position, knocking back by velocity, on the owner's side. */
@@ -1711,7 +1713,7 @@ StingmonAttack3Hitbox *StingmonAttack3Hitbox_init(StingmonAttack3Hitbox *this, F
     /* only the first three words of the velocity are read */
     Hit_init(&this->parts.base, fighter, 0x43882D00, (Vec3 *)velocity, 1);
     this->parts.base.vtable = STINGMON_ATTACK3_HITBOX_HIT_VTABLE;
-    this->parts.entity.vtable = &STINGMON_ATTACK3_HITBOX_VTABLE;
+    this->parts.entity.vtable = &STINGMON_ATTACK3_HITBOX_VTABLE.entries;
     CollisionSphere_init(&this->parts.part, position, 0x80, &this->parts.base);
     this->vramY = Fighter_getVramY(fighter);
     this->owner = fighter;
@@ -1742,7 +1744,7 @@ void StingmonAttack3Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
     this->base.vtable = STINGMON_ATTACK3_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &STINGMON_ATTACK3_HITBOX_VTABLE;
+    this->entity.vtable = &STINGMON_ATTACK3_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -1802,6 +1804,7 @@ void StingmonAttack3Hitbox_hit(Unk800AD5BC *this, void *arg) {
     }
 }
 
+void StingmonAttack3Hitbox_draw(StingmonAttack3Hitbox *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/stingmon", StingmonAttack3Hitbox_draw);
 
 /* The special move 3's spark's destructor. */
@@ -1817,7 +1820,7 @@ void StingmonSpecial1Projectile_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
     this->base.vtable = PROJECTILE_HIT_VTABLE;
-    this->entity.vtable = &PROJECTILE_VTABLE;
+    this->entity.vtable = &PROJECTILE_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -1832,16 +1835,154 @@ void StingmonSpecial1Projectile_destroy(UnkPartsEntity38 *this, s32 flags) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_ATTACK3_HITBOX_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_ATTACK3_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_SPECIAL3_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_SPECIAL3_HITBOX_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_SPECIAL3_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_SPECIAL1_PROJECTILE_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_SPECIAL1_PROJECTILE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_SPECIAL2_FLASH_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_SPECIAL2_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_SPECIAL2_HITBOX_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_SPECIAL2_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_SPECIAL3_SPARK_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_VTABLE);
+const VtableEntry STINGMON_ATTACK3_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, StingmonAttack3Hitbox_hit),
+    VTABLE_ENTRY(-0x18, StingmonAttack3Hitbox_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData STINGMON_ATTACK3_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, StingmonAttack3Hitbox_tick),
+        VTABLE_ENTRY(0, StingmonAttack3Hitbox_draw),
+        VTABLE_ENTRY(0, StingmonAttack3Hitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData STINGMON_SPECIAL3_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, StingmonSpecial3Effect_tick),
+        VTABLE_ENTRY(0, StingmonSpecial3Effect_draw),
+        VTABLE_ENTRY(0, StingmonSpecial3Effect_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry STINGMON_SPECIAL3_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, StingmonSpecial3Hitbox_hit),
+    VTABLE_ENTRY(-0x18, StingmonSpecial3Hitbox_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData STINGMON_SPECIAL3_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, StingmonSpecial3Hitbox_tick),
+        VTABLE_ENTRY(0, StingmonSpecial3Hitbox_draw),
+        VTABLE_ENTRY(0, StingmonSpecial3Hitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry STINGMON_SPECIAL1_PROJECTILE_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, Projectile_hit),
+    VTABLE_ENTRY(-0x18, StingmonSpecial1Projectile_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData STINGMON_SPECIAL1_PROJECTILE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, StingmonSpecial1Projectile_tick),
+        VTABLE_ENTRY(0, StingmonSpecial1Projectile_draw),
+        VTABLE_ENTRY(0, StingmonSpecial1Projectile_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData STINGMON_SPECIAL2_FLASH_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, StingmonSpecial2Flash_tick),
+        VTABLE_ENTRY(0, StingmonSpecial2Flash_draw),
+        VTABLE_ENTRY(0, StingmonSpecial2Flash_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData STINGMON_SPECIAL2_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, StingmonSpecial2Effect_tick),
+        VTABLE_ENTRY(0, StingmonSpecial2Effect_draw),
+        VTABLE_ENTRY(0, StingmonSpecial2Effect_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry STINGMON_SPECIAL2_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, StingmonSpecial2Hitbox_hit),
+    VTABLE_ENTRY(-0x18, StingmonSpecial2Hitbox_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData STINGMON_SPECIAL2_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, StingmonSpecial2Hitbox_tick),
+        VTABLE_ENTRY(0, StingmonSpecial2Hitbox_draw),
+        VTABLE_ENTRY(0, StingmonSpecial2Hitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData STINGMON_SPECIAL3_SPARK_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, StingmonSpecial3Spark_tick),
+        VTABLE_ENTRY(0, Flare_draw),
+        VTABLE_ENTRY(0, StingmonSpecial3Spark_destroy),
+    },
+    VTABLE_END,
+};
+
+const FighterVtableData STINGMON_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, Fighter_tick),
+            VTABLE_ENTRY(0, Fighter_draw),
+            VTABLE_ENTRY(0, Stingmon_destroy),
+        },
+        VTABLE_ENTRY(0, Stingmon_endMove),
+        VTABLE_ENTRY(0, Fighter_hitOpponent),
+        VTABLE_ENTRY(0, Fighter_handleInput),
+        VTABLE_ENTRY(0, Fighter_intro),
+        VTABLE_ENTRY(0, Fighter_getUp),
+        VTABLE_ENTRY(0, Fighter_walkLeft),
+        VTABLE_ENTRY(0, Fighter_walkRight),
+        VTABLE_ENTRY(0, Fighter_dashLeft),
+        VTABLE_ENTRY(0, Fighter_dashRight),
+        VTABLE_ENTRY(0, Fighter_jump),
+        VTABLE_ENTRY(0, Fighter_crouch),
+        VTABLE_ENTRY(0, Fighter_guard),
+        VTABLE_ENTRY(0, Fighter_crouchGuard),
+        VTABLE_ENTRY(0, Fighter_dizzy),
+        VTABLE_ENTRY(0, Fighter_flinch),
+        VTABLE_ENTRY(0, Fighter_airFlinch),
+        VTABLE_ENTRY(0, Fighter_attack1),
+        VTABLE_ENTRY(0, Fighter_attack2),
+        VTABLE_ENTRY(0, Stingmon_attack3),
+        VTABLE_ENTRY(0, Stingmon_upAttack),
+        VTABLE_ENTRY(0, Stingmon_dashAttack),
+        VTABLE_ENTRY(0, Fighter_crouchAttack),
+        VTABLE_ENTRY(0, Stingmon_throw),
+        VTABLE_ENTRY(0, Stingmon_special1),
+        VTABLE_ENTRY(0, Stingmon_special2),
+        VTABLE_ENTRY(0, Stingmon_special3),
+        VTABLE_ENTRY(0, Fighter_airSpecial3),
+        VTABLE_ENTRY(0, Fighter_airAttack),
+        VTABLE_ENTRY(0, Stingmon_airUpAttack),
+        VTABLE_ENTRY(0, Fighter_airSideAttack),
+        VTABLE_ENTRY(0, Stingmon_airSpecial1),
+        VTABLE_ENTRY(0, Stingmon_airSpecial2),
+    },
+    VTABLE_END,
+};

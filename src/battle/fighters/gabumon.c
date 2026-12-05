@@ -8,8 +8,8 @@
 #include "engine/gfx/camera.h"
 #include "engine/gfx/lights.h"
 
-extern FaceEntry GABUMON_FACES[];
-extern EntityVtable GABUMON_VTABLE;
+extern const FaceEntry GABUMON_FACES[];
+extern const FighterVtableData GABUMON_VTABLE;
 
 /* The special move 2's effect, on the fighter: its tick spawns the sparks of vtable D_8006895C. */
 typedef struct GabumonSpecial2Effect {
@@ -33,16 +33,16 @@ typedef struct GabumonSpecial2Effect {
 
 GabumonSpecial2Effect *GabumonSpecial2Effect_init(GabumonSpecial2Effect *this, Fighter *fighter);
 
-extern EntityVtable GABUMON_SPECIAL2_EFFECT_VTABLE;
-extern EntityVtable GABUMON_SPECIAL1_PROJECTILE_VTABLE;
-extern VtableEntry GABUMON_SPECIAL1_PROJECTILE_HIT_VTABLE[];
+extern const EntityVtableData GABUMON_SPECIAL2_EFFECT_VTABLE;
+extern const EntityVtableData GABUMON_SPECIAL1_PROJECTILE_VTABLE;
+extern const VtableEntry GABUMON_SPECIAL1_PROJECTILE_HIT_VTABLE[];
 void Gabumon_spawnSpecial1Projectile(Fighter *this);
 Projectile *GabumonSpecial1Projectile_init(Projectile *this, Fighter *fighter, Vec3 *position, Vec3 *velocity);
 
 /* Builds Gabumon: a Fighter with its own vtable and faces. */
 Gabumon *Gabumon_init(Gabumon *this) {
     Fighter_init(&this->base);
-    this->base.entity.vtable = &GABUMON_VTABLE;
+    this->base.entity.vtable = &GABUMON_VTABLE.entries.entity;
     Fighter_setFaceTable(&this->base, GABUMON_FACES);
     this->special2Damage = 0;
     return this;
@@ -209,7 +209,7 @@ void Gabumon_spawnSpecial2Effect(Fighter *this) {
 Projectile *GabumonSpecial1Projectile_init(Projectile *this, Fighter *fighter, Vec3 *position, Vec3 *velocity) {
     Projectile_init(this, fighter, position, velocity, 0x60, 0x6A81E00, 0x900, 3);
     this->parts.base.vtable = GABUMON_SPECIAL1_PROJECTILE_HIT_VTABLE;
-    this->parts.entity.vtable = &GABUMON_SPECIAL1_PROJECTILE_VTABLE;
+    this->parts.entity.vtable = &GABUMON_SPECIAL1_PROJECTILE_VTABLE.entries;
     return this;
 }
 
@@ -282,7 +282,7 @@ void GabumonSpecial1Projectile_draw(Projectile *this, Camera *camera) {
 /* Builds the special move 2's effect for fighter: three 0x1000 scales (0x1C, 0x24, 0x2C) and 0x80 at 0x44. */
 GabumonSpecial2Effect *GabumonSpecial2Effect_init(GabumonSpecial2Effect *this, Fighter *fighter) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &GABUMON_SPECIAL2_EFFECT_VTABLE;
+    this->entity.vtable = &GABUMON_SPECIAL2_EFFECT_VTABLE.entries;
     this->fighter = fighter;
     this->unk1C = 0x1000;
     this->unk20 = 0;
@@ -301,6 +301,7 @@ GabumonSpecial2Effect *GabumonSpecial2Effect_init(GabumonSpecial2Effect *this, F
     return this;
 }
 
+void GabumonSpecial2Effect_tick(GabumonSpecial2Effect *this);
 INCLUDE_ASM("game/nonmatchings/fighters/gabumon", GabumonSpecial2Effect_tick);
 
 void GabumonSpecial2Effect_draw(GabumonSpecial2Effect *this, Camera *camera) {
@@ -421,7 +422,7 @@ void GabumonSpecial1Projectile_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
     this->base.vtable = PROJECTILE_HIT_VTABLE;
-    this->entity.vtable = &PROJECTILE_VTABLE;
+    this->entity.vtable = &PROJECTILE_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -452,23 +453,110 @@ void func_800881C4(Entity *this, s32 flags) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/gabumon", D_800688AC);
-INCLUDE_RODATA("game/nonmatchings/fighters/gabumon", D_800688B4);
-INCLUDE_RODATA("game/nonmatchings/fighters/gabumon", D_800688BC);
-INCLUDE_RODATA("game/nonmatchings/fighters/gabumon", D_800688C4);
-INCLUDE_RODATA("game/nonmatchings/fighters/gabumon", D_800688CC);
-INCLUDE_RODATA("game/nonmatchings/fighters/gabumon", D_800688D4);
-INCLUDE_RODATA("game/nonmatchings/fighters/gabumon", D_800688DC);
-INCLUDE_RODATA("game/nonmatchings/fighters/gabumon", D_800688E4);
-INCLUDE_RODATA("game/nonmatchings/fighters/gabumon", D_800688EC);
-INCLUDE_RODATA("game/nonmatchings/fighters/gabumon", D_800688F4);
-INCLUDE_RODATA("game/nonmatchings/fighters/gabumon", D_800688FC);
-INCLUDE_RODATA("game/nonmatchings/fighters/gabumon", D_80068904);
-INCLUDE_RODATA("game/nonmatchings/fighters/gabumon", D_8006890C);
-INCLUDE_RODATA("game/nonmatchings/fighters/gabumon", D_8006892C);
-INCLUDE_RODATA("game/nonmatchings/fighters/gabumon", GABUMON_FACES);
-INCLUDE_RODATA("game/nonmatchings/fighters/gabumon", D_8006895C);
-INCLUDE_RODATA("game/nonmatchings/fighters/gabumon", GABUMON_SPECIAL2_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/gabumon", GABUMON_SPECIAL1_PROJECTILE_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/gabumon", GABUMON_SPECIAL1_PROJECTILE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/gabumon", GABUMON_VTABLE);
+/* Gabumon's faces (Fighter_setFace): for each, the frame buffer rectangles it copies and where to. */
+const RECT D_800688AC = { 0x168, 0, 8, 24 };
+const RECT D_800688B4 = { 0x140, 0xFA, 16, 1 };
+const RECT D_800688BC = { 0x140, 0x20, 8, 40 };
+const RECT D_800688C4 = { 0x140, 0xF7, 16, 1 };
+const RECT D_800688CC = { 0x148, 0x50, 8, 24 };
+const RECT D_800688D4 = { 0x140, 0xCB, 16, 1 };
+const RECT D_800688DC = { 0x15E, 0x48, 8, 40 };
+const RECT D_800688E4 = { 0x140, 0xC9, 16, 1 };
+const RECT D_800688EC = { 0x150, 0x50, 8, 24 };
+const RECT D_800688F4 = { 0x140, 0xCA, 16, 1 };
+const RECT D_800688FC = { 0x166, 0x48, 8, 40 };
+const RECT D_80068904 = { 0x140, 0xC8, 16, 1 };
+const FaceMove D_8006890C[] = {
+    { &D_800688AC, &D_800688CC },
+    { &D_800688B4, &D_800688D4 },
+    { &D_800688BC, &D_800688DC },
+    { &D_800688C4, &D_800688E4 },
+};
+const FaceMove D_8006892C[] = {
+    { &D_800688AC, &D_800688EC },
+    { &D_800688B4, &D_800688F4 },
+    { &D_800688BC, &D_800688FC },
+    { &D_800688C4, &D_80068904 },
+};
+const FaceEntry GABUMON_FACES[] = { { D_8006890C, 4 }, { D_8006892C, 4 } };
+/* the virtual table of the special move 2's sparks (func_80087E14 builds them) */
+const EntityVtableData D_8006895C VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, func_80087EC4),
+        VTABLE_ENTRY(0, func_80087F3C),
+        VTABLE_ENTRY(0, func_800881C4),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData GABUMON_SPECIAL2_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, GabumonSpecial2Effect_tick),
+        VTABLE_ENTRY(0, GabumonSpecial2Effect_draw),
+        VTABLE_ENTRY(0, GabumonSpecial2Effect_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry GABUMON_SPECIAL1_PROJECTILE_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, Projectile_hit),
+    VTABLE_ENTRY(-0x18, GabumonSpecial1Projectile_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData GABUMON_SPECIAL1_PROJECTILE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, Projectile_tick),
+        VTABLE_ENTRY(0, GabumonSpecial1Projectile_draw),
+        VTABLE_ENTRY(0, GabumonSpecial1Projectile_destroy),
+    },
+    VTABLE_END,
+};
+
+const FighterVtableData GABUMON_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, Fighter_tick),
+            VTABLE_ENTRY(0, Fighter_draw),
+            VTABLE_ENTRY(0, Gabumon_destroy),
+        },
+        VTABLE_ENTRY(0, Gabumon_endMove),
+        VTABLE_ENTRY(0, Fighter_hitOpponent),
+        VTABLE_ENTRY(0, Fighter_handleInput),
+        VTABLE_ENTRY(0, Fighter_intro),
+        VTABLE_ENTRY(0, Fighter_getUp),
+        VTABLE_ENTRY(0, Fighter_walkLeft),
+        VTABLE_ENTRY(0, Fighter_walkRight),
+        VTABLE_ENTRY(0, Fighter_dashLeft),
+        VTABLE_ENTRY(0, Fighter_dashRight),
+        VTABLE_ENTRY(0, Fighter_jump),
+        VTABLE_ENTRY(0, Fighter_crouch),
+        VTABLE_ENTRY(0, Fighter_guard),
+        VTABLE_ENTRY(0, Fighter_crouchGuard),
+        VTABLE_ENTRY(0, Fighter_dizzy),
+        VTABLE_ENTRY(0, Fighter_flinch),
+        VTABLE_ENTRY(0, Fighter_airFlinch),
+        VTABLE_ENTRY(0, Fighter_attack1),
+        VTABLE_ENTRY(0, Fighter_attack2),
+        VTABLE_ENTRY(0, Fighter_attack3),
+        VTABLE_ENTRY(0, Fighter_upAttack),
+        VTABLE_ENTRY(0, Fighter_dashAttack),
+        VTABLE_ENTRY(0, Fighter_crouchAttack),
+        VTABLE_ENTRY(0, Gabumon_throw),
+        VTABLE_ENTRY(0, Gabumon_special1),
+        VTABLE_ENTRY(0, Gabumon_special2),
+        VTABLE_ENTRY(0, Fighter_special3),
+        VTABLE_ENTRY(0, Fighter_airSpecial3),
+        VTABLE_ENTRY(0, Fighter_airAttack),
+        VTABLE_ENTRY(0, Fighter_airUpAttack),
+        VTABLE_ENTRY(0, Fighter_airSideAttack),
+        VTABLE_ENTRY(0, Gabumon_airSpecial1),
+        VTABLE_ENTRY(0, Fighter_airSpecial2),
+    },
+    VTABLE_END,
+};

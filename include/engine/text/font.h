@@ -122,8 +122,8 @@ typedef struct SprtColorWords {
 #define SJIS_SPACE 0x8140
 #define SJIS_FIRST 0x100
 
-extern struct PrinterVtable TEXT_PRINTER_VTABLE; /* of TextPrinter */
-extern struct PrinterVtable PRINTER_VTABLE; /* of Printer */
+extern const struct PrinterVtableData TEXT_PRINTER_VTABLE; /* of TextPrinter */
+extern const struct PrinterVtableData PRINTER_VTABLE; /* of Printer */
 
 /* the VRAM areas the FontCache keeps its glyphs in, and the palette of the
  * glyphs: declared without their sizes, which makes text/font.c address
@@ -131,10 +131,10 @@ extern struct PrinterVtable PRINTER_VTABLE; /* of Printer */
 extern RECT FONT_CACHE_AREAS[];
 extern u16 FONT_PALETTE[];
 /* the vtable of FontCache */
-extern CacheVtable FONT_CACHE_VTABLE;
+extern const CacheVtableData FONT_CACHE_VTABLE;
 /* the glyph of the characters with none: a filled box with a diagonal cross
  * cut out of it */
-extern u8 FONT_NO_GLYPH[];
+extern const u8 FONT_NO_GLYPH[];
 
 FontCache *getFontCache(void);
 FontCache *fontCacheInit(FontCache *fontCache);
@@ -157,7 +157,7 @@ void textPrinterSetOrigin(TextPrinter *textPrinter, s32 left, s32 top);
 void fontCacheDestroy(FontCache *fontCache, s32 flags);
 void textPrinterDestroy(TextPrinter *textPrinter, s32 flags);
 u_long *addNestedOt(u_long *ot, void *prim);
-s32 findCodeIndex(u16 *codes, s32 count, u16 code);
+s32 findCodeIndex(const u16 *codes, s32 count, u16 code);
 #ifndef __cplusplus
 /* Printer's destructor, by g++'s name for it */
 void printerDestroy(Printer *printer, s32 flags) __asm__("_._7Printer");

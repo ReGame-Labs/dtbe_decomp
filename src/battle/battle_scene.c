@@ -10,6 +10,7 @@
 #include "engine/debug/system_menu.h"
 #include "engine/gfx/box.h"
 #include "engine/gfx/camera.h"
+#include "engine/gfx/color_shift.h"
 #include "engine/gfx/display.h"
 #include "engine/gfx/fade.h"
 #include "engine/gfx/prim/alloc_line_f4.h"
@@ -43,23 +44,19 @@ s32 Fight_waitEntity(Fight *this, Entity *entity, s32 port);
 void Fight_wipeIn(Fight *this);
 void Fight_releaseClock(Fight *this);
 
-INCLUDE_RODATA("game/nonmatchings/battle_scene", LIGHT_DIRECTION_0);
-INCLUDE_RODATA("game/nonmatchings/battle_scene", LIGHT_DIRECTION_1);
-INCLUDE_RODATA("game/nonmatchings/battle_scene", LIGHT_DIRECTION_2);
-INCLUDE_RODATA("game/nonmatchings/battle_scene", LIGHT_COLOR_0);
-INCLUDE_RODATA("game/nonmatchings/battle_scene", LIGHT_COLOR_1);
-INCLUDE_RODATA("game/nonmatchings/battle_scene", LIGHT_COLOR_2);
-INCLUDE_RODATA("game/nonmatchings/battle_scene", BACK_COLOR);
+s32 EVOLUTION_LOADED;
+Fight *CURRENT_FIGHT;
 
-extern VECTOR LIGHT_DIRECTION_0;
-extern VECTOR LIGHT_DIRECTION_1;
-extern VECTOR LIGHT_DIRECTION_2;
-extern VECTOR LIGHT_COLOR_0;
-extern VECTOR LIGHT_COLOR_1;
-extern VECTOR LIGHT_COLOR_2;
-extern VECTOR BACK_COLOR;
+const VECTOR LIGHT_DIRECTION_0 = { 0, 0x1000, 0x800, 0 };
+const VECTOR LIGHT_DIRECTION_1 = { 0x1000, 0, 0x800, 0 };
+const VECTOR LIGHT_DIRECTION_2 = { -0x1000, 0, 0x800, 0 };
+const VECTOR LIGHT_COLOR_0 = { 0xC00, 0xC00, 0xC00, 0 };
+const VECTOR LIGHT_COLOR_1 = { 0x800, 0x800, 0x800, 0 };
+const VECTOR LIGHT_COLOR_2 = { 0x800, 0x800, 0x800, 0 };
+const VECTOR BACK_COLOR = { 0x800, 0x800, 0x800, 0 };
 
-extern VtableEntry FIGHT_VTABLE[];
+
+extern const VtableEntry FIGHT_VTABLE[];
 
 void runFightThread(s32 unused, Fight *fight);
 
@@ -305,19 +302,16 @@ void Fight_destroy(Fight *this, s32 flags) {
 }
 
 /* by character: the tint of its other colors (FighterSetup.altColor) */
-extern HsvColor ALT_COLOR_TINTS[];
+extern const HsvColor ALT_COLOR_TINTS[];
 /* the tint that leaves the colors as they are */
-extern HsvColor NO_TINT;
+extern const HsvColor NO_TINT;
 
-static inline HsvColor *getTint(HsvColor *table, s32 character) {
+static inline const HsvColor *getTint(const HsvColor *table, s32 character) {
     return &table[character];
 }
 
-INCLUDE_RODATA("game/nonmatchings/battle_scene", FIGHTER_CLUT_RECT);
-
 /* the CLUT rectangle of the fighters' palettes in VRAM (side 0's row, then the alternatives) */
-extern RECT FIGHTER_CLUT_RECT;
-void shiftColors(u16 *src, u16 *dst, u32 count, HsvColor *shift);
+extern const RECT FIGHTER_CLUT_RECT;
 
 /* The other colors of the character and of its evolution (CHARACTER_EVOLUTIONS): reads the palette row at
  * FIGHTER_CLUT_RECT from VRAM and loads it, tinted by each one's ALT_COLOR_TINTS, into the next two rows. With
@@ -351,15 +345,53 @@ void loadAltColorPalettes(s32 character) {
     mainHeapFree(clut);
 }
 
+const RECT FIGHTER_CLUT_RECT = { 768, 506, 256, 1 };
+
+/* the tamers' names, as their evolution TIMs' paths have them */
+const char STR_TAMER_TAICHI[] = "taichi";
+const char STR_TAMER_TAKATO[] = "takato";
+const char STR_TAMER_YAMATO[] = "yamato";
+const char STR_TAMER_HIKARI[] = "hikari";
+const char STR_TAMER_DAISUKE[] = "daisuke";
+const char STR_TAMER_TAKERU[] = "takeru";
+const char STR_TAMER_RUKI[] = "ruki";
+const char STR_TAMER_LEE[] = "lee";
+const char STR_TAMER_KEN[] = "ken";
+
 /* the tamer of each character (the name in its evolution TIMs' paths), NULL for none */
-extern char *CHARACTER_TAMERS[];
+const char *CHARACTER_TAMERS[CHARACTER_COUNT] = {
+    STR_TAMER_TAICHI,  /* AGUMON */
+    STR_TAMER_TAKATO,  /* DUKEMON */
+    STR_TAMER_YAMATO,  /* GABUMON */
+    STR_TAMER_TAKATO,  /* GUILMON */
+    STR_TAMER_HIKARI,  /* HOLYDRAMON */
+    STR_TAMER_DAISUKE, /* IMPERIALDRAMON */
+    NULL,              /* IMPERIALDRAMON_PALADIN_MODE */
+    NULL,              /* IMPMON */
+    NULL,              /* BEELZEBUMON */
+    STR_TAMER_YAMATO,  /* METALGARURUMON */
+    NULL,              /* OMEGAMON */
+    STR_TAMER_TAKERU,  /* PATAMON */
+    STR_TAMER_RUKI,    /* RENAMON */
+    STR_TAMER_RUKI,    /* SAKUYAMON */
+    STR_TAMER_LEE,     /* SAINTGARGOMON */
+    STR_TAMER_TAKERU,  /* SERAPHIMON */
+    STR_TAMER_KEN,     /* STINGMON */
+    STR_TAMER_HIKARI,  /* TAILMON */
+    STR_TAMER_LEE,     /* TERRIERMON */
+    STR_TAMER_DAISUKE, /* V_MON */
+    STR_TAMER_KEN,     /* WORMMON */
+    STR_TAMER_TAICHI,  /* WARGREYMON */
+    NULL,              /* GOKUMON */
+    NULL,              /* BLACKWARGREYMON */
+};
 
 /* Puts the evolution TIMs of the character's tamer for player in VRAM: "evolution/<tamer>_<player + 1>p.tim", or
  * "..._sc.tim" with sc; the two forms of two partners take one of their tamers at random, characters with no tamer
  * nothing. The match depends on the system's random generator read before the switch. */
 void Fight_loadTamerTim(s32 character, s32 player, s32 sc) {
     char path[0x80];
-    char *tamer;
+    const char *tamer;
     u32 *file;
     MersenneTwister *random = SYSTEM_CONTEXT.random;
 
@@ -416,8 +448,8 @@ void Fight_loadCharacterEffectTim(s32 character, s32 side) {
 }
 
 /* the background's CLUT and image rectangles in VRAM */
-extern RECT D_80064DDC;
-extern RECT D_80064DE4;
+extern const RECT BACKGROUND_CLUT_RECT;
+extern const RECT BACKGROUND_IMAGE_RECT;
 void loadAltColorPalettes(s32 character);
 void Fight_createSides(Fight *this);
 
@@ -432,10 +464,10 @@ void Fight_load(Fight *this) {
     s32 evolved0 = CHARACTER_EVOLUTIONS[character0];
     s32 evolved1 = CHARACTER_EVOLUTIONS[character1];
     s32 alt0 = state->fighters[0].altColor;
-    HsvColor *tint0 = alt0 ? getTint(ALT_COLOR_TINTS, character0) : &NO_TINT;
-    HsvColor *evolvedTint0 = alt0 ? getTint(ALT_COLOR_TINTS, evolved0) : &NO_TINT;
-    HsvColor *tint1 = alt1 ? getTint(ALT_COLOR_TINTS, character1) : &NO_TINT;
-    HsvColor *evolvedTint1 = alt1 ? getTint(ALT_COLOR_TINTS, evolved1) : &NO_TINT;
+    const HsvColor *tint0 = alt0 ? getTint(ALT_COLOR_TINTS, character0) : &NO_TINT;
+    const HsvColor *evolvedTint0 = alt0 ? getTint(ALT_COLOR_TINTS, evolved0) : &NO_TINT;
+    const HsvColor *tint1 = alt1 ? getTint(ALT_COLOR_TINTS, character1) : &NO_TINT;
+    const HsvColor *evolvedTint1 = alt1 ? getTint(ALT_COLOR_TINTS, evolved1) : &NO_TINT;
     u32 *file;
     union {
         char path[0x40];
@@ -493,8 +525,9 @@ void Fight_load(Fight *this) {
         }
     } while (0);
     buf.tim.mode = 9;
-    buf.tim.crect = &D_80064DDC;
-    buf.tim.prect = &D_80064DE4;
+    /* TIM_IMAGE takes its rects as non-const */
+    buf.tim.crect = (RECT *)&BACKGROUND_CLUT_RECT;
+    buf.tim.prect = (RECT *)&BACKGROUND_IMAGE_RECT;
     spriteSetTim(&this->background, &buf.tim, 0);
     this->hasBackground = 1;
     this->background.flags |= SPRITE_DITHER;
@@ -503,8 +536,8 @@ void Fight_load(Fight *this) {
     this->flags &= ~FIGHT_FLAG_STOP_ROUND;
 }
 
-INCLUDE_RODATA("game/nonmatchings/battle_scene", D_80064DDC);
-INCLUDE_RODATA("game/nonmatchings/battle_scene", D_80064DE4);
+const RECT BACKGROUND_CLUT_RECT = { 0, 480, 256, 1 };
+const RECT BACKGROUND_IMAGE_RECT = { 576, 0, 160, 240 };
 
 INCLUDE_ASM("game/nonmatchings/battle_scene", Fight_createSides);
 
@@ -607,7 +640,7 @@ static inline void placeFighter(Fighter *fighter, Vec3 *position) {
 void Fight_startRound(Fight *this) {
     Fighter *fighter0;
     Fighter *fighter1;
-    DVECTOR *start;
+    const DVECTOR *start;
     Vec3 position;
 
     displayClear(CURRENT_DISPLAY);
@@ -823,7 +856,7 @@ s32 Fight_isFallen(Fight *this, Vec3 *position) {
 /* Puts side's fighter back at the arena's respawn position (ARENA_RESPAWN_POSITIONS), at rest, invulnerable for 3
  * frames. */
 void Fight_respawnFighter(Fight *this, s32 side) {
-    DVECTOR *spawn = &ARENA_RESPAWN_POSITIONS[this->arena][side];
+    const DVECTOR *spawn = &ARENA_RESPAWN_POSITIONS[this->arena][side];
     Fighter *fighter = this->sides[side]->current;
     Vec3 position;
 
@@ -1581,8 +1614,6 @@ void Fight_drawWorld(void *arg) {
     entityGroupDraw(&this->stageEntities, (s32)&this->camera);
 }
 
-INCLUDE_RODATA("game/nonmatchings/battle_scene", VIGNETTE_RING);
-
 /* One spoke of the vignette ring: a screen point on its outer edge and one on its inner edge, as xy words. */
 typedef struct VignetteSpoke {
     /* 0x0 */ u32 outer;
@@ -1594,7 +1625,26 @@ typedef struct VignetteSpoke {
 
 /* The ring around the screen's center (160, 120): 16 sides, inner radius 101, outer radius 202, its first spoke
  * repeated at the end. */
-extern VignetteSpoke VIGNETTE_RING[VIGNETTE_QUADS + 1];
+#define SCREEN_XY(x, y) (((u32)(u16)(y) << 16) | (u16)(x))
+const VignetteSpoke VIGNETTE_RING[VIGNETTE_QUADS + 1] = {
+    { SCREEN_XY(160, 322), SCREEN_XY(160, 221) },
+    { SCREEN_XY(237, 306), SCREEN_XY(198, 213) },
+    { SCREEN_XY(302, 262), SCREEN_XY(231, 191) },
+    { SCREEN_XY(346, 197), SCREEN_XY(253, 158) },
+    { SCREEN_XY(362, 120), SCREEN_XY(261, 120) },
+    { SCREEN_XY(346, 42), SCREEN_XY(253, 81) },
+    { SCREEN_XY(302, -23), SCREEN_XY(231, 48) },
+    { SCREEN_XY(237, -67), SCREEN_XY(198, 26) },
+    { SCREEN_XY(160, -82), SCREEN_XY(160, 19) },
+    { SCREEN_XY(82, -67), SCREEN_XY(121, 26) },
+    { SCREEN_XY(17, -23), SCREEN_XY(88, 48) },
+    { SCREEN_XY(-27, 42), SCREEN_XY(66, 81) },
+    { SCREEN_XY(-42, 120), SCREEN_XY(59, 120) },
+    { SCREEN_XY(-27, 197), SCREEN_XY(66, 158) },
+    { SCREEN_XY(17, 262), SCREEN_XY(88, 191) },
+    { SCREEN_XY(82, 306), SCREEN_XY(121, 213) },
+    { SCREEN_XY(160, 322), SCREEN_XY(160, 221) },
+};
 
 /* Darkens the screen's edges: a ring of quads, black inside and grey outside, subtracted from the screen.
  * The match depends on the next spoke's address taken at the top of the loop (the game computes it into its own
@@ -1602,9 +1652,9 @@ extern VignetteSpoke VIGNETTE_RING[VIGNETTE_QUADS + 1];
  * set before the loop (else it is hoisted after the colors). Reading the corners through next puts the last load
  * on it (7 diffs). */
 void drawVignette(u_long *ot) {
-    VignetteSpoke *spoke;
-    VignetteSpoke *next;
-    VignetteSpoke *end;
+    const VignetteSpoke *spoke;
+    const VignetteSpoke *next;
+    const VignetteSpoke *end;
     PolyG4Words *quad;
 
     spoke = VIGNETTE_RING;
@@ -1737,14 +1787,19 @@ void printCentered(Printer *printer, u8 *text, s32 length, s32 y) {
 extern u_long *D_8005F844;
 
 #if VERSION_JP
-INCLUDE_RODATA("game/nonmatchings/battle_scene", STR_PAUSE_CONTINUE);
-INCLUDE_RODATA("game/nonmatchings/battle_scene", STR_PAUSE_QUIT);
-
-extern u8 STR_PAUSE_CONTINUE[]; /* "つづける" */
-extern u8 STR_PAUSE_QUIT[];     /* "やめる" */
+const u8 STR_PAUSE_CONTINUE[] = "つづける";
+const u8 STR_PAUSE_QUIT[] = "やめる";
 #else
+const u8 STR_PAUSE_CONTINUE[] = "Continue";
+const u8 STR_PAUSE_QUIT[] = "Quit";
+const u8 STR_PAUSE_NO[] = "ＮＯ";
+const u8 STR_PAUSE_YES[] = "ＹＥＳ";
+
 /* the pause menu's two lines on each page: "Continue" and "Quit", then "ＮＯ" and "ＹＥＳ" */
-extern u8 *PAUSE_MENU_TEXTS[2][2];
+u8 *PAUSE_MENU_TEXTS[2][2] = {
+    { (u8 *)STR_PAUSE_CONTINUE, (u8 *)STR_PAUSE_QUIT },
+    { (u8 *)STR_PAUSE_NO, (u8 *)STR_PAUSE_YES },
+};
 #endif
 
 /* Draws the pause menu over the fight: its two lines (of the page in the US version), the one under the cursor
@@ -1777,13 +1832,13 @@ void Fight_drawPauseMenu(Fight *this) {
     }
     TEXT_SET_COLOR(printer, continueColor);
 #if VERSION_JP
-    printCentered(&printer.printer, STR_PAUSE_CONTINUE, 8, 104);
+    printCentered(&printer.printer, (u8 *)STR_PAUSE_CONTINUE, 8, 104);
 #else
     printCentered(&printer.printer, continueText, strlen(continueText), 104);
 #endif
     TEXT_SET_COLOR(printer, quitColor);
 #if VERSION_JP
-    printCentered(&printer.printer, STR_PAUSE_QUIT, 6, 120);
+    printCentered(&printer.printer, (u8 *)STR_PAUSE_QUIT, 6, 120);
 #else
     printCentered(&printer.printer, quitText, strlen(quitText), 120);
 #endif
@@ -1999,8 +2054,72 @@ Fight *getCurrentFight(void) {
     return CURRENT_FIGHT;
 }
 
-INCLUDE_RODATA("game/nonmatchings/battle_scene", FIGHT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/battle_scene", NO_TINT);
-INCLUDE_RODATA("game/nonmatchings/battle_scene", ALT_COLOR_TINTS);
-INCLUDE_RODATA("game/nonmatchings/battle_scene", ARENA_START_POSITIONS);
-INCLUDE_RODATA("game/nonmatchings/battle_scene", ARENA_RESPAWN_POSITIONS);
+/* 8-aligned, as g++ put the virtual tables (US: after the pause texts) */
+const VtableEntry FIGHT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, Fight_startRound),
+    VTABLE_ENTRY(0, Fight_tick),
+    VTABLE_ENTRY(0, Fight_createController),
+    VTABLE_ENTRY(0, Fight_tickScenery),
+    VTABLE_ENTRY(0, Fight_lightFighter),
+    VTABLE_ENTRY(0, Fight_endRound),
+    VTABLE_ENTRY(0, Fight_prepareNextRound),
+    VTABLE_ENTRY(0, Fight_drawWorld),
+    VTABLE_ENTRY(0, Fight_drawPauseMenu),
+    VTABLE_ENTRY(0, Fight_createNodeEntity),
+    VTABLE_ENTRY(0, Fight_isFallen),
+    VTABLE_ENTRY(0, Fight_updateCamera),
+    VTABLE_ENTRY(0, Fight_destroy),
+    VTABLE_END,
+};
+const HsvColor NO_TINT = { 0, 0, 0 };
+const HsvColor ALT_COLOR_TINTS[CHARACTER_COUNT] = {
+    { 672, 0xE0, 0x80 },  /* AGUMON */
+    { 768, 0x80, 0x80 },  /* DUKEMON */
+    { 768, 0x40, 0x80 },  /* GABUMON */
+    { 384, 0xA0, 0x90 },  /* GUILMON */
+    { 384, 0xC0, 0x80 },  /* HOLYDRAMON */
+    { -608, 0x60, 0xB0 }, /* IMPERIALDRAMON */
+    { 688, 0xE0, 0x80 },  /* IMPERIALDRAMON_PALADIN_MODE */
+    { 384, 0xA0, 0x80 },  /* IMPMON */
+    { 672, 0xB0, 0x80 },  /* BEELZEBUMON */
+    { 704, 0x40, 0xC0 },  /* METALGARURUMON */
+    { 704, 0xA0, 0x90 },  /* OMEGAMON */
+    { -256, 0x38, 0x80 }, /* PATAMON */
+    { -128, 0x90, 0x80 }, /* RENAMON */
+    { -112, 0x7F, 0x70 }, /* SAKUYAMON */
+    { 352, 0x40, 0xA0 },  /* SAINTGARGOMON */
+    { 736, 0x90, 0x90 },  /* SERAPHIMON */
+    { -416, 0x70, 0x80 }, /* STINGMON */
+    { -192, 0x80, 0x80 }, /* TAILMON */
+    { 448, 0x60, 0x78 },  /* TERRIERMON */
+    { 704, 0x60, 0x90 },  /* V_MON */
+    { -304, 0x70, 0x90 }, /* WORMMON */
+    { 768, 0x48, 0x70 },  /* WARGREYMON */
+    { -192, 0xC0, 0x60 }, /* GOKUMON */
+    { -224, 0x80, 0x80 }, /* BLACKWARGREYMON */
+};
+const DVECTOR ARENA_START_POSITIONS[10][2] = {
+    { { -512, 256 }, { 512, 256 } },
+    { { -512, 0 }, { 512, 0 } },
+    { { -768, 2304 }, { 768, 2304 } },
+    { { -512, -1024 }, { 256, -1024 } },
+    { { -768, -1792 }, { 768, -1792 } },
+    { { -512, -2163 }, { 1280, -2163 } },
+    { { -512, 0 }, { 512, 0 } },
+    { { -768, 0 }, { 768, 0 } },
+    { { -512, 0 }, { 512, 0 } },
+    { { -1024, 0 }, { 1024, 0 } },
+};
+const DVECTOR ARENA_RESPAWN_POSITIONS[10][2] = {
+    { { -1344, 256 }, { 1344, 256 } },
+    { { -2240, -2624 }, { 2240, -2624 } },
+    { { -1792, 2304 }, { 1792, 2304 } },
+    { { -1024, -2304 }, { 512, -2304 } },
+    { { -768, -2958 }, { 768, -2957 } },
+    { { -512, -2163 }, { 1280, -2163 } },
+    { { -512, 0 }, { 512, 0 } },
+    { { -768, 0 }, { 768, 0 } },
+    { { -512, 0 }, { 512, 0 } },
+    { { -1024, 0 }, { 1024, 0 } },
+};

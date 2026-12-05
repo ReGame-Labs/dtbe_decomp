@@ -12,7 +12,7 @@ void setTaskHandles(HandleTable *table) {
 
 /* Constructs a task, alone in its list, with a handle; makes the handle table if there is none. */
 Task *taskInit(Task *this, s32 priority, char *name) {
-    this->vtable = &TASK_VTABLE;
+    this->vtable = &TASK_VTABLE.entries;
     this->link.next = &this->link;
     this->link.prev = &this->link;
     if (TASK_HANDLES == NULL) {
@@ -27,7 +27,7 @@ Task *taskInit(Task *this, s32 priority, char *name) {
 
 /* Destroys a task: frees its handle and takes it out of its scheduler and list. */
 void taskDestroy(Task *this, s32 flags) {
-    this->vtable = &TASK_VTABLE;
+    this->vtable = &TASK_VTABLE.entries;
     handleTableRemove(TASK_HANDLES, this->handle);
     taskLeaveScheduler(this);
     listRemove(&this->link);
@@ -147,7 +147,15 @@ void schedulerRemoveTask(Scheduler *this, Task *task) {
     this->count--;
 }
 
-INCLUDE_RODATA("main/nonmatchings/task/task", TASK_VTABLE);
+const TaskVtableData TASK_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        { 0, 0, taskDestroy },
+        { 0, 0, taskUpdate },
+        { 0, 0, taskSurvives },
+    },
+    VTABLE_END,
+};
 
 /*
  * Adds a task to a scheduler. It goes after the last task when its priority is

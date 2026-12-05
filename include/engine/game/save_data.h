@@ -38,7 +38,7 @@ typedef struct {
     /* 0x23C */ u8 md5[MD5_DIGEST_SIZE];
 } SaveData;
 
-extern struct ButtonSlot BUTTON_SLOTS[]; /* the slots of the button options */
+extern const struct ButtonSlot BUTTON_SLOTS[]; /* the slots of the button options */
 
 void saveDataApplyOptions(SaveData *saveData);
 void saveDataResetButtons(SaveData *saveData);

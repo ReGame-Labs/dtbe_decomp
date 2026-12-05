@@ -169,6 +169,7 @@ $$(BUILDDIR)/bin/$(1).elf: $$($(1)_OBJ) $$(GENDIR)/$(1).ld $$($(1)_SYMS) $$($(1)
 
 $$(BUILDDIR)/bin/$(1).bin: $$(BUILDDIR)/bin/$(1).elf
 	$$(OBJCOPY) -O binary $$< $$@
+	$$(if $$(OVL_SIZE_$(1)),@truncate -s $$$$(($$(OVL_SIZE_$(1)))) $$@)
 endef
 $(foreach o,$(OVERLAYS),$(eval $(call OVERLAY_template,$(o))))
 OVL_BIN := $(OVERLAYS:%=$(BUILDDIR)/bin/%.bin)
@@ -195,21 +196,27 @@ $(EXE): $(ELF)
 $(ELF): $(OBJ) $(GENDIR)/main.ld $(CONFIG_DIR)/undefined_syms.txt
 	$(LD) $(LDFLAGS) -o $@
 
+# The sources are UTF-8: the game's Japanese text in their string literals
+# becomes Shift JIS escapes (tools/sjis_literals.py) before cc1 reads it.
 $(BUILDDIR)/%.c.o: %.c
 	@mkdir -p $(dir $@)
 	$(CPP) $(CPPFLAGS) -MMD -MP -MT $@ -MF $(@:.o=.d) $< -o $(@:.o=.i)
+	$(PYTHON) tools/sjis_literals.py $(@:.o=.i)
 	$(CC1) $(CC1FLAGS) -o $(@:.o=.cc1.s) $(@:.o=.i)
 	$(MASPSX) $(MASPSXFLAGS) < $(@:.o=.cc1.s) > $(@:.o=.s)
 	$(AS) $(ASFLAGS) -o $@ $(@:.o=.s)
+	$(POST_AS)
 
 # The host's cpp has no C++ mode for this target, so C++ files are
 # preprocessed as C with __cplusplus defined; cc1plus does the rest.
 $(BUILDDIR)/%.cpp.o: %.cpp
 	@mkdir -p $(dir $@)
 	$(CPP) -x c $(CPPFLAGS) -D__cplusplus -MMD -MP -MT $@ -MF $(@:.o=.d) $< -o $(@:.o=.ii)
+	$(PYTHON) tools/sjis_literals.py $(@:.o=.ii)
 	$(CC1PLUS) $(CC1PLUSFLAGS) -o $(@:.o=.cc1.s) $(@:.o=.ii)
 	$(MASPSX) $(MASPSXFLAGS) < $(@:.o=.cc1.s) > $(@:.o=.s)
 	$(AS) $(ASFLAGS) -o $@ $(@:.o=.s)
+	$(POST_AS)
 
 # the executable was built with -G8 (its strings up to 8 bytes are in .sdata),
 # but these two read their handle tables (TASK_HANDLES in .data,
@@ -232,6 +239,10 @@ NOFOLLOW_FIGHTERS := holydramon imperialdramon_paladin_mode impmon beelzebumon o
 NOFOLLOW_OBJ := $(foreach f,$(NOFOLLOW_FIGHTERS),$(BUILDDIR)/src/battle/fighters/$(f).c.o)
 $(NOFOLLOW_OBJ): CC1FLAGS += -fno-cse-follow-jumps
 
+# title.bin and game.bin keep their .bss in the file, right after .data: gas
+# aligns the section to 16 bytes, psylink packed it to 4
+$(filter-out %.s.o,$(title_OBJ) $(game_OBJ)): POST_AS = @$(OBJCOPY) --set-section-alignment .bss=4 $@
+
 # splat writes the game's Shift JIS text as UTF-8 (string_encoding), which
 # gas would keep: the assembly is assembled in Shift JIS. gas aligns these
 # sections to 16 bytes, psylink packed them to 4.
@@ -242,6 +253,11 @@ $(BUILDDIR)/%.s.o: %.s
 				--set-section-alignment .rodata=4 \
 				--set-section-alignment .data=4 \
 				--set-section-alignment .bss=4 $@
+
+# objdiff's targets keep their jump table labels local (include/macro.inc), as
+# cc1 does: the C's jump tables then compare equal byte for byte. The labels
+# stay global elsewhere (main's rodata reads labels of its own text's file).
+$(TARGET_OBJ): ASFLAGS += --defsym LOCAL_JTBL_LABELS=1
 
 expected: $(TARGET_OBJ) $(C_OBJ)
 	rm -rf $(EXPECTEDDIR)

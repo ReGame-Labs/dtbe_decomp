@@ -40,15 +40,15 @@ extern VECTOR AXIS_Z; /* the z axis */
 extern SVECTOR SQUARE_CORNERS[4];
 
 void lightsReset(Lights *lights);
-void lightsSetColor0(Lights *lights, VECTOR *color);
-void lightsSetColor1(Lights *lights, VECTOR *color);
-void lightsSetColor2(Lights *lights, VECTOR *color);
+void lightsSetColor0(Lights *lights, const VECTOR *color);
+void lightsSetColor1(Lights *lights, const VECTOR *color);
+void lightsSetColor2(Lights *lights, const VECTOR *color);
 s32 convertColorComponent(s32 value);
-void lightsSetBackColor(Lights *lights, VECTOR *color);
-void lightsSetDirection0(Lights *lights, VECTOR *direction);
+void lightsSetBackColor(Lights *lights, const VECTOR *color);
+void lightsSetDirection0(Lights *lights, const VECTOR *direction);
 
-void lightsSetDirection1(Lights *lights, VECTOR *direction);
-void lightsSetDirection2(Lights *lights, VECTOR *direction);
+void lightsSetDirection1(Lights *lights, const VECTOR *direction);
+void lightsSetDirection2(Lights *lights, const VECTOR *direction);
 void lightsSetGteColors(Lights *lights);
 void setGteLightMatrix(MATRIX *light, MATRIX *rotation);
 

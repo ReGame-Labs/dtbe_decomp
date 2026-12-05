@@ -14,11 +14,11 @@
 struct ImpmonIntroEffect *ImpmonIntroEffect_init(struct ImpmonIntroEffect *this, Fighter *fighter, Fight *fight);
 struct ImpmonSpecial1Projectile *ImpmonSpecial1Projectile_init(struct ImpmonSpecial1Projectile *this, Fighter *fighter,
                                                                Fight *fight, Vec3 *position, Vec3 *velocity);
-extern EntityVtable IMPMON_SPECIAL2_HITBOX_VTABLE;
-extern EntityVtable IMPMON_SPECIAL2_EFFECT_VTABLE;
-extern EntityVtable IMPMON_INTRO_EFFECT_VTABLE;
-extern EntityVtable IMPMON_SPECIAL1_PARTICLE_VTABLE;
-extern EntityVtable IMPMON_VTABLE;
+extern const EntityVtableData IMPMON_SPECIAL2_HITBOX_VTABLE;
+extern const EntityVtableData IMPMON_SPECIAL2_EFFECT_VTABLE;
+extern const EntityVtableData IMPMON_INTRO_EFFECT_VTABLE;
+extern const EntityVtableData IMPMON_SPECIAL1_PARTICLE_VTABLE;
+extern const FighterVtableData IMPMON_VTABLE;
 
 /* The intro's effect (0x58 bytes): grows at the character's point 3, then flies toward the opponent and fades. */
 typedef struct ImpmonIntroEffect {
@@ -48,12 +48,12 @@ typedef struct Impmon {
     /* 0x4B0 */ Vec3 special2Start;  /* the fighter's position at special2's frame 0 */
 } Impmon;
 
-extern FaceEntry IMPMON_FACES[];
+extern const FaceEntry IMPMON_FACES[];
 
 /* Builds Impmon: a Fighter with its own vtable and faces. */
 Impmon *Impmon_init(Impmon *this) {
     Fighter_init(&this->base);
-    this->base.entity.vtable = &IMPMON_VTABLE;
+    this->base.entity.vtable = &IMPMON_VTABLE.entries.entity;
     this->throwCooldown = 0;
     Fighter_setFaceTable(&this->base, IMPMON_FACES);
     return this;
@@ -61,7 +61,7 @@ Impmon *Impmon_init(Impmon *this) {
 
 /* Impmon's destructor. */
 void Impmon_destroy(Entity *this, s32 flags) {
-    this->vtable = &IMPMON_VTABLE;
+    this->vtable = &IMPMON_VTABLE.entries.entity;
     Fighter_destroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -318,14 +318,14 @@ void Impmon_spawnSpecial2Effect(Impmon *this) {
     Fighter_addEntity(&this->base, child);
 }
 
-extern SpriteAnimRow D_800696EC;
-extern EntityVtable IMPMON_THROW_PARTICLE_VTABLE;
+extern const SpriteAnimRow D_800696EC;
+extern const EntityVtableData IMPMON_THROW_PARTICLE_VTABLE;
 
 /* Builds the throw's particle: Particle_init with the cell D_800696EC, size 0x33, grey, and the fighter's vramY. */
 Entity *ImpmonThrowParticle_init(Entity *this, Fighter *fighter, Vec3 *position, Vec3 *velocity) {
     Particle_init((Particle *)this, &D_800696EC, (VECTOR *)position, (VECTOR *)velocity, 0x33, 0x646464,
                   Fighter_getVramY(fighter));
-    this->vtable = &IMPMON_THROW_PARTICLE_VTABLE;
+    this->vtable = &IMPMON_THROW_PARTICLE_VTABLE.entries;
     return this;
 }
 
@@ -377,8 +377,8 @@ typedef struct ImpmonSpecial1Projectile {
     /* 0xD0 */ u32 unkD0; /* a color, 0x303030 */
 } ImpmonSpecial1Projectile;
 
-extern EntityVtable IMPMON_SPECIAL1_PROJECTILE_VTABLE;
-extern VtableEntry IMPMON_SPECIAL1_PROJECTILE_HIT_VTABLE[];
+extern const EntityVtableData IMPMON_SPECIAL1_PROJECTILE_VTABLE;
+extern const VtableEntry IMPMON_SPECIAL1_PROJECTILE_HIT_VTABLE[];
 
 /* Builds the special move 1's projectile: Projectile_init (size 0x60, 0x800, 3), its vtables, fighter, fight and two
  * colors; Hit_set with 0x5A81800 and 2. */
@@ -386,7 +386,7 @@ ImpmonSpecial1Projectile *ImpmonSpecial1Projectile_init(ImpmonSpecial1Projectile
                                                         Vec3 *position, Vec3 *velocity) {
     Projectile_init(&this->base, fighter, position, velocity, 0x60, 0, 0x800, 3);
     this->base.parts.base.vtable = IMPMON_SPECIAL1_PROJECTILE_HIT_VTABLE;
-    this->base.parts.entity.vtable = &IMPMON_SPECIAL1_PROJECTILE_VTABLE;
+    this->base.parts.entity.vtable = &IMPMON_SPECIAL1_PROJECTILE_VTABLE.entries;
     this->fighter = fighter;
     this->fight = fight;
     this->unkC8 = 0;
@@ -492,7 +492,7 @@ void ImpmonSpecial1Projectile_draw(ImpmonSpecial1Projectile *this, s32 arg) {
 /* Constructs the special move 1's particle: Particle_initById with entry 9 of PARTICLE_ANIMS, 0x19 and 0x202080. */
 Entity *ImpmonSpecial1Particle_init(Entity *this, s32 arg1, VECTOR *pos, VECTOR *vel) {
     Particle_initById((Particle *)this, 9, pos, vel, 0x19, 0x202080, 0);
-    this->vtable = &IMPMON_SPECIAL1_PARTICLE_VTABLE;
+    this->vtable = &IMPMON_SPECIAL1_PARTICLE_VTABLE.entries;
     return this;
 }
 
@@ -557,7 +557,7 @@ void ImpmonSpecial1Particle_draw(Particle *this, s32 arg) {
 /* Builds the intro's effect for fighter, its fields 0. fight is not read (Impmon_intro passes it). */
 ImpmonIntroEffect *ImpmonIntroEffect_init(ImpmonIntroEffect *this, Fighter *fighter, Fight *fight) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &IMPMON_INTRO_EFFECT_VTABLE;
+    this->entity.vtable = &IMPMON_INTRO_EFFECT_VTABLE.entries;
     this->fighter = fighter;
     this->position.vx = 0;
     this->position.vy = 0;
@@ -579,26 +579,28 @@ ImpmonIntroEffect *ImpmonIntroEffect_init(ImpmonIntroEffect *this, Fighter *figh
 
 /* The intro effect's destructor. */
 void ImpmonIntroEffect_destroy(Entity *this, s32 flags) {
-    this->vtable = &IMPMON_INTRO_EFFECT_VTABLE;
+    this->vtable = &IMPMON_INTRO_EFFECT_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/impmon", D_8006968C);
-INCLUDE_RODATA("game/nonmatchings/fighters/impmon", D_80069694);
-INCLUDE_RODATA("game/nonmatchings/fighters/impmon", D_8006969C);
-INCLUDE_RODATA("game/nonmatchings/fighters/impmon", D_800696A4);
-INCLUDE_RODATA("game/nonmatchings/fighters/impmon", D_800696AC);
-INCLUDE_RODATA("game/nonmatchings/fighters/impmon", D_800696B4);
-INCLUDE_RODATA("game/nonmatchings/fighters/impmon", D_800696BC);
-INCLUDE_RODATA("game/nonmatchings/fighters/impmon", D_800696CC);
-INCLUDE_RODATA("game/nonmatchings/fighters/impmon", IMPMON_FACES);
-INCLUDE_RODATA("game/nonmatchings/fighters/impmon", D_800696EC);
-extern VECTOR D_80069700;
+/* Impmon's faces (Fighter_setFace): for each, the frame buffer rectangles it copies and where to. */
+const RECT D_8006968C = { 0x170, 0x80, 16, 64 };
+const RECT D_80069694 = { 0x140, 0xF2, 16, 1 };
+const RECT D_8006969C = { 0x170, 0xC0, 16, 64 };
+const RECT D_800696A4 = { 0x140, 0xEF, 16, 1 };
+const RECT D_800696AC = { 0x160, 0xC0, 16, 64 };
+const RECT D_800696B4 = { 0x140, 0xEE, 16, 1 };
+const FaceMove D_800696BC[] = { { &D_8006968C, &D_8006969C }, { &D_80069694, &D_800696A4 } };
+const FaceMove D_800696CC[] = { { &D_8006968C, &D_800696AC }, { &D_80069694, &D_800696B4 } };
+const FaceEntry IMPMON_FACES[] = { { D_800696BC, 2 }, { D_800696CC, 2 } };
+/* the throw's particle's animation: one 32 by 32 cell at (0x80, 0x20), stepped every 16 frames */
+const SpriteAnimRow D_800696EC = { 0x80, 0x20, 32, 32, 32, 1, 0xF, 0x1E9C, 0x27 };
+extern const VECTOR D_80069700;
 
-INCLUDE_RODATA("game/nonmatchings/fighters/impmon", D_80069700);
+const VECTOR D_80069700 = { 0, 0xC, 5, 0 };
 
 /* Grows at the character's point 3 for 19 frames, flies forward at 48 until it has gone three quarters of the way to
  * the opponent (Fighter_getOpponentPosition), slows down for 3 frames, then fades and deletes itself; every frame but
@@ -750,7 +752,7 @@ ImpmonSpecial2Effect *ImpmonSpecial2Effect_init(ImpmonSpecial2Effect *this, Figh
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &IMPMON_SPECIAL2_EFFECT_VTABLE;
+    this->entity.vtable = &IMPMON_SPECIAL2_EFFECT_VTABLE.entries;
     this->fighter = (Impmon *)fighter;
     this->fight = fight;
     x = position->vx;
@@ -773,7 +775,7 @@ ImpmonSpecial2Effect *ImpmonSpecial2Effect_init(ImpmonSpecial2Effect *this, Figh
 
 /* The special move 2 effect's destructor. */
 void ImpmonSpecial2Effect_destroy(Entity *this, s32 flags) {
-    this->vtable = &IMPMON_SPECIAL2_EFFECT_VTABLE;
+    this->vtable = &IMPMON_SPECIAL2_EFFECT_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -944,7 +946,7 @@ ImpmonSpecial2Hitbox *ImpmonSpecial2Hitbox_init(ImpmonSpecial2Hitbox *this, Figh
     s32 x, y, z;
 
     entityInit(&this->parts.entity, ENTITY_KIND_FIGHTER_OBJECT);
-    this->parts.entity.vtable = &IMPMON_SPECIAL2_HITBOX_VTABLE;
+    this->parts.entity.vtable = &IMPMON_SPECIAL2_HITBOX_VTABLE.entries;
     TrackedHit_init(&this->parts.unk18, fighter, 0x6AC0500, position, 0);
     CollisionSphere_init(&this->parts.part, position, 0x60, &this->parts.unk18);
     knockback.vx = facing * 3276;
@@ -991,7 +993,7 @@ ImpmonSpecial2Hitbox *ImpmonSpecial2Hitbox_init(ImpmonSpecial2Hitbox *this, Figh
 void ImpmonSpecial2Hitbox_destroy(UnkPartsEntity3C *this, s32 flags) {
     ListNode *node;
 
-    this->entity.vtable = &IMPMON_SPECIAL2_HITBOX_VTABLE;
+    this->entity.vtable = &IMPMON_SPECIAL2_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -1092,11 +1094,12 @@ void ImpmonSpecial2Hitbox_tick(ImpmonSpecial2Hitbox *this) {
     }
 }
 
+void ImpmonSpecial2Hitbox_draw(ImpmonSpecial2Hitbox *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/impmon", ImpmonSpecial2Hitbox_draw);
 
 /* The throw particle's destructor, a copy of Particle's (game has 15 identical ones). */
 void ImpmonThrowParticle_destroy(Entity *this, s32 flags) {
-    this->vtable = &PARTICLE_VTABLE;
+    this->vtable = &PARTICLE_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1108,7 +1111,7 @@ void ImpmonSpecial1Projectile_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
     this->base.vtable = PROJECTILE_HIT_VTABLE;
-    this->entity.vtable = &PROJECTILE_VTABLE;
+    this->entity.vtable = &PROJECTILE_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -1126,18 +1129,120 @@ void ImpmonSpecial1Projectile_destroy(UnkPartsEntity38 *this, s32 flags) {
 /* A copy of the destructor of the entity class of vtable PARTICLE_VTABLE, which Particle_init,
  * Particle_initById and Particle_initStill install: game has 15 identical ones. */
 void ImpmonSpecial1Particle_destroy(Entity *this, s32 flags) {
-    this->vtable = &PARTICLE_VTABLE;
+    this->vtable = &PARTICLE_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-INCLUDE_RODATA_ALIGN8("game/nonmatchings/fighters/impmon", IMPMON_SPECIAL2_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/impmon", IMPMON_SPECIAL2_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/impmon", IMPMON_INTRO_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/impmon", IMPMON_SPECIAL1_PARTICLE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/impmon", IMPMON_SPECIAL1_PROJECTILE_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/impmon", IMPMON_SPECIAL1_PROJECTILE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/impmon", IMPMON_THROW_PARTICLE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/impmon", IMPMON_VTABLE);
+const EntityVtableData IMPMON_SPECIAL2_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, ImpmonSpecial2Hitbox_tick),
+        VTABLE_ENTRY(0, ImpmonSpecial2Hitbox_draw),
+        VTABLE_ENTRY(0, ImpmonSpecial2Hitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData IMPMON_SPECIAL2_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, ImpmonSpecial2Effect_tick),
+        VTABLE_ENTRY(0, ImpmonSpecial2Effect_draw),
+        VTABLE_ENTRY(0, ImpmonSpecial2Effect_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData IMPMON_INTRO_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, ImpmonIntroEffect_tick),
+        VTABLE_ENTRY(0, ImpmonIntroEffect_draw),
+        VTABLE_ENTRY(0, ImpmonIntroEffect_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData IMPMON_SPECIAL1_PARTICLE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, ImpmonSpecial1Particle_tick),
+        VTABLE_ENTRY(0, ImpmonSpecial1Particle_draw),
+        VTABLE_ENTRY(0, ImpmonSpecial1Particle_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry IMPMON_SPECIAL1_PROJECTILE_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, ImpmonSpecial1Projectile_hit),
+    VTABLE_ENTRY(-0x18, ImpmonSpecial1Projectile_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData IMPMON_SPECIAL1_PROJECTILE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, ImpmonSpecial1Projectile_tick),
+        VTABLE_ENTRY(0, ImpmonSpecial1Projectile_draw),
+        VTABLE_ENTRY(0, ImpmonSpecial1Projectile_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData IMPMON_THROW_PARTICLE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, ImpmonThrowParticle_tick),
+        VTABLE_ENTRY(0, ImpmonThrowParticle_draw),
+        VTABLE_ENTRY(0, ImpmonThrowParticle_destroy),
+    },
+    VTABLE_END,
+};
+
+const FighterVtableData IMPMON_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, Fighter_tick),
+            VTABLE_ENTRY(0, Fighter_draw),
+            VTABLE_ENTRY(0, Impmon_destroy),
+        },
+        VTABLE_ENTRY(0, Impmon_endMove),
+        VTABLE_ENTRY(0, Fighter_hitOpponent),
+        VTABLE_ENTRY(0, Impmon_handleInput),
+        VTABLE_ENTRY(0, Impmon_intro),
+        VTABLE_ENTRY(0, Fighter_getUp),
+        VTABLE_ENTRY(0, Fighter_walkLeft),
+        VTABLE_ENTRY(0, Fighter_walkRight),
+        VTABLE_ENTRY(0, Fighter_dashLeft),
+        VTABLE_ENTRY(0, Fighter_dashRight),
+        VTABLE_ENTRY(0, Fighter_jump),
+        VTABLE_ENTRY(0, Fighter_crouch),
+        VTABLE_ENTRY(0, Fighter_guard),
+        VTABLE_ENTRY(0, Fighter_crouchGuard),
+        VTABLE_ENTRY(0, Fighter_dizzy),
+        VTABLE_ENTRY(0, Fighter_flinch),
+        VTABLE_ENTRY(0, Fighter_airFlinch),
+        VTABLE_ENTRY(0, Fighter_attack1),
+        VTABLE_ENTRY(0, Fighter_attack2),
+        VTABLE_ENTRY(0, Impmon_attack3),
+        VTABLE_ENTRY(0, Fighter_upAttack),
+        VTABLE_ENTRY(0, Fighter_dashAttack),
+        VTABLE_ENTRY(0, Fighter_crouchAttack),
+        VTABLE_ENTRY(0, Impmon_throw),
+        VTABLE_ENTRY(0, Impmon_special1),
+        VTABLE_ENTRY(0, Impmon_special2),
+        VTABLE_ENTRY(0, Fighter_special3),
+        VTABLE_ENTRY(0, Fighter_airSpecial3),
+        VTABLE_ENTRY(0, Fighter_airAttack),
+        VTABLE_ENTRY(0, Fighter_airUpAttack),
+        VTABLE_ENTRY(0, Fighter_airSideAttack),
+        VTABLE_ENTRY(0, Impmon_airSpecial1),
+        VTABLE_ENTRY(0, Fighter_airSpecial2),
+    },
+    VTABLE_END,
+};

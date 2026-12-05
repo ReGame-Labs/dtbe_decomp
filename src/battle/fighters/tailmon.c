@@ -12,10 +12,10 @@
 struct TailmonSpecial1Effect *TailmonSpecial1Effect_init(struct TailmonSpecial1Effect *this, Fighter *fighter,
                                                          Fight *fight, VECTOR *position);
 Entity *TailmonSpecial1Hitbox_init(Entity *this, Fighter *fighter, Vec3 *position, Vec3 *velocity, Fight *fight);
-extern FaceEntry TAILMON_FACES[];
-extern EntityVtable TAILMON_SPECIAL2_EFFECT_VTABLE;
-extern EntityVtable TAILMON_SPECIAL1_EFFECT_VTABLE;
-extern EntityVtable TAILMON_VTABLE;
+extern const FaceEntry TAILMON_FACES[];
+extern const EntityVtableData TAILMON_SPECIAL2_EFFECT_VTABLE;
+extern const EntityVtableData TAILMON_SPECIAL1_EFFECT_VTABLE;
+extern const FighterVtableData TAILMON_VTABLE;
 
 /* The special move 1's hitbox: it flies forward with a sound, which its destructor stops. */
 typedef struct TailmonSpecial1Hitbox {
@@ -43,14 +43,14 @@ typedef struct TailmonSpecial1Hitbox {
     /* 0x158 */ s32 speed; /* the length of velocity */
     /* 0x15C */ u32 soundHandle; /* Fighter_playSound's (sound 0xF2), which the destructor stops */
 } TailmonSpecial1Hitbox;
-extern VtableEntry TAILMON_SPECIAL1_HITBOX_HIT_VTABLE[];
-extern EntityVtable TAILMON_SPECIAL1_HITBOX_VTABLE;
-extern VECTOR D_800D345C; /* {0, -70, 40, 0x1000} */
+extern const VtableEntry TAILMON_SPECIAL1_HITBOX_HIT_VTABLE[];
+extern const EntityVtableData TAILMON_SPECIAL1_HITBOX_VTABLE;
+VECTOR D_800D345C = { 0, -70, 40, 0x1000 };
 
 /* Builds Tailmon: a Fighter with its own vtable and faces, 0x4A4 0. */
 Tailmon *Tailmon_init(Tailmon *this) {
     Fighter_init(&this->base);
-    this->base.entity.vtable = &TAILMON_VTABLE;
+    this->base.entity.vtable = &TAILMON_VTABLE.entries.entity;
     Fighter_setFaceTable(&this->base, TAILMON_FACES);
     this->unk4A4 = 0;
     return this;
@@ -58,7 +58,7 @@ Tailmon *Tailmon_init(Tailmon *this) {
 
 /* Tailmon's destructor. */
 void Tailmon_destroy(Entity *this, s32 flags) {
-    this->vtable = &TAILMON_VTABLE;
+    this->vtable = &TAILMON_VTABLE.entries.entity;
     Fighter_destroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -390,7 +390,7 @@ Entity *TailmonSpecial1Hitbox_init(Entity *this_, Fighter *fighter, Vec3 *positi
     hit = &this->unk18;
     Hit_init(hit, fighter, 0x6A81800, velocity, 3);
     this->unk18.vtable = TAILMON_SPECIAL1_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &TAILMON_SPECIAL1_HITBOX_VTABLE;
+    this->entity.vtable = &TAILMON_SPECIAL1_HITBOX_VTABLE.entries;
     sphere = &this->unk38;
     CollisionSphere_init(sphere, position, 0, hit);
 
@@ -476,7 +476,7 @@ void TailmonSpecial1Hitbox_destroy(TailmonSpecial1Hitbox *this, s32 flags) {
     ListNode *link;
 
     this->unk18.vtable = TAILMON_SPECIAL1_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &TAILMON_SPECIAL1_HITBOX_VTABLE;
+    this->entity.vtable = &TAILMON_SPECIAL1_HITBOX_VTABLE.entries;
     if (this->soundHandle != 0) {
         stopSound(this->soundHandle);
     }
@@ -613,6 +613,7 @@ void TailmonSpecial1Hitbox_hit(TailmonSpecial1Hitbox *this, CollisionSphere *sum
     entityDelete(&this->entity);
 }
 
+void TailmonSpecial1Hitbox_draw(TailmonSpecial1Hitbox *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/tailmon", TailmonSpecial1Hitbox_draw);
 
 /* The special move 1's effect, made for a character at a position. */
@@ -641,7 +642,7 @@ TailmonSpecial1Effect *TailmonSpecial1Effect_init(TailmonSpecial1Effect *this, F
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &TAILMON_SPECIAL1_EFFECT_VTABLE;
+    this->entity.vtable = &TAILMON_SPECIAL1_EFFECT_VTABLE.entries;
     this->fighter = fighter;
     this->fight = fight;
     this->facing = Fighter_getFacing(fighter);
@@ -671,14 +672,14 @@ TailmonSpecial1Effect *TailmonSpecial1Effect_init(TailmonSpecial1Effect *this, F
 
 /* The special move 1 effect's destructor. */
 void TailmonSpecial1Effect_destroy(Entity *this, s32 flags) {
-    this->vtable = &TAILMON_SPECIAL1_EFFECT_VTABLE;
+    this->vtable = &TAILMON_SPECIAL1_EFFECT_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-extern VECTOR D_800D346C[2];
+VECTOR D_800D346C[2] = { { 0x80, -70, 40, 0x1000 }, { -0x80, -70, 40, 0x1000 } };
 
 /* Ticks the special move 1's effect. */
 void TailmonSpecial1Effect_tick(TailmonSpecial1Effect *this) {
@@ -862,7 +863,7 @@ TailmonSpecial2Effect *TailmonSpecial2Effect_init(TailmonSpecial2Effect *this, F
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &TAILMON_SPECIAL2_EFFECT_VTABLE;
+    this->entity.vtable = &TAILMON_SPECIAL2_EFFECT_VTABLE.entries;
     this->vramY = Fighter_getVramY(fighter);
     this->facing = Fighter_getFacing(fighter);
     x = position->vx;
@@ -879,7 +880,7 @@ TailmonSpecial2Effect *TailmonSpecial2Effect_init(TailmonSpecial2Effect *this, F
 
 /* The special move 2 effect's destructor. */
 void TailmonSpecial2Effect_destroy(Entity *this, s32 flags) {
-    this->vtable = &TAILMON_SPECIAL2_EFFECT_VTABLE;
+    this->vtable = &TAILMON_SPECIAL2_EFFECT_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -932,7 +933,7 @@ void TailmonSpecial2Effect_tick(TailmonSpecial2Effect *this) {
     this->age += 2;
 }
 
-extern SVECTOR D_8006BE2C[4];
+extern const SVECTOR D_8006BE2C[4];
 
 /* Draws the special move 2's effect: the square D_8006BE2C at position, with the texture at vramY + 0x80, mirrored
  * when facing right, in two layers (tpage 0x25 clut 0x14 flags 9, tpage 0x45 clut 0x14 flags 10). */
@@ -1001,18 +1002,100 @@ void TailmonSpecial2Effect_draw(TailmonSpecial2Effect *this, Camera *camera) {
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, camera->ot.slots, camera->zShift);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/tailmon", D_8006BDCC);
-INCLUDE_RODATA("game/nonmatchings/fighters/tailmon", D_8006BDD4);
-INCLUDE_RODATA("game/nonmatchings/fighters/tailmon", D_8006BDDC);
-INCLUDE_RODATA("game/nonmatchings/fighters/tailmon", D_8006BDE4);
-INCLUDE_RODATA("game/nonmatchings/fighters/tailmon", D_8006BDEC);
-INCLUDE_RODATA("game/nonmatchings/fighters/tailmon", D_8006BDF4);
-INCLUDE_RODATA("game/nonmatchings/fighters/tailmon", D_8006BDFC);
-INCLUDE_RODATA("game/nonmatchings/fighters/tailmon", D_8006BE0C);
-INCLUDE_RODATA("game/nonmatchings/fighters/tailmon", TAILMON_FACES);
-INCLUDE_RODATA("game/nonmatchings/fighters/tailmon", D_8006BE2C);
-INCLUDE_RODATA("game/nonmatchings/fighters/tailmon", TAILMON_SPECIAL2_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/tailmon", TAILMON_SPECIAL1_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/tailmon", TAILMON_SPECIAL1_HITBOX_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/tailmon", TAILMON_SPECIAL1_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/tailmon", TAILMON_VTABLE);
+/* Tailmon's faces (Fighter_setFace): for each, the frame buffer rectangles it copies and where to. */
+const RECT D_8006BDCC = { 0x140, 0x40, 16, 64 };
+const RECT D_8006BDD4 = { 0x140, 0xFB, 16, 1 };
+const RECT D_8006BDDC = { 0x168, 0x40, 16, 64 };
+const RECT D_8006BDE4 = { 0x140, 0xF9, 16, 1 };
+const RECT D_8006BDEC = { 0x158, 0x40, 16, 64 };
+const RECT D_8006BDF4 = { 0x140, 0xF8, 16, 1 };
+const FaceMove D_8006BDFC[] = { { &D_8006BDCC, &D_8006BDDC }, { &D_8006BDD4, &D_8006BDE4 } };
+const FaceMove D_8006BE0C[] = { { &D_8006BDCC, &D_8006BDEC }, { &D_8006BDD4, &D_8006BDF4 } };
+const FaceEntry TAILMON_FACES[] = { { D_8006BDFC, 2 }, { D_8006BE0C, 2 } };
+/* the special move 2's effect's square: 0x1EA wide, 0x19A tall, standing on the origin */
+const SVECTOR D_8006BE2C[4] = {
+    { -0xF5, -0x19A, 0, 0x1000 },
+    { 0xF5, -0x19A, 0, 0x1000 },
+    { -0xF5, 0, 0, 0x1000 },
+    { 0xF5, 0, 0, 0x1000 },
+};
+const EntityVtableData TAILMON_SPECIAL2_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, TailmonSpecial2Effect_tick),
+        VTABLE_ENTRY(0, TailmonSpecial2Effect_draw),
+        VTABLE_ENTRY(0, TailmonSpecial2Effect_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData TAILMON_SPECIAL1_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, TailmonSpecial1Effect_tick),
+        VTABLE_ENTRY(0, TailmonSpecial1Effect_draw),
+        VTABLE_ENTRY(0, TailmonSpecial1Effect_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry TAILMON_SPECIAL1_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, TailmonSpecial1Hitbox_hit),
+    VTABLE_ENTRY(-0x18, TailmonSpecial1Hitbox_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData TAILMON_SPECIAL1_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, TailmonSpecial1Hitbox_tick),
+        VTABLE_ENTRY(0, TailmonSpecial1Hitbox_draw),
+        VTABLE_ENTRY(0, TailmonSpecial1Hitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const FighterVtableData TAILMON_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, Fighter_tick),
+            VTABLE_ENTRY(0, Fighter_draw),
+            VTABLE_ENTRY(0, Tailmon_destroy),
+        },
+        VTABLE_ENTRY(0, Tailmon_endMove),
+        VTABLE_ENTRY(0, Fighter_hitOpponent),
+        VTABLE_ENTRY(0, Fighter_handleInput),
+        VTABLE_ENTRY(0, Fighter_intro),
+        VTABLE_ENTRY(0, Fighter_getUp),
+        VTABLE_ENTRY(0, Fighter_walkLeft),
+        VTABLE_ENTRY(0, Fighter_walkRight),
+        VTABLE_ENTRY(0, Fighter_dashLeft),
+        VTABLE_ENTRY(0, Fighter_dashRight),
+        VTABLE_ENTRY(0, Fighter_jump),
+        VTABLE_ENTRY(0, Fighter_crouch),
+        VTABLE_ENTRY(0, Fighter_guard),
+        VTABLE_ENTRY(0, Fighter_crouchGuard),
+        VTABLE_ENTRY(0, Fighter_dizzy),
+        VTABLE_ENTRY(0, Fighter_flinch),
+        VTABLE_ENTRY(0, Fighter_airFlinch),
+        VTABLE_ENTRY(0, Fighter_attack1),
+        VTABLE_ENTRY(0, Fighter_attack2),
+        VTABLE_ENTRY(0, Fighter_attack3),
+        VTABLE_ENTRY(0, Fighter_upAttack),
+        VTABLE_ENTRY(0, Tailmon_dashAttack),
+        VTABLE_ENTRY(0, Fighter_crouchAttack),
+        VTABLE_ENTRY(0, Tailmon_throw),
+        VTABLE_ENTRY(0, Tailmon_special1),
+        VTABLE_ENTRY(0, Tailmon_special2),
+        VTABLE_ENTRY(0, Fighter_special3),
+        VTABLE_ENTRY(0, Fighter_airSpecial3),
+        VTABLE_ENTRY(0, Fighter_airAttack),
+        VTABLE_ENTRY(0, Fighter_airUpAttack),
+        VTABLE_ENTRY(0, Fighter_airSideAttack),
+        VTABLE_ENTRY(0, Tailmon_airSpecial1),
+        VTABLE_ENTRY(0, Fighter_airSpecial2),
+    },
+    VTABLE_END,
+};

@@ -23,18 +23,14 @@
 #include "strings.h"
 
 EXTERN_C_BEGIN
-/* the grids' rows of two-byte cells */
-extern u8 *NAME_GRID[];
-extern u8 *CODE_GRID[];
-extern u8 STR_NAME_CURSOR[];
-extern u8 STR_EMPTY_NAME[];
+extern const u8 STR_NAME_CURSOR[];
+extern const u8 STR_EMPTY_NAME[];
 /* the names RankingTable_reset gives the records, in a random order */
 #if VERSION_US
 #define DEFAULT_NAME_COUNT 14
 #else
 #define DEFAULT_NAME_COUNT 16
 #endif
-extern u8 *DEFAULT_NAMES[DEFAULT_NAME_COUNT];
 
 NameEntry *NameEntry_init(NameEntry *entry, s32 mode, s32 maxLength);
 void NameEntry_reset(NameEntry *entry);
@@ -83,6 +79,72 @@ void RankingTable_reset(RankingTable *table);
 RankingRecord *RankingTable_sort(RankingTable *table);
 s32 compareRankingRecords(RankingRecord *a, RankingRecord *b);
 EXTERN_C_END
+
+/* the grids' rows of two-byte cells, and the empty row that ends both grids */
+#if VERSION_JP
+extern const u8 NAME_GRID_ROW_0[] = "０１２３４５６７８９　あかさたなはまやらわ　アカサタナハマヤラワ";
+extern const u8 NAME_GRID_ROW_1[] = "ＡＢＣＤＥＦＧＨＩＪ　いきしちにひみ　りを　イキシチニヒミ　リヲ";
+extern const u8 NAME_GRID_ROW_2[] = "ＫＬＭＮＯＰＱＲＳＴ　うくすつぬふむゆるん　ウクスツヌフムユルン";
+extern const u8 NAME_GRID_ROW_3[] = "ＵＶＷＸＹＺ．　　　　えけせてねへめ　れ　　エケセテネヘメ　レ　";
+extern const u8 NAME_GRID_ROW_4[] = "　　　　　　　　　　　おこそとのほもよろ　　オコソトノホモヨロ　";
+extern const u8 NAME_GRID_ROW_5[] = "　　A0A1A2　B0B1B2　　　　　　　　　　　　　　　　　　　　　　　";
+extern const u8 NAME_GRID_ROW_6[] = "　　　　　　　　　　　ぁがざだ　ばぱゃ　ー　ァガザダ　バパャ　　";
+extern const u8 NAME_GRID_ROW_7[] = "　　　　　　　　　　　ぃぎじぢ　びぴ　　　　ィギジヂ　ビピ　　　";
+extern const u8 NAME_GRID_ROW_8[] = "　　　　　　　　　　　ぅぐずづっぶぷゅ　　　ゥグズヅッブプュ　　";
+extern const u8 NAME_GRID_ROW_9[] = "　　　　　　　　　　　ぇげぜで　べぺ　　　　ェゲゼデ　ベペ　　　";
+extern const u8 NAME_GRID_ROW_10[] = "　　　　　　　　　　　ぉごぞど　ぼぽょ　　　ォゴゾド　ボポョ　　";
+extern const u8 GRID_END[] = "";
+extern const u8 CODE_GRID_ROW_0[] = "　ＡＢＣＤＥＦＧＨＩＪ　";
+extern const u8 CODE_GRID_ROW_1[] = "　ＫＬＭＮＯＰＱＲＳＴ　";
+extern const u8 CODE_GRID_ROW_2[] = "　ＵＶＷＸＹＺ　　　　　";
+extern const u8 CODE_GRID_ROW_3[] = "　　　　　　　　　　　　";
+extern const u8 CODE_GRID_ROW_4[] = "　A0A1A2　B0B1B2　C0C1C2";
+#else
+extern const u8 NAME_GRID_ROW_0[] = "０１２３４５６７８９ＡＢ";
+extern const u8 NAME_GRID_ROW_1[] = "ＣＤＥＦＧＨＩＪＫＬＭＮ";
+extern const u8 NAME_GRID_ROW_2[] = "ＯＰＱＲＳＴＵＶＷＸＹＺ";
+extern const u8 NAME_GRID_ROW_3[] = "ー．　　　　　　　　　　";
+extern const u8 NAME_GRID_ROW_4[] = "　　　　A0A1A2　B0B1B2　";
+extern const u8 GRID_END[] = "";
+extern const u8 CODE_GRID_ROW_0[] = "　ＡＢＣＤＥＦＧＨＩＪ　";
+extern const u8 CODE_GRID_ROW_1[] = "　ＫＬＭＮＯＰＱＲＳＴ　";
+extern const u8 CODE_GRID_ROW_2[] = "　ＵＶＷＸＹＺ　　　　　";
+extern const u8 CODE_GRID_ROW_3[] = "　　　　　　　　　　　　";
+extern const u8 CODE_GRID_ROW_4[] = "　A0A1A2　B0B1B2　C0C1C2";
+#endif
+
+/* the grid of a name (NAME_ENTRY_MODE_NAME) */
+u8 *NAME_GRID[] = {
+#if VERSION_JP
+    (u8 *)NAME_GRID_ROW_0,
+    (u8 *)NAME_GRID_ROW_1,
+    (u8 *)NAME_GRID_ROW_2,
+    (u8 *)NAME_GRID_ROW_3,
+    (u8 *)NAME_GRID_ROW_4,
+    (u8 *)NAME_GRID_ROW_5,
+    (u8 *)NAME_GRID_ROW_6,
+    (u8 *)NAME_GRID_ROW_7,
+    (u8 *)NAME_GRID_ROW_8,
+    (u8 *)NAME_GRID_ROW_9,
+    (u8 *)NAME_GRID_ROW_10,
+#else
+    (u8 *)NAME_GRID_ROW_0,
+    (u8 *)NAME_GRID_ROW_1,
+    (u8 *)NAME_GRID_ROW_2,
+    (u8 *)NAME_GRID_ROW_3,
+    (u8 *)NAME_GRID_ROW_4,
+#endif
+    (u8 *)GRID_END,
+};
+/* the grid of a code (NAME_ENTRY_MODE_CODE) */
+u8 *CODE_GRID[] = {
+    (u8 *)CODE_GRID_ROW_0,
+    (u8 *)CODE_GRID_ROW_1,
+    (u8 *)CODE_GRID_ROW_2,
+    (u8 *)CODE_GRID_ROW_3,
+    (u8 *)CODE_GRID_ROW_4,
+    (u8 *)GRID_END,
+};
 
 /* The name entry's constructor: the character grid of mode (NAME_GRID for a name, CODE_GRID for a code),
  * the window and the cursor's bounds, how far the grid scrolls, then a reset (NameEntry_reset). */
@@ -289,7 +351,7 @@ void NameEntry_storeRecord(NameEntry *entry, RankingTable *table) {
     u8 *name = NameEntry_getName(entry);
 
     if (*name == 0) {
-        name = STR_EMPTY_NAME;
+        name = (u8 *)STR_EMPTY_NAME;
     }
     RankingTable_fillPending(table, name, entry->character);
 }
@@ -657,14 +719,15 @@ s32 NameEntry_input(NameEntry *entry) {
     return done;
 }
 
-INCLUDE_RODATA("title/nonmatchings/name_entry", STR_NAME_CURSOR);
-INCLUDE_RODATA("title/nonmatchings/name_entry", STR_EMPTY_NAME);
+/* the cursor under the name, and the name of a record left empty */
+extern const u8 STR_NAME_CURSOR[] = "＿";
+extern const u8 STR_EMPTY_NAME[] = "．．．";
 
 /* Prints the name in grey, centred on x 0xA0 at y 0x2F, and every other 8 frames STR_NAME_CURSOR (the cursor)
  * under the position. */
 void NameEntry_drawName(NameEntry *entry, u_long *ot) {
     ZasciiPrinter printer(ot);
-    PrinterVtable *vtable;
+    const PrinterVtable *vtable;
     s32 left;
 
     vtable = printer.vtable;
@@ -676,7 +739,7 @@ void NameEntry_drawName(NameEntry *entry, u_long *ot) {
     if (entry->frame & 8) {
         printer.y = 0x30;
         printer.x = (entry->position << 4) + left;
-        printerPrint(&printer, STR_NAME_CURSOR);
+        printerPrint(&printer, (u8 *)STR_NAME_CURSOR);
     }
 }
 
@@ -1238,6 +1301,61 @@ void computeRecordDigest(RankingRecord *entry, u8 *digest) {
     MD5Update(&md5, entry->name, 0x24);
     MD5Final(&md5, digest);
 }
+
+/* The names RankingTable_reset gives the records. */
+#if VERSION_JP
+extern const u8 DEFAULT_NAME_0[] = "タイチ";
+extern const u8 DEFAULT_NAME_1[] = "タケル";
+extern const u8 DEFAULT_NAME_2[] = "ダイスケ";
+extern const u8 DEFAULT_NAME_3[] = "ルキ";
+extern const u8 DEFAULT_NAME_4[] = "ヤマト";
+extern const u8 DEFAULT_NAME_5[] = "ケン";
+extern const u8 DEFAULT_NAME_6[] = "ヒカリ";
+extern const u8 DEFAULT_NAME_7[] = "ジェンリャ";
+extern const u8 DEFAULT_NAME_8[] = "タカト";
+extern const u8 DEFAULT_NAME_9[] = "ミヤコ";
+extern const u8 DEFAULT_NAME_10[] = "イオリ";
+extern const u8 DEFAULT_NAME_11[] = "ジョー";
+extern const u8 DEFAULT_NAME_12[] = "コウシロウ";
+extern const u8 DEFAULT_NAME_13[] = "ミミ";
+extern const u8 DEFAULT_NAME_14[] = "ソラ";
+extern const u8 DEFAULT_NAME_15[] = "ウォレス";
+#else
+extern const u8 DEFAULT_NAME_0[] = "ＴＡＩ";
+extern const u8 DEFAULT_NAME_1[] = "Ｔ．Ｋ．";
+extern const u8 DEFAULT_NAME_2[] = "ＤＡＶＩＳ";
+extern const u8 DEFAULT_NAME_3[] = "ＲＩＫＡ";
+extern const u8 DEFAULT_NAME_4[] = "ＭＡＴＴ";
+extern const u8 DEFAULT_NAME_5[] = "ＫＥＮ";
+extern const u8 DEFAULT_NAME_6[] = "ＫＡＲＩ";
+extern const u8 DEFAULT_NAME_7[] = "ＨＥＮＲＹ";
+extern const u8 DEFAULT_NAME_8[] = "ＹＯＬＥＩ";
+extern const u8 DEFAULT_NAME_9[] = "ＣＯＤＹ";
+extern const u8 DEFAULT_NAME_10[] = "ＪＯＥ";
+extern const u8 DEFAULT_NAME_11[] = "ＩＺＺＹ";
+extern const u8 DEFAULT_NAME_12[] = "ＭＩＭＩ";
+extern const u8 DEFAULT_NAME_13[] = "ＳＯＲＡ";
+#endif
+u8 *DEFAULT_NAMES[DEFAULT_NAME_COUNT] = {
+    (u8 *)DEFAULT_NAME_0,
+    (u8 *)DEFAULT_NAME_1,
+    (u8 *)DEFAULT_NAME_2,
+    (u8 *)DEFAULT_NAME_3,
+    (u8 *)DEFAULT_NAME_4,
+    (u8 *)DEFAULT_NAME_5,
+    (u8 *)DEFAULT_NAME_6,
+    (u8 *)DEFAULT_NAME_7,
+    (u8 *)DEFAULT_NAME_8,
+    (u8 *)DEFAULT_NAME_9,
+    (u8 *)DEFAULT_NAME_10,
+    (u8 *)DEFAULT_NAME_11,
+    (u8 *)DEFAULT_NAME_12,
+    (u8 *)DEFAULT_NAME_13,
+#if VERSION_JP
+    (u8 *)DEFAULT_NAME_14,
+    (u8 *)DEFAULT_NAME_15,
+#endif
+};
 
 /* Fills the records with defaults: scores 10000 to count * 10000 in steps of 10000, each with a name of
  * DEFAULT_NAMES and a character of STARTING_CHARACTERS, both in a random order. */

@@ -55,5 +55,5 @@ segments:
       - [0x0, rodata, header]
       - [0x4, .rodata, st09]
       - [0x244, c, st09]
-      - [0x2F24, data, st09]
+      - [0x2F24, .data, st09]
   - [0x2FC4]

@@ -108,7 +108,8 @@ typedef struct XaPlayer {
 } XaPlayer;
 
 /* a log message, a rodata file of its own: two functions use it */
-extern char STR_CDFSXA_SYSTEM_OFF[]; /* "CDFSXA: System Off.\n" */
+extern const char STR_CDFSXA_SYSTEM_OFF[]; /* "CDFSXA: System Off.\n" */
+extern const char STR_CDFSXA_XAP_READ_ERROR[]; /* "CDFSXA: XAP read error!\n" */
 
 extern struct XaStream XA_STREAM; /* the XA track playing */
 extern struct XaPlayer XA_PLAYER; /* the XA player */

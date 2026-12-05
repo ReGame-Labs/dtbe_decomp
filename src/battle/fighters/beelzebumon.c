@@ -26,16 +26,16 @@ struct Unk80098720 *func_80098720(struct Unk80098720 *this, Fighter *fighter, Ve
 struct BeelzebumonSpecial3Blast *BeelzebumonSpecial3Blast_init(struct BeelzebumonSpecial3Blast *this, Fighter *fighter,
                                                                Fight *fight, Vec3 *position, VECTOR *velocity);
 extern VECTOR BEELZEBUMON_SPECIAL1_PROJECTILE_OFFSET;
-extern EntityVtable BEELZEBUMON_SPECIAL3_EFFECT_VTABLE;
+extern const EntityVtableData BEELZEBUMON_SPECIAL3_EFFECT_VTABLE;
 extern EntityVtable D_80069A04;
-extern EntityVtable BEELZEBUMON_SPECIAL3_BLAST_VTABLE;
+extern const EntityVtableData BEELZEBUMON_SPECIAL3_BLAST_VTABLE;
 extern EntityVtable D_80069A54;
-extern EntityVtable BEELZEBUMON_SPECIAL3_HITBOX_VTABLE;
-extern EntityVtable BEELZEBUMON_SPECIAL2_HITBOX_VTABLE;
+extern const EntityVtableData BEELZEBUMON_SPECIAL3_HITBOX_VTABLE;
+extern const EntityVtableData BEELZEBUMON_SPECIAL2_HITBOX_VTABLE;
 extern EntityVtable D_80069AF4;
-extern EntityVtable BEELZEBUMON_SPECIAL1_HIT_FLASH_VTABLE;
-extern EntityVtable BEELZEBUMON_THROW_EFFECT_VTABLE;
-extern EntityVtable BEELZEBUMON_VTABLE;
+extern const EntityVtableData BEELZEBUMON_SPECIAL1_HIT_FLASH_VTABLE;
+extern const EntityVtableData BEELZEBUMON_THROW_EFFECT_VTABLE;
+extern const FighterVtableData BEELZEBUMON_VTABLE;
 
 /* Beelzebumon's class (CHARACTER_BEELZEBUMON). */
 typedef struct Beelzebumon {
@@ -49,14 +49,14 @@ typedef struct Beelzebumon {
 /* Builds Beelzebumon: a Fighter with its own vtable. */
 Beelzebumon *Beelzebumon_init(Beelzebumon *this) {
     Fighter_init(&this->base);
-    this->base.entity.vtable = &BEELZEBUMON_VTABLE;
+    this->base.entity.vtable = &BEELZEBUMON_VTABLE.entries.entity;
     this->throwCooldown = 0;
     return this;
 }
 
 /* Beelzebumon's destructor. */
 void Beelzebumon_destroy(Entity *this, s32 flags) {
-    this->vtable = &BEELZEBUMON_VTABLE;
+    this->vtable = &BEELZEBUMON_VTABLE.entries.entity;
     Fighter_destroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -568,7 +568,7 @@ BeelzebumonThrowEffect *BeelzebumonThrowEffect_init(BeelzebumonThrowEffect *this
     s32 vx, vy, vz;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &BEELZEBUMON_THROW_EFFECT_VTABLE;
+    this->entity.vtable = &BEELZEBUMON_THROW_EFFECT_VTABLE.entries;
     this->fighter = fighter;
     vx = position->vx;
     vy = position->vy;
@@ -586,7 +586,7 @@ BeelzebumonThrowEffect *BeelzebumonThrowEffect_init(BeelzebumonThrowEffect *this
 
 /* The throw effect's destructor. */
 void BeelzebumonThrowEffect_destroy(Entity *this, s32 flags) {
-    this->vtable = &BEELZEBUMON_THROW_EFFECT_VTABLE;
+    this->vtable = &BEELZEBUMON_THROW_EFFECT_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -681,8 +681,8 @@ typedef struct BeelzebumonSpecial1Projectile {
     /* 0xCC */ BeelzebumonSpecial1ProjectileSlot slots[4];
 } BeelzebumonSpecial1Projectile;
 
-extern EntityVtable BEELZEBUMON_SPECIAL1_PROJECTILE_VTABLE;
-extern VtableEntry BEELZEBUMON_SPECIAL1_PROJECTILE_HIT_VTABLE[];
+extern const EntityVtableData BEELZEBUMON_SPECIAL1_PROJECTILE_VTABLE;
+extern const VtableEntry BEELZEBUMON_SPECIAL1_PROJECTILE_HIT_VTABLE[];
 
 /* Builds the special move 1's projectile: Projectile_init (size 0x80, hit 0x4A82800, 0x1000, 3), its vtables, the owner
  * and the fight, and frees the four slots. */
@@ -692,7 +692,7 @@ BeelzebumonSpecial1Projectile *BeelzebumonSpecial1Projectile_init(BeelzebumonSpe
 
     Projectile_init(&this->base, owner, (Vec3 *)pos, (Vec3 *)vel, 0x80, 0x4A82800, 0x1000, 3);
     this->base.parts.base.vtable = BEELZEBUMON_SPECIAL1_PROJECTILE_HIT_VTABLE;
-    this->base.parts.entity.vtable = &BEELZEBUMON_SPECIAL1_PROJECTILE_VTABLE;
+    this->base.parts.entity.vtable = &BEELZEBUMON_SPECIAL1_PROJECTILE_VTABLE.entries;
     this->owner = owner;
     this->fight = fight;
     this->frame = 0;
@@ -897,7 +897,7 @@ typedef struct BeelzebumonSpecial1HitFlash {
 /* Constructs the special move 1's hit flash for a character. */
 BeelzebumonSpecial1HitFlash *BeelzebumonSpecial1HitFlash_init(BeelzebumonSpecial1HitFlash *this, Fighter *fighter) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &BEELZEBUMON_SPECIAL1_HIT_FLASH_VTABLE;
+    this->entity.vtable = &BEELZEBUMON_SPECIAL1_HIT_FLASH_VTABLE.entries;
     this->fighter = fighter;
     this->color = 0xC0C0C0;
     this->size = 0xB3;
@@ -910,7 +910,7 @@ BeelzebumonSpecial1HitFlash *BeelzebumonSpecial1HitFlash_init(BeelzebumonSpecial
 
 /* The special move 1's hit flash's destructor. */
 void BeelzebumonSpecial1HitFlash_destroy(Entity *this, s32 flags) {
-    this->vtable = &BEELZEBUMON_SPECIAL1_HIT_FLASH_VTABLE;
+    this->vtable = &BEELZEBUMON_SPECIAL1_HIT_FLASH_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -974,7 +974,7 @@ void BeelzebumonSpecial1HitFlash_draw(BeelzebumonSpecial1HitFlash *this, Camera 
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, ot, camera->zShift + 1);
 }
 
-extern EntityVtable BEELZEBUMON_SPECIAL1_PARTICLE_VTABLE;
+extern const EntityVtableData BEELZEBUMON_SPECIAL1_PARTICLE_VTABLE;
 
 static inline s16 getCosInline(s32 angle) {
     return COS_SIN_TABLE[angle & 0xFFF].cos;
@@ -992,7 +992,7 @@ Entity *BeelzebumonSpecial1Particle_init(void *this, Fighter *fighter, VECTOR *p
     s16 sin, cos;
 
     Particle_initById(p, 9, pos, &ZERO_VECTOR, 25, 0, 0);
-    p->entity.vtable = &BEELZEBUMON_SPECIAL1_PARTICLE_VTABLE;
+    p->entity.vtable = &BEELZEBUMON_SPECIAL1_PARTICLE_VTABLE.entries;
 
     angle &= 0xFFF;
     sin = getSinInline(angle);
@@ -1061,7 +1061,7 @@ typedef struct BeelzebumonSpecial1Flash {
 } BeelzebumonSpecial1Flash;
 
 extern SpriteAnimRow BEELZEBUMON_SPECIAL1_FLASH_ANIM;
-extern EntityVtable BEELZEBUMON_SPECIAL1_FLASH_VTABLE;
+extern const EntityVtableData BEELZEBUMON_SPECIAL1_FLASH_VTABLE;
 extern VECTOR BEELZEBUMON_SPECIAL1_FLASH_OFFSET;
 
 INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_SPECIAL1_FLASH_ANIM);
@@ -1072,7 +1072,7 @@ INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_SPECIAL1_FL
 BeelzebumonSpecial1Flash *BeelzebumonSpecial1Flash_init(BeelzebumonSpecial1Flash *this, Fighter *fighter) {
     Particle_init(&this->base, &BEELZEBUMON_SPECIAL1_FLASH_ANIM, &ZERO_VECTOR, &ZERO_VECTOR, 0x33, 0x646464,
                   Fighter_getVramY(fighter));
-    this->base.entity.vtable = &BEELZEBUMON_SPECIAL1_FLASH_VTABLE;
+    this->base.entity.vtable = &BEELZEBUMON_SPECIAL1_FLASH_VTABLE.entries;
     Fighter_getNodePosition(fighter, &this->base.sprite.position, 6, &BEELZEBUMON_SPECIAL1_FLASH_OFFSET);
     this->facing = Fighter_getFacing(fighter);
     return this;
@@ -1273,7 +1273,7 @@ BeelzebumonSpecial2Hitbox *BeelzebumonSpecial2Hitbox_init(BeelzebumonSpecial2Hit
     VECTOR knockback;
 
     entityInit(&this->parts.entity, ENTITY_KIND_FIGHTER_OBJECT);
-    this->parts.entity.vtable = &BEELZEBUMON_SPECIAL2_HITBOX_VTABLE;
+    this->parts.entity.vtable = &BEELZEBUMON_SPECIAL2_HITBOX_VTABLE.entries;
     /* ZERO_VECTOR is a VECTOR; only its first three words are read here */
     TrackedHit_init(&this->parts.unk18, fighter, 0x44AC2800, (Vec3 *)&ZERO_VECTOR, 2);
     CollisionSphere_init(&this->parts.part, (Vec3 *)&ZERO_VECTOR, 0x140, &this->parts.unk18);
@@ -1303,7 +1303,7 @@ BeelzebumonSpecial2Hitbox *BeelzebumonSpecial2Hitbox_init(BeelzebumonSpecial2Hit
 void BeelzebumonSpecial2Hitbox_destroy(UnkPartsEntity3C *this, s32 flags) {
     ListNode *node;
 
-    this->entity.vtable = &BEELZEBUMON_SPECIAL2_HITBOX_VTABLE;
+    this->entity.vtable = &BEELZEBUMON_SPECIAL2_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -1382,6 +1382,7 @@ void BeelzebumonSpecial2Hitbox_tick(BeelzebumonSpecial2Hitbox *this, void *arg) 
     this->ticks++;
 }
 
+void BeelzebumonSpecial2Hitbox_draw(BeelzebumonSpecial2Hitbox *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/beelzebumon", BeelzebumonSpecial2Hitbox_draw);
 
 /* The special move 2's particle (Beelzebumon_spawnSpecial2Particle spawns 20): a Particle with an angle. */
@@ -1390,14 +1391,14 @@ typedef struct BeelzebumonSpecial2Particle {
     /* 0x58 */ s32 angle; /* in 4096ths (masked with 0xFFF) */
 } BeelzebumonSpecial2Particle;
 
-extern EntityVtable BEELZEBUMON_SPECIAL2_PARTICLE_VTABLE;
+extern const EntityVtableData BEELZEBUMON_SPECIAL2_PARTICLE_VTABLE;
 
 /* Builds a special move 2 particle: Particle_initById with cell 9 at pos moving by vel, size 2, then the angle (the
  * fighter is not read). */
 BeelzebumonSpecial2Particle *BeelzebumonSpecial2Particle_init(BeelzebumonSpecial2Particle *this, Fighter *fighter,
                                                               VECTOR *pos, VECTOR *vel, s32 angle) {
     Particle_initById(&this->base, 9, pos, vel, 2, 0, 0);
-    this->base.entity.vtable = &BEELZEBUMON_SPECIAL2_PARTICLE_VTABLE;
+    this->base.entity.vtable = &BEELZEBUMON_SPECIAL2_PARTICLE_VTABLE.entries;
     this->angle = angle & 0xFFF;
     return this;
 }
@@ -1464,7 +1465,7 @@ void BeelzebumonSpecial2Particle_draw(BeelzebumonSpecial2Particle *this, Camera 
 BeelzebumonSpecial3Hitbox *BeelzebumonSpecial3Hitbox_init(BeelzebumonSpecial3Hitbox *this, Fighter *fighter,
                                                           Fight *fight) {
     entityInit(&this->parts.entity, ENTITY_KIND_FIGHTER_OBJECT);
-    this->parts.entity.vtable = &BEELZEBUMON_SPECIAL3_HITBOX_VTABLE;
+    this->parts.entity.vtable = &BEELZEBUMON_SPECIAL3_HITBOX_VTABLE.entries;
     /* ZERO_VECTOR is a VECTOR; only its first three words are read here */
     TrackedHit_init(&this->parts.unk18, fighter, 0x8008A0, (Vec3 *)&ZERO_VECTOR, 0);
     CollisionSphere_init(&this->parts.part, (Vec3 *)&ZERO_VECTOR, 0x180, &this->parts.unk18);
@@ -1498,7 +1499,7 @@ BeelzebumonSpecial3Hitbox *BeelzebumonSpecial3Hitbox_init(BeelzebumonSpecial3Hit
 void BeelzebumonSpecial3Hitbox_destroy(UnkPartsEntity3C *this, s32 flags) {
     ListNode *node;
 
-    this->entity.vtable = &BEELZEBUMON_SPECIAL3_HITBOX_VTABLE;
+    this->entity.vtable = &BEELZEBUMON_SPECIAL3_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -1782,7 +1783,7 @@ BeelzebumonSpecial3Blast *BeelzebumonSpecial3Blast_init(BeelzebumonSpecial3Blast
     s32 direction;
 
     entityInit(&this->parts.entity, ENTITY_KIND_FIGHTER_OBJECT);
-    this->parts.entity.vtable = &BEELZEBUMON_SPECIAL3_BLAST_VTABLE;
+    this->parts.entity.vtable = &BEELZEBUMON_SPECIAL3_BLAST_VTABLE.entries;
     TrackedHit_init(&this->parts.unk18, fighter, 0x84B09C00, (Vec3 *)velocity, 3);
     CollisionSphere_init(&this->parts.part, position, 0x180, &this->parts.unk18);
     knockback = *velocity;
@@ -1829,7 +1830,7 @@ BeelzebumonSpecial3Blast *BeelzebumonSpecial3Blast_init(BeelzebumonSpecial3Blast
 void BeelzebumonSpecial3Blast_destroy(UnkPartsEntity3C *this, s32 flags) {
     ListNode *node;
 
-    this->entity.vtable = &BEELZEBUMON_SPECIAL3_BLAST_VTABLE;
+    this->entity.vtable = &BEELZEBUMON_SPECIAL3_BLAST_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -1902,7 +1903,7 @@ void BeelzebumonSpecial3Blast_tick(BeelzebumonSpecial3Blast *this, void *arg) {
                 Entity *e = entityOperatorNewAt(0x58, child);
 
                 Particle_initById((Particle *)e, 0, (VECTOR *)&this->position, v, 0x80, 0x808080, 0);
-                e->vtable = &SPIN_PARTICLE_VTABLE;
+                e->vtable = &SPIN_PARTICLE_VTABLE.entries;
             }
             entityAddSibling(&this->parts.entity, child);
         }
@@ -1911,6 +1912,7 @@ void BeelzebumonSpecial3Blast_tick(BeelzebumonSpecial3Blast *this, void *arg) {
     this->ticks++;
 }
 
+void BeelzebumonSpecial3Blast_draw(BeelzebumonSpecial3Blast *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/beelzebumon", BeelzebumonSpecial3Blast_draw);
 
 /* The entity class of vtable D_80069A04 (0x54 bytes, func_8009918C spawns it, constructor func_8009921C). */
@@ -2107,7 +2109,7 @@ typedef struct BeelzebumonSpecial3Effect {
 BeelzebumonSpecial3Effect *BeelzebumonSpecial3Effect_init(BeelzebumonSpecial3Effect *this, Fighter *fighter,
                                                           Fight *fight, Vec3 *position, Vec3 *velocity) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &BEELZEBUMON_SPECIAL3_EFFECT_VTABLE;
+    this->entity.vtable = &BEELZEBUMON_SPECIAL3_EFFECT_VTABLE.entries;
     this->fighter = fighter;
     this->fight = fight;
     /* The match depends on each copy having locals of its own (three words read before any is stored) */
@@ -2145,7 +2147,7 @@ BeelzebumonSpecial3Effect *BeelzebumonSpecial3Effect_init(BeelzebumonSpecial3Eff
 
 /* The special move 3 effect's destructor. */
 void BeelzebumonSpecial3Effect_destroy(Entity *this, s32 flags) {
-    this->vtable = &BEELZEBUMON_SPECIAL3_EFFECT_VTABLE;
+    this->vtable = &BEELZEBUMON_SPECIAL3_EFFECT_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -2217,7 +2219,7 @@ void BeelzebumonSpecial1Projectile_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
     this->base.vtable = PROJECTILE_HIT_VTABLE;
-    this->entity.vtable = &PROJECTILE_VTABLE;
+    this->entity.vtable = &PROJECTILE_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -2235,7 +2237,7 @@ void BeelzebumonSpecial1Projectile_destroy(UnkPartsEntity38 *this, s32 flags) {
 /* A copy of the destructor of the entity class of vtable PARTICLE_VTABLE, which Particle_init,
  * Particle_initById and Particle_initStill install: game has 15 identical ones. */
 void BeelzebumonSpecial1Particle_destroy(Entity *this, s32 flags) {
-    this->vtable = &PARTICLE_VTABLE;
+    this->vtable = &PARTICLE_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -2245,7 +2247,7 @@ void BeelzebumonSpecial1Particle_destroy(Entity *this, s32 flags) {
 /* A copy of the destructor of the entity class of vtable PARTICLE_VTABLE, which Particle_init,
  * Particle_initById and Particle_initStill install: game has 15 identical ones. */
 void BeelzebumonSpecial1Flash_destroy(Entity *this, s32 flags) {
-    this->vtable = &PARTICLE_VTABLE;
+    this->vtable = &PARTICLE_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -2254,25 +2256,160 @@ void BeelzebumonSpecial1Flash_destroy(Entity *this, s32 flags) {
 
 /* The special move 2 particle's destructor, a copy of Particle's (game has 15 identical ones). */
 void BeelzebumonSpecial2Particle_destroy(Entity *this, s32 flags) {
-    this->vtable = &PARTICLE_VTABLE;
+    this->vtable = &PARTICLE_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_SPECIAL3_EFFECT_VTABLE);
+const EntityVtableData BEELZEBUMON_SPECIAL3_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, BeelzebumonSpecial3Effect_tick),
+        VTABLE_ENTRY(0, BeelzebumonSpecial3Effect_draw),
+        VTABLE_ENTRY(0, BeelzebumonSpecial3Effect_destroy),
+    },
+    VTABLE_END,
+};
 INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", D_80069A04);
-INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_SPECIAL3_BLAST_VTABLE);
+const EntityVtableData BEELZEBUMON_SPECIAL3_BLAST_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, BeelzebumonSpecial3Blast_tick),
+        VTABLE_ENTRY(0, BeelzebumonSpecial3Blast_draw),
+        VTABLE_ENTRY(0, BeelzebumonSpecial3Blast_destroy),
+    },
+    VTABLE_END,
+};
 INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", D_80069A54);
-INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_SPECIAL3_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_SPECIAL2_PARTICLE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_SPECIAL2_HITBOX_VTABLE);
+const EntityVtableData BEELZEBUMON_SPECIAL3_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, BeelzebumonSpecial3Hitbox_tick),
+        VTABLE_ENTRY(0, BeelzebumonSpecial3Hitbox_draw),
+        VTABLE_ENTRY(0, BeelzebumonSpecial3Hitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData BEELZEBUMON_SPECIAL2_PARTICLE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, BeelzebumonSpecial2Particle_tick),
+        VTABLE_ENTRY(0, BeelzebumonSpecial2Particle_draw),
+        VTABLE_ENTRY(0, BeelzebumonSpecial2Particle_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData BEELZEBUMON_SPECIAL2_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, BeelzebumonSpecial2Hitbox_tick),
+        VTABLE_ENTRY(0, BeelzebumonSpecial2Hitbox_draw),
+        VTABLE_ENTRY(0, BeelzebumonSpecial2Hitbox_destroy),
+    },
+    VTABLE_END,
+};
 INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", D_80069AF4);
-INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_SPECIAL1_FLASH_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_SPECIAL1_PARTICLE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_SPECIAL1_HIT_FLASH_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_SPECIAL1_PROJECTILE_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_SPECIAL1_PROJECTILE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_THROW_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_VTABLE);
+const EntityVtableData BEELZEBUMON_SPECIAL1_FLASH_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, BeelzebumonSpecial1Flash_tick),
+        VTABLE_ENTRY(0, BeelzebumonSpecial1Flash_draw),
+        VTABLE_ENTRY(0, BeelzebumonSpecial1Flash_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData BEELZEBUMON_SPECIAL1_PARTICLE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, BeelzebumonSpecial1Particle_tick),
+        VTABLE_ENTRY(0, BeelzebumonSpecial1Particle_draw),
+        VTABLE_ENTRY(0, BeelzebumonSpecial1Particle_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData BEELZEBUMON_SPECIAL1_HIT_FLASH_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, BeelzebumonSpecial1HitFlash_tick),
+        VTABLE_ENTRY(0, BeelzebumonSpecial1HitFlash_draw),
+        VTABLE_ENTRY(0, BeelzebumonSpecial1HitFlash_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry BEELZEBUMON_SPECIAL1_PROJECTILE_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, BeelzebumonSpecial1Projectile_hit),
+    VTABLE_ENTRY(-0x18, BeelzebumonSpecial1Projectile_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData BEELZEBUMON_SPECIAL1_PROJECTILE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, BeelzebumonSpecial1Projectile_tick),
+        VTABLE_ENTRY(0, BeelzebumonSpecial1Projectile_draw),
+        VTABLE_ENTRY(0, BeelzebumonSpecial1Projectile_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData BEELZEBUMON_THROW_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, BeelzebumonThrowEffect_tick),
+        VTABLE_ENTRY(0, BeelzebumonThrowEffect_draw),
+        VTABLE_ENTRY(0, BeelzebumonThrowEffect_destroy),
+    },
+    VTABLE_END,
+};
+
+const FighterVtableData BEELZEBUMON_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, Fighter_tick),
+            VTABLE_ENTRY(0, Fighter_draw),
+            VTABLE_ENTRY(0, Beelzebumon_destroy),
+        },
+        VTABLE_ENTRY(0, Beelzebumon_endMove),
+        VTABLE_ENTRY(0, Fighter_hitOpponent),
+        VTABLE_ENTRY(0, Beelzebumon_handleInput),
+        VTABLE_ENTRY(0, Fighter_intro),
+        VTABLE_ENTRY(0, Fighter_getUp),
+        VTABLE_ENTRY(0, Fighter_walkLeft),
+        VTABLE_ENTRY(0, Fighter_walkRight),
+        VTABLE_ENTRY(0, Fighter_dashLeft),
+        VTABLE_ENTRY(0, Fighter_dashRight),
+        VTABLE_ENTRY(0, Fighter_jump),
+        VTABLE_ENTRY(0, Fighter_crouch),
+        VTABLE_ENTRY(0, Fighter_guard),
+        VTABLE_ENTRY(0, Fighter_crouchGuard),
+        VTABLE_ENTRY(0, Fighter_dizzy),
+        VTABLE_ENTRY(0, Fighter_flinch),
+        VTABLE_ENTRY(0, Fighter_airFlinch),
+        VTABLE_ENTRY(0, Fighter_attack1),
+        VTABLE_ENTRY(0, Fighter_attack2),
+        VTABLE_ENTRY(0, Fighter_attack3),
+        VTABLE_ENTRY(0, Beelzebumon_upAttack),
+        VTABLE_ENTRY(0, Fighter_dashAttack),
+        VTABLE_ENTRY(0, Fighter_crouchAttack),
+        VTABLE_ENTRY(0, Beelzebumon_throw),
+        VTABLE_ENTRY(0, Beelzebumon_special1),
+        VTABLE_ENTRY(0, Beelzebumon_special2),
+        VTABLE_ENTRY(0, Beelzebumon_special3),
+        VTABLE_ENTRY(0, Fighter_airSpecial3),
+        VTABLE_ENTRY(0, Fighter_airAttack),
+        VTABLE_ENTRY(0, Fighter_airUpAttack),
+        VTABLE_ENTRY(0, Fighter_airSideAttack),
+        VTABLE_ENTRY(0, Beelzebumon_airSpecial1),
+        VTABLE_ENTRY(0, Fighter_airSpecial2),
+    },
+    VTABLE_END,
+};

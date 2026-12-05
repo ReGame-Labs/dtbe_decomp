@@ -11,7 +11,7 @@
 
 /* Builds the loading screen. */
 LoadingScreen *loadingScreenInit(LoadingScreen *this) {
-    this->vtable = &LOADING_SCREEN_VTABLE;
+    this->vtable = &LOADING_SCREEN_VTABLE.entries;
     this->first = 1;
     return this;
 }
@@ -86,6 +86,11 @@ void loadingScreenDraw(LoadingScreen *this) {
     AddPrim(ot, tpage);
 }
 
-INCLUDE_RODATA("main/nonmatchings/game/loading_screen", D_800103CC);
-
-INCLUDE_RODATA("main/nonmatchings/game/loading_screen", LOADING_SCREEN_VTABLE);
+const LoadingScreenVtableData LOADING_SCREEN_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        { 0, 0, loadingScreenLoad },
+        { 0, 0, loadingScreenDraw },
+    },
+    VTABLE_END,
+};

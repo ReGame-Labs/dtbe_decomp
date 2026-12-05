@@ -10,8 +10,8 @@
 struct AgumonSpecial2Effect *AgumonSpecial2Effect_init(struct AgumonSpecial2Effect *this, Fighter *fighter);
 struct AgumonSpecial1Effect *AgumonSpecial1Effect_init(struct AgumonSpecial1Effect *this, Vec3 *position, s32 arg2,
                                                        s32 maxSize, s32 vramY);
-extern FaceEntry AGUMON_FACES[];
-extern EntityVtable AGUMON_VTABLE;
+extern const FaceEntry AGUMON_FACES[];
+extern const FighterVtableData AGUMON_VTABLE;
 
 /* The special move 1's projectile (a Projectile). */
 typedef struct AgumonSpecial1Projectile {
@@ -19,8 +19,8 @@ typedef struct AgumonSpecial1Projectile {
     /* 0xC0 */ s32 cell; /* 1 to 4, stepped every other frame: the texture cell the draw uses */
 } AgumonSpecial1Projectile;
 
-extern EntityVtable AGUMON_SPECIAL1_PROJECTILE_VTABLE;
-extern VtableEntry AGUMON_SPECIAL1_PROJECTILE_HIT_VTABLE[];
+extern const EntityVtableData AGUMON_SPECIAL1_PROJECTILE_VTABLE;
+extern const VtableEntry AGUMON_SPECIAL1_PROJECTILE_HIT_VTABLE[];
 AgumonSpecial1Projectile *AgumonSpecial1Projectile_init(AgumonSpecial1Projectile *this, Fighter *fighter,
                                                         Vec3 *position, Vec3 *velocity);
 void Agumon_spawnSpecial1Projectile(Fighter *this);
@@ -30,7 +30,7 @@ void Agumon_spawnSpecial2Effect(Fighter *this);
 /* Builds Agumon: a Fighter with its own vtable and faces. */
 Fighter *Agumon_init(Fighter *this) {
     Fighter_init(this);
-    this->entity.vtable = &AGUMON_VTABLE;
+    this->entity.vtable = &AGUMON_VTABLE.entries.entity;
     Fighter_setFaceTable(this, AGUMON_FACES);
     return this;
 }
@@ -153,15 +153,16 @@ void Agumon_spawnSpecial1Projectile(Fighter *this) {
     Fighter_addEntity(this, burst);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/agumon", D_8006818C);
-INCLUDE_RODATA("game/nonmatchings/fighters/agumon", D_80068194);
-INCLUDE_RODATA("game/nonmatchings/fighters/agumon", D_8006819C);
-INCLUDE_RODATA("game/nonmatchings/fighters/agumon", D_800681A4);
-INCLUDE_RODATA("game/nonmatchings/fighters/agumon", D_800681AC);
-INCLUDE_RODATA("game/nonmatchings/fighters/agumon", D_800681B4);
-INCLUDE_RODATA("game/nonmatchings/fighters/agumon", D_800681BC);
-INCLUDE_RODATA("game/nonmatchings/fighters/agumon", D_800681CC);
-INCLUDE_RODATA("game/nonmatchings/fighters/agumon", AGUMON_FACES);
+/* Agumon's faces (Fighter_setFace): for each, the frame buffer rectangles it copies and where to. */
+const RECT D_8006818C = { 0x14C, 0, 10, 32 };
+const RECT D_80068194 = { 0x140, 0xF4, 16, 1 };
+const RECT D_8006819C = { 0x150, 0x68, 10, 32 };
+const RECT D_800681A4 = { 0x150, 0xFF, 16, 1 };
+const RECT D_800681AC = { 0x146, 0x68, 10, 32 };
+const RECT D_800681B4 = { 0x150, 0xFE, 16, 1 };
+const FaceMove D_800681BC[] = { { &D_8006818C, &D_8006819C }, { &D_80068194, &D_800681A4 } };
+const FaceMove D_800681CC[] = { { &D_8006818C, &D_800681AC }, { &D_80068194, &D_800681B4 } };
+const FaceEntry AGUMON_FACES[] = { { D_800681BC, 2 }, { D_800681CC, 2 } };
 
 /* Special move 2, a three-hit combo timed by the model's frame: hits 0, 1 and 2 of AGUMON_SPECIAL2_HITS at frames 3, 16
  * and 35 (attack parts 4 while they last), the effect at frames 1, 16 and 39, invulnerable for 10 frames at 28; at
@@ -223,7 +224,6 @@ void Agumon_special2(Fighter *this, s32 frame) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/agumon", AGUMON_SPECIAL2_HITS);
 typedef struct AgumonHitParams {
     /* 0x00 */ s32 forceX;
     /* 0x04 */ s32 forceY;
@@ -233,13 +233,19 @@ typedef struct AgumonHitParams {
     /* 0x14 */ s32 knockbackY;
 } AgumonHitParams;
 
-extern AgumonHitParams AGUMON_SPECIAL2_HITS[3];
+/* the special move 2's three hits (Agumon_startSpecial2Hit) */
+const AgumonHitParams AGUMON_SPECIAL2_HITS[3] = {
+    { 0x1C70, -0x238C, 0x400 | HIT_MOVE(MOVE_SPECIAL2) | HIT_FLAG_COMBO | HIT_FLAG_CHIP, 1, 0x2AA8, 0 },
+    { 0x2AA8, -0x2AA8, 0x800 | HIT_MOVE(MOVE_SPECIAL2) | HIT_FLAG_COMBO | HIT_FLAG_CHIP, 1, 0x1C70, -0x5C6C },
+    { 0x4718, -0x2AA8, 0x1800 | HIT_MOVE(MOVE_SPECIAL2) | HIT_FLAG_COMBO | HIT_FLAG_CHIP | HIT_FLAG_LAUNCH, 2, 0x5550,
+      -0x4718 },
+};
 
 /* Starts hit of the special move 2: adds its force (forward and up), sets its damage, kind and knockback, and spawns
  * dust. */
 void Agumon_startSpecial2Hit(Fighter *this, s32 hitIndex) {
-    AgumonHitParams *hits = AGUMON_SPECIAL2_HITS;
-    AgumonHitParams *hit = &hits[hitIndex];
+    const AgumonHitParams *hits = AGUMON_SPECIAL2_HITS;
+    const AgumonHitParams *hit = &hits[hitIndex];
     s32 facing;
     s32 vx;
 
@@ -266,7 +272,7 @@ void Agumon_spawnSpecial2Effect(Fighter *this) {
     Fighter_addEntity(this, child);
 }
 
-extern EntityVtable THROW_LAUNCH_VTABLE;
+extern const EntityVtableData THROW_LAUNCH_VTABLE;
 
 /* Builds the launch for fighter's throw: takes hold of its opponent's handle and height, stops it (velocity and force
  * 0), hits it with 0x40000000 and vel, and turns it by side. */
@@ -275,7 +281,7 @@ ThrowLaunch *ThrowLaunch_init(ThrowLaunch *this, Fighter *fighter, Vec3 *vel, u3
     Vec3 position;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &THROW_LAUNCH_VTABLE;
+    this->entity.vtable = &THROW_LAUNCH_VTABLE.entries;
     target = Fighter_getOpponent(fighter);
     this->targetHandle = entityGetHandle(&target->entity);
     this->target = target;
@@ -342,7 +348,7 @@ AgumonSpecial1Projectile *AgumonSpecial1Projectile_init(AgumonSpecial1Projectile
                                                         Vec3 *position, Vec3 *velocity) {
     Projectile_init(&this->base, fighter, position, velocity, 0x80, 0x5A81C00, 0xA00, 3);
     this->base.parts.base.vtable = AGUMON_SPECIAL1_PROJECTILE_HIT_VTABLE;
-    this->base.parts.entity.vtable = &AGUMON_SPECIAL1_PROJECTILE_VTABLE;
+    this->base.parts.entity.vtable = &AGUMON_SPECIAL1_PROJECTILE_VTABLE.entries;
     this->cell = 0;
     return this;
 }
@@ -466,7 +472,7 @@ typedef struct AgumonSpecial1Effect {
     /* 0x34 */ s32 vramY;
 } AgumonSpecial1Effect;
 
-extern EntityVtable AGUMON_SPECIAL1_EFFECT_VTABLE;
+extern const EntityVtableData AGUMON_SPECIAL1_EFFECT_VTABLE;
 
 /* Builds the burst at position, growing up to maxSize. The match depends on reading the three words before storing any,
  * as vecCopy does. */
@@ -475,7 +481,7 @@ AgumonSpecial1Effect *AgumonSpecial1Effect_init(AgumonSpecial1Effect *this, Vec3
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &AGUMON_SPECIAL1_EFFECT_VTABLE;
+    this->entity.vtable = &AGUMON_SPECIAL1_EFFECT_VTABLE.entries;
     x = position->vx;
     y = position->vy;
     z = position->vz;
@@ -581,12 +587,12 @@ typedef struct AgumonSpecial2Effect {
     /* 0x48 */ s32 vramY;     /* Fighter_getVramY of the character */
 } AgumonSpecial2Effect;
 
-extern EntityVtable AGUMON_SPECIAL2_EFFECT_VTABLE;
+extern const EntityVtableData AGUMON_SPECIAL2_EFFECT_VTABLE;
 
 /* Builds the special move 2's effect for fighter, at its node 2. */
 AgumonSpecial2Effect *AgumonSpecial2Effect_init(AgumonSpecial2Effect *this, Fighter *fighter) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &AGUMON_SPECIAL2_EFFECT_VTABLE;
+    this->entity.vtable = &AGUMON_SPECIAL2_EFFECT_VTABLE.entries;
     this->fighter = fighter;
     Fighter_getNodePosition(fighter, &this->position, 2, &ZERO_VECTOR);
     this->gap = 0x80;
@@ -834,7 +840,7 @@ void AgumonSpecial1Projectile_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
     this->base.vtable = PROJECTILE_HIT_VTABLE;
-    this->entity.vtable = &PROJECTILE_VTABLE;
+    this->entity.vtable = &PROJECTILE_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -865,9 +871,93 @@ void AgumonSpecial2Effect_destroy(Entity *this, s32 flags) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/agumon", AGUMON_SPECIAL2_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/agumon", AGUMON_SPECIAL1_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/agumon", AGUMON_SPECIAL1_PROJECTILE_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/agumon", AGUMON_SPECIAL1_PROJECTILE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/agumon", THROW_LAUNCH_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/agumon", AGUMON_VTABLE);
+const EntityVtableData AGUMON_SPECIAL2_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, AgumonSpecial2Effect_tick),
+        VTABLE_ENTRY(0, AgumonSpecial2Effect_draw),
+        VTABLE_ENTRY(0, AgumonSpecial2Effect_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData AGUMON_SPECIAL1_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, AgumonSpecial1Effect_tick),
+        VTABLE_ENTRY(0, AgumonSpecial1Effect_draw),
+        VTABLE_ENTRY(0, AgumonSpecial1Effect_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry AGUMON_SPECIAL1_PROJECTILE_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, AgumonSpecial1Projectile_hit),
+    VTABLE_ENTRY(-0x18, AgumonSpecial1Projectile_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData AGUMON_SPECIAL1_PROJECTILE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, AgumonSpecial1Projectile_tick),
+        VTABLE_ENTRY(0, AgumonSpecial1Projectile_draw),
+        VTABLE_ENTRY(0, AgumonSpecial1Projectile_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData THROW_LAUNCH_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, ThrowLaunch_tick),
+        VTABLE_ENTRY(0, entityDraw),
+        VTABLE_ENTRY(0, ThrowLaunch_destroy),
+    },
+    VTABLE_END,
+};
+
+const FighterVtableData AGUMON_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, Fighter_tick),
+            VTABLE_ENTRY(0, Fighter_draw),
+            VTABLE_ENTRY(0, Agumon_destroy),
+        },
+        VTABLE_ENTRY(0, Agumon_endMove),
+        VTABLE_ENTRY(0, Fighter_hitOpponent),
+        VTABLE_ENTRY(0, Fighter_handleInput),
+        VTABLE_ENTRY(0, Fighter_intro),
+        VTABLE_ENTRY(0, Fighter_getUp),
+        VTABLE_ENTRY(0, Fighter_walkLeft),
+        VTABLE_ENTRY(0, Fighter_walkRight),
+        VTABLE_ENTRY(0, Fighter_dashLeft),
+        VTABLE_ENTRY(0, Fighter_dashRight),
+        VTABLE_ENTRY(0, Fighter_jump),
+        VTABLE_ENTRY(0, Fighter_crouch),
+        VTABLE_ENTRY(0, Fighter_guard),
+        VTABLE_ENTRY(0, Fighter_crouchGuard),
+        VTABLE_ENTRY(0, Fighter_dizzy),
+        VTABLE_ENTRY(0, Fighter_flinch),
+        VTABLE_ENTRY(0, Fighter_airFlinch),
+        VTABLE_ENTRY(0, Fighter_attack1),
+        VTABLE_ENTRY(0, Fighter_attack2),
+        VTABLE_ENTRY(0, Fighter_attack3),
+        VTABLE_ENTRY(0, Fighter_upAttack),
+        VTABLE_ENTRY(0, Fighter_dashAttack),
+        VTABLE_ENTRY(0, Fighter_crouchAttack),
+        VTABLE_ENTRY(0, Agumon_throw),
+        VTABLE_ENTRY(0, Agumon_special1),
+        VTABLE_ENTRY(0, Agumon_special2),
+        VTABLE_ENTRY(0, Fighter_special3),
+        VTABLE_ENTRY(0, Fighter_airSpecial3),
+        VTABLE_ENTRY(0, Fighter_airAttack),
+        VTABLE_ENTRY(0, Fighter_airUpAttack),
+        VTABLE_ENTRY(0, Fighter_airSideAttack),
+        VTABLE_ENTRY(0, Agumon_airSpecial1),
+        VTABLE_ENTRY(0, Fighter_airSpecial2),
+    },
+    VTABLE_END,
+};

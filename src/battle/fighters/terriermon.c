@@ -17,23 +17,23 @@ TerriermonSpecial1Effect *TerriermonSpecial1Effect_init(TerriermonSpecial1Effect
 Projectile *TerriermonSpecial1Projectile_init(Projectile *this, Fighter *fighter, Vec3 *position, Vec3 *velocity,
                                               Fight *fight);
 Entity *TerriermonSpecial2Effect_init(Entity *this, Fighter *arg);
-extern FaceEntry TERRIERMON_FACES[];
-extern EntityVtable TERRIERMON_SPECIAL2_EFFECT_VTABLE;
-extern EntityVtable TERRIERMON_SPECIAL1_EFFECT_VTABLE;
-extern VtableEntry TERRIERMON_SPECIAL2_HITBOX_HIT_VTABLE[];
-extern EntityVtable TERRIERMON_SPECIAL2_HITBOX_VTABLE;
-extern EntityVtable TERRIERMON_VTABLE;
-extern EntityVtable TERRIERMON_SPECIAL1_PROJECTILE_VTABLE;
-extern VtableEntry TERRIERMON_SPECIAL1_PROJECTILE_HIT_VTABLE[];
+extern const FaceEntry TERRIERMON_FACES[];
+extern const EntityVtableData TERRIERMON_SPECIAL2_EFFECT_VTABLE;
+extern const EntityVtableData TERRIERMON_SPECIAL1_EFFECT_VTABLE;
+extern const VtableEntry TERRIERMON_SPECIAL2_HITBOX_HIT_VTABLE[];
+extern const EntityVtableData TERRIERMON_SPECIAL2_HITBOX_VTABLE;
+extern const FighterVtableData TERRIERMON_VTABLE;
+extern const EntityVtableData TERRIERMON_SPECIAL1_PROJECTILE_VTABLE;
+extern const VtableEntry TERRIERMON_SPECIAL1_PROJECTILE_HIT_VTABLE[];
 void Terriermon_spawnSpecial1Projectile(Fighter *this);
 void Terriermon_spawnSpecial1Effect(Fighter *this);
-/* offset's initializer in Terriermon_throw: GCC keeps it as an anonymous constant (.rodata stays in asm) */
-extern VECTOR D_8006C06C;
+/* offset's initializer in Terriermon_throw (GCC would keep it as an anonymous constant) */
+extern const VECTOR D_8006C06C;
 
 /* Builds Terriermon: a Fighter with its own vtable and faces, no hit cooldown or count. */
 Terriermon *Terriermon_init(Terriermon *this) {
     Fighter_init(&this->base);
-    this->base.entity.vtable = &TERRIERMON_VTABLE;
+    this->base.entity.vtable = &TERRIERMON_VTABLE.entries.entity;
     Fighter_setFaceTable(&this->base, TERRIERMON_FACES);
     this->hitCooldown = this->hitCount = 0;
     return this;
@@ -41,7 +41,7 @@ Terriermon *Terriermon_init(Terriermon *this) {
 
 /* Terriermon's destructor. */
 void Terriermon_destroy(Entity *this, s32 flags) {
-    this->vtable = &TERRIERMON_VTABLE;
+    this->vtable = &TERRIERMON_VTABLE.entries.entity;
     Fighter_destroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -52,7 +52,7 @@ void Terriermon_destroy(Entity *this, s32 flags) {
  * dust; until frame 17 an acceleration of (16 - frame) * 0x600 forward; the attack's parts from its first to its last
  * active frame, else none. */
 void Terriermon_crouchAttack(Fighter *this, s32 frame) {
-    FighterParams *table;
+    const FighterParams *table;
     s32 vx;
 
     Fighter_lockSteering(this);
@@ -370,7 +370,7 @@ TerriermonSpecial2Hitbox *TerriermonSpecial2Hitbox_init(TerriermonSpecial2Hitbox
     entityInit(&this->parts.entity, ENTITY_KIND_FIGHTER_OBJECT);
     Hit_init(&this->parts.base, &owner->base, damage, (Vec3 *)&ZERO_VECTOR, 1);
     this->parts.base.vtable = TERRIERMON_SPECIAL2_HITBOX_HIT_VTABLE;
-    this->parts.entity.vtable = &TERRIERMON_SPECIAL2_HITBOX_VTABLE;
+    this->parts.entity.vtable = &TERRIERMON_SPECIAL2_HITBOX_VTABLE.entries;
     CollisionSphere_init(&this->parts.part, (Vec3 *)pos, 0x80, &this->parts.base);
     Fighter_getPosition(&owner->base, &ownerPosition);
     Fighter_getOpponentPosition(&owner->base, &opponentPosition);
@@ -409,7 +409,7 @@ void TerriermonSpecial2Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
     this->base.vtable = TERRIERMON_SPECIAL2_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &TERRIERMON_SPECIAL2_HITBOX_VTABLE;
+    this->entity.vtable = &TERRIERMON_SPECIAL2_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -472,7 +472,7 @@ Projectile *TerriermonSpecial1Projectile_init(Projectile *this, Fighter *fighter
                                               Fight *fight) {
     Projectile_init(this, fighter, position, velocity, 0x80, 0x7A81800, 0x2000, 3);
     this->parts.base.vtable = TERRIERMON_SPECIAL1_PROJECTILE_HIT_VTABLE;
-    this->parts.entity.vtable = &TERRIERMON_SPECIAL1_PROJECTILE_VTABLE;
+    this->parts.entity.vtable = &TERRIERMON_SPECIAL1_PROJECTILE_VTABLE.entries;
     return this;
 }
 
@@ -558,7 +558,7 @@ void TerriermonSpecial1Projectile_draw(Projectile *this, Camera *arg) {
 /* Builds the special move 1's effect for fighter at its position (Fighter_getPosition). */
 TerriermonSpecial1Effect *TerriermonSpecial1Effect_init(TerriermonSpecial1Effect *this, Fighter *fighter) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &TERRIERMON_SPECIAL1_EFFECT_VTABLE;
+    this->entity.vtable = &TERRIERMON_SPECIAL1_EFFECT_VTABLE.entries;
     this->fighter = fighter;
     Fighter_getPosition(fighter, &this->position);
     this->unk2C = 0x40;
@@ -572,7 +572,7 @@ TerriermonSpecial1Effect *TerriermonSpecial1Effect_init(TerriermonSpecial1Effect
 
 /* The special move 1 effect's destructor. */
 void TerriermonSpecial1Effect_destroy(Entity *this, s32 flags) {
-    this->vtable = &TERRIERMON_SPECIAL1_EFFECT_VTABLE;
+    this->vtable = &TERRIERMON_SPECIAL1_EFFECT_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -705,7 +705,7 @@ INCLUDE_ASM("game/nonmatchings/fighters/terriermon", TerriermonSpecial2Effect_in
 
 /* The special move 2 effect's destructor. */
 void TerriermonSpecial2Effect_destroy(Entity *this, s32 flags) {
-    this->vtable = &TERRIERMON_SPECIAL2_EFFECT_VTABLE;
+    this->vtable = &TERRIERMON_SPECIAL2_EFFECT_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -762,6 +762,7 @@ void TerriermonSpecial2Effect_tick(Entity *entity) {
     }
 }
 
+void TerriermonSpecial2Effect_draw(TerriermonSpecial2Effect *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/terriermon", TerriermonSpecial2Effect_draw);
 
 /* The projectile's destructor, a copy of Projectile's (game has 11 identical ones). */
@@ -769,7 +770,7 @@ void TerriermonSpecial1Projectile_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
     this->base.vtable = PROJECTILE_HIT_VTABLE;
-    this->entity.vtable = &PROJECTILE_VTABLE;
+    this->entity.vtable = &PROJECTILE_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -784,20 +785,111 @@ void TerriermonSpecial1Projectile_destroy(UnkPartsEntity38 *this, s32 flags) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/terriermon", D_8006C00C);
-INCLUDE_RODATA("game/nonmatchings/fighters/terriermon", D_8006C014);
-INCLUDE_RODATA("game/nonmatchings/fighters/terriermon", D_8006C01C);
-INCLUDE_RODATA("game/nonmatchings/fighters/terriermon", D_8006C024);
-INCLUDE_RODATA("game/nonmatchings/fighters/terriermon", D_8006C02C);
-INCLUDE_RODATA("game/nonmatchings/fighters/terriermon", D_8006C034);
-INCLUDE_RODATA("game/nonmatchings/fighters/terriermon", D_8006C03C);
-INCLUDE_RODATA("game/nonmatchings/fighters/terriermon", D_8006C04C);
-INCLUDE_RODATA("game/nonmatchings/fighters/terriermon", TERRIERMON_FACES);
-INCLUDE_RODATA("game/nonmatchings/fighters/terriermon", D_8006C06C);
-INCLUDE_RODATA("game/nonmatchings/fighters/terriermon", TERRIERMON_SPECIAL2_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/terriermon", TERRIERMON_SPECIAL1_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/terriermon", TERRIERMON_SPECIAL1_PROJECTILE_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/terriermon", TERRIERMON_SPECIAL1_PROJECTILE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/terriermon", TERRIERMON_SPECIAL2_HITBOX_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/terriermon", TERRIERMON_SPECIAL2_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/terriermon", TERRIERMON_VTABLE);
+/* Terriermon's faces (Fighter_setFace): for each, the frame buffer rectangles it copies and where to. */
+const RECT D_8006C00C = { 0x150, 0, 16, 64 };
+const RECT D_8006C014 = { 0x170, 0xF9, 16, 1 };
+const RECT D_8006C01C = { 0x160, 0x40, 16, 64 };
+const RECT D_8006C024 = { 0x170, 0xF8, 16, 1 };
+const RECT D_8006C02C = { 0x150, 0x40, 16, 64 };
+const RECT D_8006C034 = { 0x170, 0xFF, 16, 1 };
+const FaceMove D_8006C03C[] = { { &D_8006C00C, &D_8006C01C }, { &D_8006C014, &D_8006C024 } };
+const FaceMove D_8006C04C[] = { { &D_8006C00C, &D_8006C02C }, { &D_8006C014, &D_8006C034 } };
+const FaceEntry TERRIERMON_FACES[] = { { D_8006C03C, 2 }, { D_8006C04C, 2 } };
+const VECTOR D_8006C06C = { 0, -0x40, 0, 0 };
+const EntityVtableData TERRIERMON_SPECIAL2_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, TerriermonSpecial2Effect_tick),
+        VTABLE_ENTRY(0, TerriermonSpecial2Effect_draw),
+        VTABLE_ENTRY(0, TerriermonSpecial2Effect_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData TERRIERMON_SPECIAL1_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, TerriermonSpecial1Effect_tick),
+        VTABLE_ENTRY(0, TerriermonSpecial1Effect_draw),
+        VTABLE_ENTRY(0, TerriermonSpecial1Effect_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry TERRIERMON_SPECIAL1_PROJECTILE_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, Projectile_hit),
+    VTABLE_ENTRY(-0x18, TerriermonSpecial1Projectile_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData TERRIERMON_SPECIAL1_PROJECTILE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, Projectile_tick),
+        VTABLE_ENTRY(0, TerriermonSpecial1Projectile_draw),
+        VTABLE_ENTRY(0, TerriermonSpecial1Projectile_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry TERRIERMON_SPECIAL2_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, TerriermonSpecial2Hitbox_hit),
+    VTABLE_ENTRY(-0x18, TerriermonSpecial2Hitbox_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData TERRIERMON_SPECIAL2_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, TerriermonSpecial2Hitbox_tick),
+        VTABLE_ENTRY(0, entityDraw),
+        VTABLE_ENTRY(0, TerriermonSpecial2Hitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const FighterVtableData TERRIERMON_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, Fighter_tick),
+            VTABLE_ENTRY(0, Fighter_draw),
+            VTABLE_ENTRY(0, Terriermon_destroy),
+        },
+        VTABLE_ENTRY(0, Fighter_endMove),
+        VTABLE_ENTRY(0, Fighter_hitOpponent),
+        VTABLE_ENTRY(0, Fighter_handleInput),
+        VTABLE_ENTRY(0, Fighter_intro),
+        VTABLE_ENTRY(0, Fighter_getUp),
+        VTABLE_ENTRY(0, Fighter_walkLeft),
+        VTABLE_ENTRY(0, Fighter_walkRight),
+        VTABLE_ENTRY(0, Fighter_dashLeft),
+        VTABLE_ENTRY(0, Fighter_dashRight),
+        VTABLE_ENTRY(0, Fighter_jump),
+        VTABLE_ENTRY(0, Fighter_crouch),
+        VTABLE_ENTRY(0, Fighter_guard),
+        VTABLE_ENTRY(0, Fighter_crouchGuard),
+        VTABLE_ENTRY(0, Fighter_dizzy),
+        VTABLE_ENTRY(0, Fighter_flinch),
+        VTABLE_ENTRY(0, Fighter_airFlinch),
+        VTABLE_ENTRY(0, Fighter_attack1),
+        VTABLE_ENTRY(0, Fighter_attack2),
+        VTABLE_ENTRY(0, Fighter_attack3),
+        VTABLE_ENTRY(0, Fighter_upAttack),
+        VTABLE_ENTRY(0, Fighter_dashAttack),
+        VTABLE_ENTRY(0, Terriermon_crouchAttack),
+        VTABLE_ENTRY(0, Terriermon_throw),
+        VTABLE_ENTRY(0, Terriermon_special1),
+        VTABLE_ENTRY(0, Terriermon_special2),
+        VTABLE_ENTRY(0, Fighter_special3),
+        VTABLE_ENTRY(0, Fighter_airSpecial3),
+        VTABLE_ENTRY(0, Fighter_airAttack),
+        VTABLE_ENTRY(0, Fighter_airUpAttack),
+        VTABLE_ENTRY(0, Fighter_airSideAttack),
+        VTABLE_ENTRY(0, Terriermon_airSpecial1),
+        VTABLE_ENTRY(0, Terriermon_airSpecial2),
+    },
+    VTABLE_END,
+};

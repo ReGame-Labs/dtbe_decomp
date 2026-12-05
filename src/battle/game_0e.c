@@ -7,7 +7,7 @@
 #include "engine/sound/sound_control.h"
 #include "engine/system/memory.h"
 
-extern VtableEntry BATTLE_SIDE_VTABLE[];
+extern const VtableEntry BATTLE_SIDE_VTABLE[];
 
 /* Constructs the side with its two forms, fighter fighting first; its life starts full, (versusGauge + 1) * 0x2000
  * from the side's setup. */
@@ -255,7 +255,7 @@ void BattleSide_freeze(BattleSide *this) {
 /* Whether the side may evolve now: the gauge is full, the character's params lack FIGHTER_PARAM_EVOLVED, the
  * fighter is not attacking, and it is not flinching, knocked down or out, getting up, dizzy or held. */
 s32 BattleSide_canEvolve(BattleSide *this) {
-    FighterParams *tables = FIGHTER_PARAMS;
+    const FighterParams *tables = FIGHTER_PARAMS;
     s32 state;
 
     if (tables[Fighter_getCharacter(this->current)].flags & FIGHTER_PARAM_EVOLVED) {
@@ -293,7 +293,7 @@ s32 BattleSide_canEvolve(BattleSide *this) {
 /* Whether R1 may start special 3 (attack 3) when the side cannot evolve: when Fighter_isSingleForm holds for the
  * fighter, the gauge is full; else the character's params have FIGHTER_PARAM_EVOLVED and the gauge is not empty. */
 s32 BattleSide_canUseSpecial3(BattleSide *this) {
-    FighterParams *tables = FIGHTER_PARAMS;
+    const FighterParams *tables = FIGHTER_PARAMS;
     u16 bits = tables[Fighter_getCharacter(this->current)].flags;
     s32 result;
 
@@ -392,4 +392,8 @@ s32 BattleSide_getStun(BattleSide *this) {
     return this->stun;
 }
 
-INCLUDE_RODATA("game/nonmatchings/game_0e", BATTLE_SIDE_VTABLE);
+const VtableEntry BATTLE_SIDE_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, BattleSide_destroy),
+    VTABLE_END,
+};

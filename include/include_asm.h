@@ -1,7 +1,10 @@
 #ifndef INCLUDE_ASM_H
 #define INCLUDE_ASM_H
 
-/* INCLUDE_ASM and INCLUDE_RODATA: the functions and rodata still in splat's assembly. */
+/* INCLUDE_ASM and INCLUDE_RODATA: the functions and rodata still in splat's assembly. Each goes back to the section
+ * the compiler was in: cc1 does not see the switch, so a .data definition after one would otherwise land in .text.
+ * The .section first (maspsx reads it), then .pushsection keeps it and the one before it across the included file's
+ * own switches, and .previous after .popsection returns to the compiler's. */
 
 #if !defined(M2CTX) && !defined(PERMUTER) && !defined(SKIP_ASM)
 
@@ -14,19 +17,24 @@
 #define INCLUDE_ASM(FOLDER, NAME) \
     __asm__( \
         ".section .text\n" \
+        ".pushsection .text\n" \
         "    .set noat\n" \
         "    .set noreorder\n" \
         "    .include \"" ASM_DIR "/" FOLDER "/" #NAME ".s\"\n" \
         "    .set reorder\n" \
         "    .set at\n" \
+        ".popsection\n" \
+        ".previous" \
     )
 #endif
 #ifndef INCLUDE_RODATA
 #define INCLUDE_RODATA(FOLDER, NAME) \
     __asm__( \
         ".section .rodata\n" \
+        ".pushsection .rodata\n" \
         "    .include \"" ASM_DIR "/" FOLDER "/" #NAME ".s\"\n" \
-        ".section .text" \
+        ".popsection\n" \
+        ".previous" \
     )
 #endif
 
@@ -36,9 +44,11 @@
 #define INCLUDE_RODATA_ALIGN8(FOLDER, NAME) \
     __asm__( \
         ".section .rodata\n" \
+        ".pushsection .rodata\n" \
         "    .align 3\n" \
         "    .include \"" ASM_DIR "/" FOLDER "/" #NAME ".s\"\n" \
-        ".section .text" \
+        ".popsection\n" \
+        ".previous" \
     )
 #endif
 

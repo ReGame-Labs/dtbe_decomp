@@ -4,7 +4,7 @@
 
 /* Takes a DR_MODE from the frame's primitive buffer, with the frame's dither
  * and display area settings. */
-DR_MODE *allocDrMode(s32 tpage, RECT *tw) {
+DR_MODE *allocDrMode(s32 tpage, const RECT *tw) {
     DR_MODE *prim = (DR_MODE *)PRIM_BUFFER_FREE;
     u_long *mode;
 

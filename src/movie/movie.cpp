@@ -9,6 +9,8 @@
 #include "libetc.h"
 #include "psyq.h"
 
+struct MoviePlayer *MOVIE_PLAYER = NULL;
+
 /* Constructs the movie scene: the player of /a.str, shown instead of the
  * display's buffers. */
 MovieTask::MovieTask() : Task(0, "no name") {

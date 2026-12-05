@@ -23,7 +23,9 @@ void svecPrint(SVECTOR *v) {
     printf("\n%04x %04x %04x\n", (u16)v->vx, (u16)v->vy, (u16)v->vz);
 }
 
+const char STR_VEC_PRINT_FORMAT[] = "\n%08x %08x %08x\n";
+
 /* Prints a vector, its long components cast to the u32 %x takes. */
 void vecPrint(VECTOR *v) {
-    printf("\n%08x %08x %08x\n", (u32)v->vx, (u32)v->vy, (u32)v->vz);
+    printf(STR_VEC_PRINT_FORMAT, (u32)v->vx, (u32)v->vy, (u32)v->vz);
 }

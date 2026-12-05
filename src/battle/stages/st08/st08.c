@@ -43,8 +43,8 @@ typedef struct StageEvolution {
 /* BonusFight.gaugeMax in this stage (st07 and st09: BONUS_CHARGE_FRAMES). */
 #define ST08_GAUGE_MAX 15
 
-extern VtableEntry EVOLUTION_CONTROLLER_VTABLE[];
-extern VtableEntry STAGE_EVOLUTION_VTABLE[];
+extern const VtableEntry EVOLUTION_CONTROLLER_VTABLE[];
+extern const VtableEntry STAGE_EVOLUTION_VTABLE[];
 
 EvolutionController *EvolutionController_init(EvolutionController *this, BattleSide *side);
 
@@ -148,8 +148,9 @@ EvolutionController *StageEvolution_createController(void *this, s32 unk, Battle
     return EvolutionController_init(operatorNew(0x14), battleSide);
 }
 
-INCLUDE_RODATA("st08/nonmatchings/st08", ST08_VIEW_TARGET);
-INCLUDE_RODATA("st08/nonmatchings/st08", ST08_VIEW_EYE);
+/* where the stage's view looks at, and from (their fourth word is 0x1000, unused) */
+const VECTOR ST08_VIEW_TARGET = { 0, -0x100, 0, 0x1000 };
+const VECTOR ST08_VIEW_EYE = { 0, -0x200, -0x600, 0x1000 };
 
 /* Clears the frames, hudHidden and evolutions (StageEvolution_startRound calls it after BonusFight_startRound). */
 void st08_clearState(StageEvolution *this) {
@@ -158,13 +159,9 @@ void st08_clearState(StageEvolution *this) {
     this->evolutions = 0;
 }
 
-/* where the stage's view looks at, and from */
-extern Vec3 ST08_VIEW_TARGET;
-extern Vec3 ST08_VIEW_EYE;
-
 /* look_at.c's lookAtSetTarget and lookAtSetEye, which the game inlined here (the second dirty store is merged
  * into the first) */
-static inline void setTarget(LookAt *this, Vec3 *target) {
+static inline void setTarget(LookAt *this, const VECTOR *target) {
     s32 x, y, z;
 
     this->dirty = 1;
@@ -176,7 +173,7 @@ static inline void setTarget(LookAt *this, Vec3 *target) {
     this->target.vz = z;
 }
 
-static inline void setEye(LookAt *this, Vec3 *eye) {
+static inline void setEye(LookAt *this, const VECTOR *eye) {
     s32 x, y, z;
 
     this->dirty = 1;
@@ -322,7 +319,8 @@ void st08_resetCounts(StageEvolution *this) {
     this->base.gaugeMax = ST08_GAUGE_MAX;
 }
 
-INCLUDE_RODATA("st08/nonmatchings/st08", ST08_SPARK_NODES);
+/* the node of each side the sparks of st08_countPresses rise from */
+const s32 ST08_SPARK_NODES[2] = { 0, 1 };
 
 /* Not matched yet. Unless hudHidden, counts pressFrames and, for each side whose input has button 0x80 pressed, one
  * more press and one less on its meter (down to 0); unless the side is holding, holds its fighter
@@ -331,13 +329,15 @@ INCLUDE_RODATA("st08/nonmatchings/st08", ST08_SPARK_NODES);
  * again. */
 INCLUDE_ASM("st08/nonmatchings/st08", st08_countPresses);
 
-INCLUDE_RODATA("st08/nonmatchings/st08", D_800D384C);
-INCLUDE_RODATA("st08/nonmatchings/st08", D_800D3854);
-INCLUDE_RODATA("st08/nonmatchings/st08", D_800D385C);
+/* by side, read by func_800D4390 */
+const s32 D_800D384C[2] = { 6, 7 };
+const s32 D_800D3854[2] = { 3, 4 };
+const s32 D_800D385C[2] = { -0x100, 0x100 };
 
 INCLUDE_ASM("st08/nonmatchings/st08", func_800D4390);
 
-INCLUDE_RODATA("st08/nonmatchings/st08", ST08_TURN_NODES);
+/* the two nodes of each side st08_turnSideNodes turns */
+const s32 ST08_TURN_NODES[2][2] = { { 2, 3 }, { 5, 4 } };
 
 /* Not matched yet. For each side: nodeAngles grows by its presses (32 each) and eases back by a quarter, 0 while the
  * HUD is hidden; its two ST08_TURN_NODES turn about z by half of it and by all of it, the other way for side 1. */
@@ -373,5 +373,27 @@ void EvolutionController_destroy(EvolutionController *this, s32 flags) {
 }
 
 /* the virtual tables and the data after them, in the object's order */
-INCLUDE_RODATA("st08/nonmatchings/st08", EVOLUTION_CONTROLLER_VTABLE);
-INCLUDE_RODATA("st08/nonmatchings/st08", STAGE_EVOLUTION_VTABLE);
+const VtableEntry EVOLUTION_CONTROLLER_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, EvolutionController_getButtons),
+    VTABLE_ENTRY(0, EvolutionController_destroy),
+    VTABLE_END,
+};
+
+const VtableEntry STAGE_EVOLUTION_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, StageEvolution_startRound),
+    VTABLE_ENTRY(0, StageEvolution_tick),
+    VTABLE_ENTRY(0, StageEvolution_createController),
+    VTABLE_ENTRY(0, StageEvolution_tickScenery),
+    VTABLE_ENTRY(0, Fight_lightFighter),
+    VTABLE_ENTRY(0, Fight_endRound),
+    VTABLE_ENTRY(0, BonusFight_prepareNextRound),
+    VTABLE_ENTRY(0, Fight_drawWorld),
+    VTABLE_ENTRY(0, Fight_drawPauseMenu),
+    VTABLE_ENTRY(0, Fight_createNodeEntity),
+    VTABLE_ENTRY(0, Fight_isFallen),
+    VTABLE_ENTRY(0, Fight_updateCamera),
+    VTABLE_ENTRY(0, StageEvolution_destroy),
+    VTABLE_END,
+};

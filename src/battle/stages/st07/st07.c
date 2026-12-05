@@ -22,11 +22,11 @@ void BonusThrower_place(BonusThrower *this);
 void BonusThrower_throw(BonusThrower *this);
 
 /* the virtual tables the functions below install, and the data they read */
-extern EntityVtable ST07_BOARD_VTABLE;
-extern EntityVtable BONUS_LANDING_MARK_VTABLE;
-extern EntityVtable BONUS_THROWER_VTABLE;
-extern EntityVtable ST07_BALL_VTABLE;
-extern EntityVtable ST07_GOAL_MARK_VTABLE;
+extern const EntityVtableData ST07_BOARD_VTABLE;
+extern const EntityVtableData BONUS_LANDING_MARK_VTABLE;
+extern const EntityVtableData BONUS_THROWER_VTABLE;
+extern const EntityVtableData ST07_BALL_VTABLE;
+extern const EntityVtableData ST07_GOAL_MARK_VTABLE;
 
 /* The stage's computer player (StageBallShoot_createController), derived from Controller: it holds the button, or
  * lets it go, for random lengths. */
@@ -60,8 +60,8 @@ typedef struct StageBallShoot {
                                        * and where it is drawn, eased to the target (st07_moveGoal) */
 } StageBallShoot;
 
-extern VtableEntry BALL_SHOOT_CONTROLLER_VTABLE[];
-extern VtableEntry STAGE_BALL_SHOOT_VTABLE[];
+extern const VtableEntry BALL_SHOOT_CONTROLLER_VTABLE[];
+extern const VtableEntry STAGE_BALL_SHOOT_VTABLE[];
 
 BallShootController *BallShootController_init(BallShootController *this, BattleSide *side);
 
@@ -166,8 +166,9 @@ BallShootController *StageBallShoot_createController(void *this, s32 unk, Battle
     return BallShootController_init(operatorNew(0x18), battleSide);
 }
 
-INCLUDE_RODATA("st07/nonmatchings/st07", ST07_VIEW_TARGET);
-INCLUDE_RODATA("st07/nonmatchings/st07", ST07_VIEW_EYE);
+/* where the stage's view looks at, and from (their fourth word is 0x1000, unused) */
+const VECTOR ST07_VIEW_TARGET = { 0, -0x100, 0, 0x1000 };
+const VECTOR ST07_VIEW_EYE = { 0, -0x300, -0xA00, 0x1000 };
 
 /* Clears six of the stage's halfwords; StageBallShoot_startRound calls it first. */
 void st07_clearState(StageBallShoot *this) {
@@ -179,13 +180,9 @@ void st07_clearState(StageBallShoot *this) {
     this->unkF80 = 0;
 }
 
-/* where the stage's view looks at, and from */
-extern Vec3 ST07_VIEW_TARGET;
-extern Vec3 ST07_VIEW_EYE;
-
 /* look_at.c's lookAtSetTarget and lookAtSetEye, which the game inlined here (the second dirty store is merged
  * into the first) */
-static inline void setTarget(LookAt *this, Vec3 *target) {
+static inline void setTarget(LookAt *this, const VECTOR *target) {
     s32 x, y, z;
 
     this->dirty = 1;
@@ -197,7 +194,7 @@ static inline void setTarget(LookAt *this, Vec3 *target) {
     this->target.vz = z;
 }
 
-static inline void setEye(LookAt *this, Vec3 *eye) {
+static inline void setEye(LookAt *this, const VECTOR *eye) {
     s32 x, y, z;
 
     this->dirty = 1;
@@ -367,7 +364,7 @@ typedef struct St07GoalMark {
 /* St07GoalMark's constructor: from a screen point to another (x, y and z of each, in pixels) for a side. */
 St07GoalMark *St07GoalMark_init(St07GoalMark *this, StageBallShoot *stage, SVECTOR *from, SVECTOR *to, s16 side) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST07_GOAL_MARK_VTABLE;
+    this->entity.vtable = &ST07_GOAL_MARK_VTABLE.entries;
     this->stage = stage;
     /* The match depends on reading each point's three halves before storing any, each copy in its own block. */
     {
@@ -400,7 +397,7 @@ St07GoalMark *St07GoalMark_init(St07GoalMark *this, StageBallShoot *stage, SVECT
 
 /* St07GoalMark's destructor. */
 void St07GoalMark_destroy(Entity *this, s32 flags) {
-    this->vtable = &ST07_GOAL_MARK_VTABLE;
+    this->vtable = &ST07_GOAL_MARK_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -447,6 +444,7 @@ void St07GoalMark_tick(St07GoalMark *this) {
 
 /* Not matched yet. St07GoalMark's draw: PolyFT4s on the screen of its size, at its position and (by its state) at
  * its target. */
+void St07GoalMark_draw(St07GoalMark *this, Camera *camera);
 INCLUDE_ASM("st07/nonmatchings/st07", St07GoalMark_draw);
 
 /* The ball a BonusThrower throws (St07Ball_init, virtual table ST07_BALL_VTABLE, 0x80 bytes). */
@@ -474,7 +472,7 @@ typedef struct St07Ball {
  * (a ternary keeps force.vx in a register for the spin; the game reads it again). */
 St07Ball *St07Ball_init(St07Ball *this, StageBallShoot *stage, Vec3 *position, VECTOR *force, s32 side) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST07_BALL_VTABLE;
+    this->entity.vtable = &ST07_BALL_VTABLE.entries;
     this->stage = stage;
     {
         s32 x = position->vx;
@@ -517,7 +515,7 @@ St07Ball *St07Ball_init(St07Ball *this, StageBallShoot *stage, Vec3 *position, V
 
 /* St07Ball's destructor. */
 void St07Ball_destroy(Entity *this, s32 flags) {
-    this->vtable = &ST07_BALL_VTABLE;
+    this->vtable = &ST07_BALL_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -706,7 +704,7 @@ void St07Ball_draw(St07Ball *this, s32 arg) {
 /* Constructs the BonusThrower of side for owner: the corners of a 128 by 128 square, then BonusThrower_place. */
 BonusThrower *BonusThrower_init(BonusThrower *this, Fight *owner, s32 side) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &BONUS_THROWER_VTABLE;
+    this->entity.vtable = &BONUS_THROWER_VTABLE.entries;
     this->owner = owner;
     this->side = side;
     /* The match depends on these chained assignments: the left and right sides, the top and bottom. */
@@ -723,7 +721,7 @@ BonusThrower *BonusThrower_init(BonusThrower *this, Fight *owner, s32 side) {
 
 /* BonusThrower's destructor. */
 void BonusThrower_destroy(Entity *this, s32 flags) {
-    this->vtable = &BONUS_THROWER_VTABLE;
+    this->vtable = &BONUS_THROWER_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -788,10 +786,12 @@ void BonusThrower_throw(BonusThrower *this) {
     }
 }
 
-INCLUDE_RODATA("st07/nonmatchings/st07", D_800D3844);
+/* read by BonusThrower_place (fourth word 0x1000) */
+const VECTOR D_800D3844 = { 0, -0x40, 0xC8, 0x1000 };
 
 INCLUDE_ASM("st07/nonmatchings/st07", BonusThrower_place);
 
+void BonusThrower_draw(BonusThrower *this, Camera *camera);
 INCLUDE_ASM("st07/nonmatchings/st07", BonusThrower_draw);
 
 /* Constructs a BonusLandingMark of owner at pos: a 512 by 512 square. */
@@ -799,7 +799,7 @@ BonusLandingMark *BonusLandingMark_init(BonusLandingMark *this, Fight *owner, Ve
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &BONUS_LANDING_MARK_VTABLE;
+    this->entity.vtable = &BONUS_LANDING_MARK_VTABLE.entries;
     this->owner = owner;
     /* The match depends on reading pos into x, y and z here and storing them last. */
     x = pos->vx;
@@ -820,7 +820,7 @@ BonusLandingMark *BonusLandingMark_init(BonusLandingMark *this, Fight *owner, Ve
 
 /* BonusLandingMark's destructor. */
 void BonusLandingMark_destroy(Entity *this, s32 flags) {
-    this->vtable = &BONUS_LANDING_MARK_VTABLE;
+    this->vtable = &BONUS_LANDING_MARK_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -834,6 +834,7 @@ void BonusLandingMark_tick(BonusLandingMark *this, s32 arg) {
     }
 }
 
+void BonusLandingMark_draw(BonusLandingMark *this, Camera *camera);
 INCLUDE_ASM("st07/nonmatchings/st07", BonusLandingMark_draw);
 
 /* The board st07_createBoard puts on the stage's mesh: sixteen pieces, two more every 8 frames, each falling (its
@@ -864,7 +865,7 @@ St07Board *St07Board_init(St07Board *this, StageBallShoot *owner, MeshScene *mes
     s32 i;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST07_BOARD_VTABLE;
+    this->entity.vtable = &ST07_BOARD_VTABLE.entries;
     this->owner = owner;
     this->meshScene = meshScene;
     for (i = 0; i < 16; i++) {
@@ -880,7 +881,7 @@ St07Board *St07Board_init(St07Board *this, StageBallShoot *owner, MeshScene *mes
 
 /* St07Board's destructor. */
 void St07Board_destroy(Entity *this, s32 flags) {
-    this->vtable = &ST07_BOARD_VTABLE;
+    this->vtable = &ST07_BOARD_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -912,6 +913,30 @@ void St07Board_tick(St07Board *this, s32 arg) {
     this->frames++;
 }
 
+/* The octagons each piece of the board is drawn between (St07Board_draw): eight points around the piece, at y 0xF
+ * and 0x2E (pad 0x1000). */
+SVECTOR ST07_BOARD_TOP_POINTS[8] = {
+    { 0x3D, 0xF, 0x2, 0x1000 },
+    { 0x93, 0xF, -0x54, 0x1000 },
+    { 0x93, 0xF, -0xCC, 0x1000 },
+    { 0x3D, 0xF, -0x122, 0x1000 },
+    { -0x3D, 0xF, -0x122, 0x1000 },
+    { -0x93, 0xF, -0xCC, 0x1000 },
+    { -0x93, 0xF, -0x54, 0x1000 },
+    { -0x3D, 0xF, 0x2, 0x1000 },
+};
+SVECTOR ST07_BOARD_BOTTOM_POINTS[8] = {
+    { 0x3D, 0x2E, 0x2, 0x1000 },
+    { 0x93, 0x2E, -0x54, 0x1000 },
+    { 0x93, 0x2E, -0xCC, 0x1000 },
+    { 0x3D, 0x2E, -0x122, 0x1000 },
+    { -0x3D, 0x2E, -0x122, 0x1000 },
+    { -0x93, 0x2E, -0xCC, 0x1000 },
+    { -0x93, 0x2E, -0x54, 0x1000 },
+    { -0x3D, 0x2E, 0x2, 0x1000 },
+};
+
+void St07Board_draw(St07Board *this, Camera *camera);
 INCLUDE_ASM("st07/nonmatchings/st07", St07Board_draw);
 
 /* BallShootController's destructor: Controller's. */
@@ -920,10 +945,77 @@ void BallShootController_destroy(BallShootController *this, s32 flags) {
 }
 
 /* the virtual tables and the data after them, in the object's order */
-INCLUDE_RODATA("st07/nonmatchings/st07", BALL_SHOOT_CONTROLLER_VTABLE);
-INCLUDE_RODATA("st07/nonmatchings/st07", ST07_BOARD_VTABLE);
-INCLUDE_RODATA("st07/nonmatchings/st07", BONUS_LANDING_MARK_VTABLE);
-INCLUDE_RODATA("st07/nonmatchings/st07", BONUS_THROWER_VTABLE);
-INCLUDE_RODATA("st07/nonmatchings/st07", ST07_BALL_VTABLE);
-INCLUDE_RODATA("st07/nonmatchings/st07", ST07_GOAL_MARK_VTABLE);
-INCLUDE_RODATA("st07/nonmatchings/st07", STAGE_BALL_SHOOT_VTABLE);
+const VtableEntry BALL_SHOOT_CONTROLLER_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, BallShootController_getButtons),
+    VTABLE_ENTRY(0, BallShootController_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData ST07_BOARD_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St07Board_tick),
+        VTABLE_ENTRY(0, St07Board_draw),
+        VTABLE_ENTRY(0, St07Board_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData BONUS_LANDING_MARK_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, BonusLandingMark_tick),
+        VTABLE_ENTRY(0, BonusLandingMark_draw),
+        VTABLE_ENTRY(0, BonusLandingMark_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData BONUS_THROWER_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, BonusThrower_tick),
+        VTABLE_ENTRY(0, BonusThrower_draw),
+        VTABLE_ENTRY(0, BonusThrower_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST07_BALL_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St07Ball_tick),
+        VTABLE_ENTRY(0, St07Ball_draw),
+        VTABLE_ENTRY(0, St07Ball_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST07_GOAL_MARK_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St07GoalMark_tick),
+        VTABLE_ENTRY(0, St07GoalMark_draw),
+        VTABLE_ENTRY(0, St07GoalMark_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry STAGE_BALL_SHOOT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, StageBallShoot_startRound),
+    VTABLE_ENTRY(0, StageBallShoot_tick),
+    VTABLE_ENTRY(0, StageBallShoot_createController),
+    VTABLE_ENTRY(0, StageBallShoot_tickScenery),
+    VTABLE_ENTRY(0, Fight_lightFighter),
+    VTABLE_ENTRY(0, Fight_endRound),
+    VTABLE_ENTRY(0, BonusFight_prepareNextRound),
+    VTABLE_ENTRY(0, Fight_drawWorld),
+    VTABLE_ENTRY(0, Fight_drawPauseMenu),
+    VTABLE_ENTRY(0, Fight_createNodeEntity),
+    VTABLE_ENTRY(0, Fight_isFallen),
+    VTABLE_ENTRY(0, Fight_updateCamera),
+    VTABLE_ENTRY(0, StageBallShoot_destroy),
+    VTABLE_END,
+};

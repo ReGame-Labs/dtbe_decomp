@@ -21,7 +21,7 @@
 SoundFile *soundFileInit(SoundFile *this, s32 id) {
     this->link.next = &this->link;
     this->link.prev = &this->link;
-    this->vtable = &SOUND_FILE_VTABLE;
+    this->vtable = &SOUND_FILE_VTABLE.entries;
     this->id = id;
     this->data = NULL;
     this->resident = 0;
@@ -30,7 +30,7 @@ SoundFile *soundFileInit(SoundFile *this, s32 id) {
 
 /* Destroys a SoundFile: frees its data and takes it out of its list. */
 void soundFileDestroy(SoundFile *this, s32 flags) {
-    this->vtable = &SOUND_FILE_VTABLE;
+    this->vtable = &SOUND_FILE_VTABLE.entries;
     mainHeapFree(this->data);
     this->link.next->prev = this->link.prev;
     this->link.prev->next = this->link.next;
@@ -88,14 +88,14 @@ void finishSoundFileRead(void *data, u32 size, char *name, s32 user) {
 /* Builds the SoundFile of sequence id and loads it. */
 SoundFile *soundFileInitSep(SoundFile *this, s32 id) {
     soundFileInit(this, id);
-    this->vtable = &SEP_FILE_VTABLE;
+    this->vtable = &SEP_FILE_VTABLE.entries;
     soundFileLoad(this, getSepName(id & 0xFFFF), ".sep");
     return this;
 }
 
 /* Destroys the SoundFile of a sequence: closes the sequence first. */
 void soundFileDestroySep(SoundFile *this, s32 flags) {
-    this->vtable = &SEP_FILE_VTABLE;
+    this->vtable = &SEP_FILE_VTABLE.entries;
     closeSep(this->id);
     soundFileDestroy(this, flags);
 }
@@ -112,7 +112,7 @@ SoundFile *soundFileInitVab(SoundFile *this, s32 id) {
     char *name;
 
     soundFileInit(this, id);
-    this->vtable = &VAB_FILE_VTABLE;
+    this->vtable = &VAB_FILE_VTABLE.entries;
     name = getVabName(id & 0xFFFF);
     soundFileLoad(this, name, ".vh");
     soundFileLoad(this, name, ".vb");
@@ -121,7 +121,7 @@ SoundFile *soundFileInitVab(SoundFile *this, s32 id) {
 
 /* Destroys the SoundFile of a VAB: closes the VAB first. */
 void soundFileDestroyVab(SoundFile *this, s32 flags) {
-    this->vtable = &VAB_FILE_VTABLE;
+    this->vtable = &VAB_FILE_VTABLE.entries;
     closeVab(this->id);
     soundFileDestroy(this, flags);
 }
@@ -216,7 +216,7 @@ void soundFileListUnload(ListNode *this, s32 id) {
 SoundControl *soundControlInit(SoundControl *this) {
     /* SoundControl starts with a Task (see engine/sound/sound_control.h) */
     taskInit((Task *)this, SOUND_CONTROL_PRIORITY, "Sound Control");
-    this->vtable = &SOUND_CONTROL_VTABLE;
+    this->vtable = &SOUND_CONTROL_VTABLE.entries;
     listInit(&this->vabs);
     listInit(&this->seps);
     lerpInit(&this->volume, SOUND_VOLUME_NORMAL);
@@ -431,13 +431,42 @@ s32 soundControlLoadAndPlaySoundEffect(SoundControl *this, s32 id) {
     return playSoundEffect(id & 0xFFFF);
 }
 
-INCLUDE_RODATA("main/nonmatchings/sound/sound_control", VAB_FILE_VTABLE);
+const SoundFileVtableData VAB_FILE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        { 0, 0, soundFileSetVabData },
+        { 0, 0, soundFileDestroyVab },
+    },
+    VTABLE_END,
+};
 
-INCLUDE_RODATA("main/nonmatchings/sound/sound_control", SEP_FILE_VTABLE);
+const SoundFileVtableData SEP_FILE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        { 0, 0, soundFileSetSepData },
+        { 0, 0, soundFileDestroySep },
+    },
+    VTABLE_END,
+};
 
-INCLUDE_RODATA("main/nonmatchings/sound/sound_control", SOUND_FILE_VTABLE);
+const SoundFileVtableData SOUND_FILE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        { 0, 0, func_8003DF08 },
+        { 0, 0, soundFileDestroy },
+    },
+    VTABLE_END,
+};
 
-INCLUDE_RODATA("main/nonmatchings/sound/sound_control", SOUND_CONTROL_VTABLE);
+const SoundControlVtableData SOUND_CONTROL_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        { 0, 0, soundControlDestroy },
+        { 0, 0, soundControlUpdate },
+        { 0, 0, taskSurvives },
+    },
+    VTABLE_END,
+};
 
 /* Seeks to an XA track, to loop it loops times once it plays (the player is
  * turned on; the music starts with soundControlResumeMusic). */

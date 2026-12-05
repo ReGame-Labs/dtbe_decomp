@@ -22,14 +22,14 @@ void FighterAttackIdle_startSpecial3(FighterState *this, InputHistory *input);
 FighterState *FighterState_init(FighterState *this, s32 state);
 
 /* the virtual tables the functions below install, and the data they read */
-extern VtableEntry FIGHTER_ATTACK_IDLE_VTABLE[];
-extern VtableEntry FIGHTER_STATE_GET_UP_VTABLE[];
-extern VtableEntry FIGHTER_STATE_DIZZY_VTABLE[];
-extern VtableEntry FIGHTER_STATE_VTABLE[];
-extern VtableEntry FIGHTER_STATE_JUMP_VTABLE[];
-extern VtableEntry FIGHTER_STATE_GROUND_VTABLE[];
-extern VtableEntry D_800680E4[];
-extern VtableEntry FIGHTER_STATE_POSE_VTABLE[];
+extern const VtableEntry FIGHTER_ATTACK_IDLE_VTABLE[];
+extern const VtableEntry FIGHTER_STATE_GET_UP_VTABLE[];
+extern const VtableEntry FIGHTER_STATE_DIZZY_VTABLE[];
+extern const VtableEntry FIGHTER_STATE_VTABLE[];
+extern const VtableEntry FIGHTER_STATE_JUMP_VTABLE[];
+extern const VtableEntry FIGHTER_STATE_GROUND_VTABLE[];
+extern const VtableEntry D_800680E4[];
+extern const VtableEntry FIGHTER_STATE_POSE_VTABLE[];
 
 typedef struct FighterStateJump {
     /* 0x00 */ FighterState base;
@@ -52,26 +52,26 @@ FighterState *FighterStateFlinch_init(FighterState *this, s32 hitBits);
  * FighterAttackIdle_initWithState's) with its step function, which it then calls. */
 FighterState *FighterStateAttack_init(FighterState *this, s32 state, MemberFunction step);
 /* the step functions of FighterStateAttack_init's states (pointers to member functions) */
-extern MemberFunction FIGHTER_STATE_RUN_AIR_UP_ATTACK;
-extern MemberFunction FIGHTER_STATE_RUN_AIR_SIDE_ATTACK;
-extern MemberFunction FIGHTER_STATE_RUN_AIR_ATTACK;
-extern MemberFunction FIGHTER_STATE_RUN_DASH_ATTACK;
-extern MemberFunction FIGHTER_STATE_RUN_CROUCH_ATTACK;
-extern MemberFunction FIGHTER_STATE_RUN_THROW;
-extern MemberFunction FIGHTER_STATE_RUN_UP_ATTACK;
-extern MemberFunction FIGHTER_STATE_RUN_AIR_SPECIAL1;
-extern MemberFunction FIGHTER_STATE_RUN_SPECIAL1;
-extern MemberFunction FIGHTER_STATE_RUN_AIR_SPECIAL2;
-extern MemberFunction FIGHTER_STATE_RUN_SPECIAL2;
-extern MemberFunction FIGHTER_STATE_RUN_AIR_SPECIAL3;
-extern MemberFunction FIGHTER_STATE_RUN_SPECIAL3;
+extern const MemberFunction FIGHTER_STATE_RUN_AIR_UP_ATTACK;
+extern const MemberFunction FIGHTER_STATE_RUN_AIR_SIDE_ATTACK;
+extern const MemberFunction FIGHTER_STATE_RUN_AIR_ATTACK;
+extern const MemberFunction FIGHTER_STATE_RUN_DASH_ATTACK;
+extern const MemberFunction FIGHTER_STATE_RUN_CROUCH_ATTACK;
+extern const MemberFunction FIGHTER_STATE_RUN_THROW;
+extern const MemberFunction FIGHTER_STATE_RUN_UP_ATTACK;
+extern const MemberFunction FIGHTER_STATE_RUN_AIR_SPECIAL1;
+extern const MemberFunction FIGHTER_STATE_RUN_SPECIAL1;
+extern const MemberFunction FIGHTER_STATE_RUN_AIR_SPECIAL2;
+extern const MemberFunction FIGHTER_STATE_RUN_SPECIAL2;
+extern const MemberFunction FIGHTER_STATE_RUN_AIR_SPECIAL3;
+extern const MemberFunction FIGHTER_STATE_RUN_SPECIAL3;
 /* Constructs, in place, the attack chain's `state` (virtual table FIGHTER_STATE_CHAIN_VTABLE, on FighterState_init's)
  * with its step function at 0x14. */
 FighterState *FighterStateChain_init(FighterState *this, s32 state, MemberFunction step);
-extern MemberFunction FIGHTER_STATE_RUN_ATTACK2;
-extern MemberFunction FIGHTER_STATE_RUN_ATTACK3;
-extern VtableEntry FIGHTER_STATE_CHAIN3_VTABLE[];
-extern VtableEntry FIGHTER_STATE_CHAIN2_VTABLE[];
+extern const MemberFunction FIGHTER_STATE_RUN_ATTACK2;
+extern const MemberFunction FIGHTER_STATE_RUN_ATTACK3;
+extern const VtableEntry FIGHTER_STATE_CHAIN3_VTABLE[];
+extern const VtableEntry FIGHTER_STATE_CHAIN2_VTABLE[];
 FighterState *FighterStateChain_initAttack1(FighterState *this);
 FighterState *FighterStateWalk_init(FighterState *this, s32 state);
 FighterState *FighterStateDash_init(FighterState *this, s32 state);
@@ -495,17 +495,17 @@ s32 readSideTap(InputHistory *input) {
 }
 
 /* Flinches (FighterStateFlinch_init with the hit's bits), unless the body state guards against it: a guard
- * without bit 28 of the hit, or a crouching guard without bit 27. */
+ * without HIT_FLAG_LOW, or a crouching guard without HIT_FLAG_OVERHEAD. */
 void FighterState_hitUnlessGuarded(FighterState *this, u32 hitBits) {
     /* The match depends on case 9 breaking on its bit: written as case 10, the two tests are merged. */
     switch (FighterState_getBodyState(this)->state) {
     case FIGHTER_STATE_GUARD:
-        if (hitBits & 0x10000000) {
+        if (hitBits & HIT_FLAG_LOW) {
             break;
         }
         return;
     case FIGHTER_STATE_CROUCH_GUARD:
-        if (!(hitBits & 0x8000000)) {
+        if (!(hitBits & HIT_FLAG_OVERHEAD)) {
             return;
         }
         break;
@@ -530,16 +530,403 @@ typedef struct FighterStateIntro {
     /* 0x14 */ s32 frames;
 } FighterStateIntro;
 
-extern VtableEntry FIGHTER_STATE_INTRO_VTABLE[];
+extern const VtableEntry FIGHTER_STATE_INTRO_VTABLE[];
 s32 FighterState_isClipDone(FighterState *this, s32 action);
 
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_PARAMS);
+/* the characters' params (FighterParams), by CHARACTER_*: the attacks in the order attack1-3, dash, up, crouch, air
+ * up, air side, air */
+const FighterParams FIGHTER_PARAMS[CHARACTER_COUNT] = {
+    [CHARACTER_AGUMON] = {
+        FIGHTER_PARAM_TYPE(1),
+        0x78, 0x10000, 0x1C70, 0x4718, 0x6AA4, 0xA000, 0x80, 0x8,
+        { 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1A00, 0x2600, 0x0, 0xACC, 0x900, 0x0 },
+        {
+            { 0x8, 0, 2, 0x0, 0x0, 0x0, 0x2, 0x1554, 0x0, 0xD00 | HIT_MOVE(MOVE_ATTACK1) | HIT_FLAG_COMBO },
+            { 0x4, 4, 7, 0xE38, 0x2AA8, 0x0, 0x6, 0xE38, 0x0, 0xC80 | HIT_MOVE(MOVE_ATTACK2) | HIT_FLAG_COMBO },
+            { 0x2, 4, 7, 0x38E0, 0x0, 0x0, 0x0, 0x2AA8, 0x2AA8, 0x1300 | HIT_MOVE(MOVE_ATTACK3) | HIT_FLAG_COMBO | HIT_FLAG_KNOCK_DOWN },
+            { 0x30, 3, 20, 0x5550, 0x38E0, 0x0, 0x50, 0x1C70, 0xE38, 0xC80 | HIT_MOVE(MOVE_DASH) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x4, 2, 5, 0x0, 0x0, 0x0, 0x50, 0xE38, 0x6AA4, 0xC80 | HIT_MOVE(MOVE_UP) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x4, 2, 5, 0x0, 0x0, 0x0, 0x50, 0xE38, 0x0, 0xD00 | HIT_MOVE(MOVE_CROUCH) | HIT_FLAG_COMBO | HIT_FLAG_LOW | HIT_FLAG_KNOCK_DOWN },
+            { 0x10, 4, 9, 0x0, 0x4718, 0x0, 0x50, 0x1C70, 0x4718, 0xC80 | HIT_MOVE(MOVE_AIR_UP) | HIT_FLAG_COMBO },
+            { 0x30, 7, 20, 0x3FFC, 0x31C4, 0x0, 0x50, 0xE38, 0xE38, 0xC80 | HIT_MOVE(MOVE_AIR_SIDE) | HIT_FLAG_COMBO },
+            { 0x8, 4, 7, 0x0, 0x0, 0x0, 0x50, 0x1C70, 0xE38, 0xC80 | HIT_MOVE(MOVE_AIR) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD },
+        },
+    },
+    [CHARACTER_DUKEMON] = {
+        FIGHTER_PARAM_EVOLVED | FIGHTER_PARAM_POSE_LEFT | FIGHTER_PARAM_TYPE(1),
+        0xE0, 0x13333, 0x271A, 0x4718, 0x6AA4, 0xC000, 0x8C, 0x8,
+        { 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1A00, 0x2600, 0x0, 0xACC, 0x900, 0x0 },
+        {
+            { 0x4, 4, 10, 0x0, 0x0, 0x0, 0x7, 0x71C, 0x0, 0x1A00 | HIT_MOVE(MOVE_ATTACK1) | HIT_FLAG_COMBO },
+            { 0x4, 3, 7, 0x0, 0x0, 0x0, 0x8, 0xE38, 0x0, 0x1900 | HIT_MOVE(MOVE_ATTACK2) | HIT_FLAG_COMBO },
+            { 0xC, 5, 10, 0x6388, 0x0, 0x0, 0x0, 0x2AA8, 0x2AA8, 0x2600 | HIT_MOVE(MOVE_ATTACK3) | HIT_FLAG_COMBO | HIT_FLAG_KNOCK_DOWN },
+            { 0x8, 0, 19, 0x6388, 0x0, 0x0, 0x50, 0x38E0, 0x2AA8, 0x1900 | HIT_MOVE(MOVE_DASH) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x8, 15, 18, 0x0, 0x0, 0x0, 0x14, 0x71C, 0x71C0, 0x1900 | HIT_MOVE(MOVE_UP) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x4, 10, 24, 0x0, 0x0, 0x0, 0x50, 0xE38, 0x0, 0x1A00 | HIT_MOVE(MOVE_CROUCH) | HIT_FLAG_COMBO | HIT_FLAG_LOW | HIT_FLAG_KNOCK_DOWN },
+            { 0x4, 0, 24, 0x0, 0x4718, 0x0, 0x50, 0x1C70, 0x4718, 0x1900 | HIT_MOVE(MOVE_AIR_UP) | HIT_FLAG_COMBO },
+            { 0x8, 0, 20, 0x38E0, 0x3FFC, 0x0, 0x50, 0x4718, 0xE38, 0x1900 | HIT_MOVE(MOVE_AIR_SIDE) | HIT_FLAG_COMBO },
+            { 0x20, 2, 7, 0x0, 0x0, 0x0, 0x50, 0x1C70, 0xE38, 0x1900 | HIT_MOVE(MOVE_AIR) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD },
+        },
+    },
+    [CHARACTER_GABUMON] = {
+        FIGHTER_PARAM_TYPE(2),
+        0x80, 0x10000, 0x18E2, 0x4718, 0x6388, 0xA000, 0x82, 0x8,
+        { 0x12B3, 0x12B3, 0x12B3, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1A00, 0x2D99, 0x0, 0xACC, 0x900, 0x0 },
+        {
+            { 0x4, 0, 8, 0x0, 0x0, 0x0, 0x6, 0xE38, 0x0, 0xBB3 | HIT_MOVE(MOVE_ATTACK1) | HIT_FLAG_COMBO },
+            { 0x8, 5, 14, 0x0, 0x0, 0x0, 0xD, 0xE38, 0x0, 0xB40 | HIT_MOVE(MOVE_ATTACK2) | HIT_FLAG_COMBO },
+            { 0x4, 7, 12, 0x1C70, 0x1C70, 0x0, 0x0, 0x2AA8, 0x2AA8, 0x1119 | HIT_MOVE(MOVE_ATTACK3) | HIT_FLAG_COMBO | HIT_FLAG_KNOCK_DOWN },
+            { 0x26, 2, 12, 0x4718, 0x31C4, 0x0, 0x7, 0x1C70, 0xE38, 0xB40 | HIT_MOVE(MOVE_DASH) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x2, 2, 7, 0x4718, 0x238C, -0x333, 0x50, 0x71C, 0x71C0, 0xB40 | HIT_MOVE(MOVE_UP) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x4, 3, 7, 0x0, 0x0, 0x0, 0x6, 0xE38, 0x0, 0xBB3 | HIT_MOVE(MOVE_CROUCH) | HIT_FLAG_COMBO | HIT_FLAG_LOW | HIT_FLAG_KNOCK_DOWN },
+            { 0x2, 4, 13, 0x0, 0x6AA4, 0x0, 0x7, 0x1C70, 0x4718, 0xB40 | HIT_MOVE(MOVE_AIR_UP) | HIT_FLAG_COMBO },
+            { 0x6, 7, 12, 0x3FFC, 0x31C4, 0x0, 0x50, 0x4718, 0xE38, 0xB40 | HIT_MOVE(MOVE_AIR_SIDE) | HIT_FLAG_COMBO },
+            { 0x4, 7, 10, 0x0, 0x0, 0x0, 0x8, 0x1C70, 0xE38, 0xB40 | HIT_MOVE(MOVE_AIR) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD },
+        },
+    },
+    [CHARACTER_GUILMON] = {
+        FIGHTER_PARAM_TYPE(1),
+        0x90, 0x10CCC, 0x18E2, 0x4718, 0x6388, 0xA000, 0x80, 0x19,
+        { 0xF4C, 0xF4C, 0xF4C, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x14CC, 0x1E66, 0x0, 0xACC, 0x900, 0x0 },
+        {
+            { 0x4, 3, 6, 0x0, 0x0, 0x0, 0x3, 0xE38, 0x0, 0xF99 | HIT_MOVE(MOVE_ATTACK1) | HIT_FLAG_COMBO },
+            { 0x8, 9, 14, 0x0, 0x0, 0x0, 0xA, 0xE38, 0x0, 0xF00 | HIT_MOVE(MOVE_ATTACK2) | HIT_FLAG_COMBO },
+            { 0x4, 16, 23, 0x0, 0x0, 0x0, 0x0, 0x2AA8, 0x238C, 0x2D99 | HIT_MOVE(MOVE_ATTACK3) | HIT_FLAG_COMBO | HIT_FLAG_KNOCK_DOWN },
+            { 0x2, 0, 11, 0x6388, 0x2AA8, 0x0, 0x50, 0x1C70, 0xE38, 0xF00 | HIT_MOVE(MOVE_DASH) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x8, 5, 10, 0x0, 0x0, 0x0, 0x50, 0xE38, 0x6388, 0xF00 | HIT_MOVE(MOVE_UP) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x4, 4, 7, 0x0, 0x0, 0x0, 0x50, 0xE38, 0x0, 0xF99 | HIT_MOVE(MOVE_CROUCH) | HIT_FLAG_COMBO | HIT_FLAG_LOW | HIT_FLAG_KNOCK_DOWN },
+            { 0x100, 0, 22, 0x0, 0x5550, 0x0, 0x50, 0x1C70, 0x4718, 0xF00 | HIT_MOVE(MOVE_AIR_UP) | HIT_FLAG_COMBO },
+            { 0x102, 0, 11, 0x2AA8, 0x31C4, 0x0, 0x50, 0x4718, 0xE38, 0xF00 | HIT_MOVE(MOVE_AIR_SIDE) | HIT_FLAG_COMBO },
+            { 0x4, 5, 8, 0x0, 0x0, 0x0, 0x50, 0x1C70, 0xE38, 0xF00 | HIT_MOVE(MOVE_AIR) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD },
+        },
+    },
+    [CHARACTER_HOLYDRAMON] = {
+        FIGHTER_PARAM_EVOLVED | FIGHTER_PARAM_TYPE(2),
+        0x100, 0x12666, 0x31C4, 0x4718, 0x71C0, 0xC000, 0x86, 0x8,
+        { 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x14CC, 0x1E66, 0x0, 0xACC, 0x900, 0x0 },
+        {
+            { 0x2, 1, 4, 0x0, 0x0, 0x0, 0x5, 0x238C, 0x0, 0x1A00 | HIT_MOVE(MOVE_ATTACK1) | HIT_FLAG_COMBO },
+            { 0x2, 2, 5, 0x1C70, 0x0, 0x0, 0x6, 0x238C, 0x0, 0x1900 | HIT_MOVE(MOVE_ATTACK2) | HIT_FLAG_COMBO },
+            { 0x2, 3, 14, 0x38E0, 0x0, 0x0, 0x0, 0x38E0, 0x2AA8, 0x2600 | HIT_MOVE(MOVE_ATTACK3) | HIT_FLAG_COMBO | HIT_FLAG_KNOCK_DOWN },
+            { 0xA, 3, 14, 0x5550, 0x31C4, 0x0, 0x50, 0x38E0, 0xE38, 0x1900 | HIT_MOVE(MOVE_DASH) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x2, 7, 11, 0x0, 0x0, 0x0, 0x50, 0xE38, 0x71C0, 0x1900 | HIT_MOVE(MOVE_UP) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x380, 5, 8, 0x0, 0x0, 0x0, 0x50, 0xE38, 0x0, 0x1A00 | HIT_MOVE(MOVE_CROUCH) | HIT_FLAG_COMBO | HIT_FLAG_LOW | HIT_FLAG_KNOCK_DOWN },
+            { 0x2, 2, 5, 0xE38, 0x4718, 0x0, 0x50, 0x1C70, 0x4718, 0x1900 | HIT_MOVE(MOVE_AIR_UP) | HIT_FLAG_COMBO },
+            { 0x2, 3, 14, 0x38E0, 0x3FFC, 0x0, 0x50, 0x2AA8, 0xE38, 0x1900 | HIT_MOVE(MOVE_AIR_SIDE) | HIT_FLAG_COMBO },
+            { 0x2, 2, 5, 0x0, 0x0, 0x0, 0x50, 0x71C, 0xE38, 0x1900 | HIT_MOVE(MOVE_AIR) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD },
+        },
+    },
+    [CHARACTER_IMPERIALDRAMON] = {
+        FIGHTER_PARAM_EVOLVED | FIGHTER_PARAM_WIN_POSE_BACK | FIGHTER_PARAM_TYPE(1),
+        0xF0, 0x12666, 0x2AA8, 0x6388, 0x6AA4, 0xC000, 0x86, 0x8,
+        { 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1766, 0x2233, 0x0, 0xACC, 0x900, 0x0 },
+        {
+            { 0x4, 7, 15, 0x0, 0x0, 0x0, 0xB, 0xE38, 0x0, 0x1B4C | HIT_MOVE(MOVE_ATTACK1) | HIT_FLAG_COMBO },
+            { 0x18, 5, 13, 0x71C0, 0x0, -0x400, 0xD, 0xE38, 0x5550, 0x1A40 | HIT_MOVE(MOVE_ATTACK2) | HIT_FLAG_COMBO },
+            { 0x30, 9, 20, 0x38E0, 0x2AA8, 0x0, 0x0, 0x6AA4, 0x2AA8, 0x27E6 | HIT_MOVE(MOVE_ATTACK3) | HIT_FLAG_COMBO | HIT_FLAG_KNOCK_DOWN },
+            { 0x204, 3, 20, 0x3FFC, 0x38E0, 0x0, 0x50, 0x1C70, 0xE38, 0x1A40 | HIT_MOVE(MOVE_DASH) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x4, 5, 11, 0x0, 0x0, 0x0, 0x50, 0x0, 0x9C68, 0x1A40 | HIT_MOVE(MOVE_UP) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x4, 6, 9, 0x0, 0x0, 0x0, 0x50, 0xE38, 0x0, 0x1B4C | HIT_MOVE(MOVE_CROUCH) | HIT_FLAG_COMBO | HIT_FLAG_LOW | HIT_FLAG_KNOCK_DOWN },
+            { 0x20, 10, 15, 0x0, 0x0, 0x0, 0x50, 0x1C70, 0x4718, 0x1A40 | HIT_MOVE(MOVE_AIR_UP) | HIT_FLAG_COMBO },
+            { 0x204, 3, 20, 0x38E0, 0x38E0, 0x0, 0x50, 0x4718, 0xE38, 0x1B80 | HIT_MOVE(MOVE_AIR_SIDE) | HIT_FLAG_COMBO },
+            { 0x20, 10, 18, 0x1554, -0x1554, 0x0, 0x50, 0x1C70, 0xE38, 0x1A40 | HIT_MOVE(MOVE_AIR) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD },
+        },
+    },
+    [CHARACTER_IMPERIALDRAMON_PALADIN_MODE] = {
+        FIGHTER_PARAM_EVOLVED | FIGHTER_PARAM_SINGLE_FORM | FIGHTER_PARAM_WIN_POSE_BACK | FIGHTER_PARAM_TYPE(0),
+        0xF0, 0x12666, 0x2AA8, 0x6388, 0x6AA4, 0xA000, 0x82, 0x8,
+        { 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1766, 0x2233, 0x0, 0xACC, 0x900, 0x0 },
+        {
+            { 0x4, 7, 15, 0x0, 0x0, 0x0, 0xB, 0xE38, 0x0, 0x1DE6 | HIT_MOVE(MOVE_ATTACK1) | HIT_FLAG_COMBO },
+            { 0x18, 5, 13, 0x71C0, 0x0, -0x400, 0xD, 0xE38, 0x5550, 0x1CC0 | HIT_MOVE(MOVE_ATTACK2) | HIT_FLAG_COMBO },
+            { 0x30, 9, 20, 0x38E0, 0x2AA8, 0x0, 0x0, 0x6AA4, 0x2AA8, 0x2BB3 | HIT_MOVE(MOVE_ATTACK3) | HIT_FLAG_COMBO | HIT_FLAG_KNOCK_DOWN },
+            { 0x204, 3, 20, 0x3FFC, 0x38E0, 0x0, 0x50, 0x1C70, 0xE38, 0x1CC0 | HIT_MOVE(MOVE_DASH) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x4, 5, 11, 0x0, 0x0, 0x0, 0x50, 0x0, 0x9C68, 0x1CC0 | HIT_MOVE(MOVE_UP) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x4, 6, 9, 0x0, 0x0, 0x0, 0x50, 0xE38, 0x0, 0x1DE6 | HIT_MOVE(MOVE_CROUCH) | HIT_FLAG_COMBO | HIT_FLAG_LOW | HIT_FLAG_KNOCK_DOWN },
+            { 0x20, 10, 15, 0x0, 0x0, 0x0, 0x50, 0x1C70, 0x4718, 0x1CC0 | HIT_MOVE(MOVE_AIR_UP) | HIT_FLAG_COMBO },
+            { 0x204, 3, 20, 0x38E0, 0x38E0, 0x0, 0x50, 0x4718, 0xE38, 0x1E00 | HIT_MOVE(MOVE_AIR_SIDE) | HIT_FLAG_COMBO },
+            { 0x20, 10, 18, 0x1554, -0x1554, 0x0, 0x50, 0x1C70, 0xE38, 0x1CC0 | HIT_MOVE(MOVE_AIR) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD },
+        },
+    },
+    [CHARACTER_IMPMON] = {
+        FIGHTER_PARAM_WIN_POSE_BACK | FIGHTER_PARAM_TYPE(2),
+        0x70, 0xF333, 0x238C, 0x4718, 0x6AA4, 0x9000, 0x6C, 0x8,
+        { 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1766, 0x2D99, 0x0, 0xACC, 0x900, 0x0 },
+        {
+            { 0x8, 0, 5, 0x0, 0x0, 0x0, 0x1, 0x1554, 0x0, 0xB0C | HIT_MOVE(MOVE_ATTACK1) | HIT_FLAG_COMBO },
+            { 0x4, 0, 13, 0x1554, 0x0, 0x0, 0x9, 0x71C, 0x0, 0xAA0 | HIT_MOVE(MOVE_ATTACK2) | HIT_FLAG_COMBO },
+            { 0x100, 4, 17, 0x38E0, 0x0, 0x0, 0x0, 0x2AA8, 0x2AA8, 0x1026 | HIT_MOVE(MOVE_ATTACK3) | HIT_FLAG_COMBO | HIT_FLAG_KNOCK_DOWN },
+            { 0x100, 4, 18, 0x5550, 0x0, 0x0, 0x50, 0x1C70, 0xE38, 0xAA0 | HIT_MOVE(MOVE_DASH) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x4, 0, 90, 0x0, 0x238C, 0x0, 0x50, 0xE38, 0x6AA4, 0xAA0 | HIT_MOVE(MOVE_UP) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x300, 3, 9, 0x0, 0x0, 0x0, 0x50, 0xE38, 0x0, 0xB0C | HIT_MOVE(MOVE_CROUCH) | HIT_FLAG_COMBO | HIT_FLAG_LOW | HIT_FLAG_KNOCK_DOWN },
+            { 0x6, 5, 13, 0x0, 0x5C6C, 0x0, 0x50, 0x1C70, 0x4718, 0xAA0 | HIT_MOVE(MOVE_AIR_UP) | HIT_FLAG_COMBO },
+            { 0x100, 4, 18, 0x31C4, 0x31C4, 0x0, 0x50, 0x4718, 0xE38, 0xAA0 | HIT_MOVE(MOVE_AIR_SIDE) | HIT_FLAG_COMBO },
+            { 0x10, 0, 90, 0x1554, 0x0, -0x199, 0x50, 0xE38, 0xE38, 0xAA0 | HIT_MOVE(MOVE_AIR) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD },
+        },
+    },
+    [CHARACTER_BEELZEBUMON] = {
+        FIGHTER_PARAM_EVOLVED | FIGHTER_PARAM_WIN_POSE_BACK | FIGHTER_PARAM_TYPE(2),
+        0xF0, 0x13333, 0x31C4, 0x8E30, 0x71C0, 0xB000, 0x86, 0x8,
+        { 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1A00, 0x2233, 0x0, 0xACC, 0x900, 0x0 },
+        {
+            { 0x20, 3, 10, 0x0, 0x0, 0x0, 0x8, 0xE38, 0x0, 0x1B4C | HIT_MOVE(MOVE_ATTACK1) | HIT_FLAG_COMBO },
+            { 0x20C, 6, 15, 0x38E0, 0x0, 0x0, 0xE, 0xE38, 0x0, 0x1A40 | HIT_MOVE(MOVE_ATTACK2) | HIT_FLAG_COMBO },
+            { 0x1, 5, 15, 0x4718, 0x0, 0x0, 0x0, 0x5550, 0x31C4, 0x27E6 | HIT_MOVE(MOVE_ATTACK3) | HIT_FLAG_COMBO | HIT_FLAG_KNOCK_DOWN },
+            { 0x28, 10, 15, 0x4718, 0x0, 0x0, 0x50, 0x1C70, 0xE38, 0x1A40 | HIT_MOVE(MOVE_DASH) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x10, 10, 14, 0xE38, 0x0, -0x599, 0x12, 0x71C, 0x71C0, 0x1A40 | HIT_MOVE(MOVE_UP) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x204, 7, 22, 0x0, 0x0, 0x0, 0x50, 0xE38, 0x0, 0x1B4C | HIT_MOVE(MOVE_CROUCH) | HIT_FLAG_COMBO | HIT_FLAG_LOW | HIT_FLAG_KNOCK_DOWN },
+            { 0x10, 7, 18, 0x0, 0x6388, 0x0, 0x50, 0x1C70, 0x4718, 0x1A40 | HIT_MOVE(MOVE_AIR_UP) | HIT_FLAG_COMBO },
+            { 0x28, 10, 15, 0x3FFC, 0x31C4, 0x0, 0x50, 0x4718, 0xE38, 0x1A40 | HIT_MOVE(MOVE_AIR_SIDE) | HIT_FLAG_COMBO },
+            { 0x8, 7, 14, 0x0, 0x0, 0x0, 0x50, 0x1C70, 0xE38, 0x1A40 | HIT_MOVE(MOVE_AIR) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD },
+        },
+    },
+    [CHARACTER_METALGARURUMON] = {
+        FIGHTER_PARAM_EVOLVED | FIGHTER_PARAM_TYPE(2),
+        0xC0, 0x13333, 0x38E0, 0x5550, 0x6AA4, 0xC000, 0x93, 0x9,
+        { 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1A00, 0x3533, 0x0, 0xACC, 0x900, 0x0 },
+        {
+            { 0x4, 0, 5, 0x0, 0x0, 0x0, 0x2, 0xE38, 0x0, 0x18B3 | HIT_MOVE(MOVE_ATTACK1) | HIT_FLAG_COMBO },
+            { 0xE, 6, 17, 0x1554, 0x0, 0x0, 0x8, 0x2AA8, 0x0, 0x17C0 | HIT_MOVE(MOVE_ATTACK2) | HIT_FLAG_COMBO },
+            { 0x30, 15, 25, 0x0, 0x0, 0x0, 0x0, 0x5550, 0x2AA8, 0x2D99 | HIT_MOVE(MOVE_ATTACK3) | HIT_FLAG_COMBO | HIT_FLAG_KNOCK_DOWN },
+            { 0x2, 3, 17, 0x2AA8, 0x2AA8, 0x0, 0x8, 0x1C70, 0xE38, 0x17C0 | HIT_MOVE(MOVE_DASH) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x2, 3, 10, 0x0, 0x0, 0x0, 0xA, 0xE38, 0x71C0, 0x17C0 | HIT_MOVE(MOVE_UP) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x4, 2, 9, 0x0, 0x0, 0x0, 0x5, 0xE38, 0x0, 0x18B3 | HIT_MOVE(MOVE_CROUCH) | HIT_FLAG_COMBO | HIT_FLAG_LOW | HIT_FLAG_KNOCK_DOWN },
+            { 0x10, 4, 14, 0x0, 0x4718, 0x0, 0x9, 0x1C70, 0x4718, 0x17C0 | HIT_MOVE(MOVE_AIR_UP) | HIT_FLAG_COMBO },
+            { 0x2, 3, 17, 0x4718, 0x31C4, 0x0, 0x50, 0x4718, 0xE38, 0x17C0 | HIT_MOVE(MOVE_AIR_SIDE) | HIT_FLAG_COMBO },
+            { 0x2, 3, 18, 0x0, 0x0, 0x0, 0xC, 0xE38, 0xE38, 0x17C0 | HIT_MOVE(MOVE_AIR) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD },
+        },
+    },
+    [CHARACTER_OMEGAMON] = {
+        FIGHTER_PARAM_EVOLVED | FIGHTER_PARAM_SINGLE_FORM | FIGHTER_PARAM_POSE_RIGHT | FIGHTER_PARAM_TYPE(0),
+        0xF0, 0x13333, 0x271A, 0x4718, 0x6AA4, 0xA000, 0x8A, 0x8,
+        { 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1A00, 0x2600, 0x0, 0xACC, 0x900, 0x0 },
+        {
+            { 0x80, 3, 7, 0x0, 0x0, 0x0, 0x8, 0xE38, 0x0, 0x1B4C | HIT_MOVE(MOVE_ATTACK1) | HIT_FLAG_COMBO },
+            { 0x80, 4, 7, 0xE38, 0x0, 0x0, 0xA, 0xE38, 0x0, 0x1A40 | HIT_MOVE(MOVE_ATTACK2) | HIT_FLAG_COMBO },
+            { 0x80, 4, 19, 0x1554, 0x0, 0x0, 0x0, 0x2AA8, 0x0, 0x27E6 | HIT_MOVE(MOVE_ATTACK1) },
+            { 0x14, 0, 15, 0x6388, 0x31C4, -0x199, 0x50, 0x38E0, 0x238C, 0x1A40 | HIT_MOVE(MOVE_DASH) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x80, 11, 17, 0x0, 0x0, 0x0, 0x10, 0xE38, 0x6AA4, 0x1A40 | HIT_MOVE(MOVE_UP) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x80, 12, 26, 0x0, 0x0, 0x0, 0x50, 0xE38, 0x0, 0x1B4C | HIT_MOVE(MOVE_CROUCH) | HIT_FLAG_COMBO | HIT_FLAG_LOW | HIT_FLAG_KNOCK_DOWN },
+            { 0x210, 0, 11, 0x0, 0x4718, 0x0, 0x50, 0x1C70, 0x4718, 0x1A40 | HIT_MOVE(MOVE_AIR_UP) | HIT_FLAG_COMBO },
+            { 0x14, 0, 15, 0x3FFC, 0x31C4, 0x0, 0x50, 0x4718, 0xE38, 0x1A40 | HIT_MOVE(MOVE_AIR_SIDE) | HIT_FLAG_COMBO },
+            { 0x80, 5, 15, 0x0, 0x0, 0x0, 0x50, 0x1C70, 0x0, 0x1A40 | HIT_MOVE(MOVE_AIR) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD },
+        },
+    },
+    [CHARACTER_PATAMON] = {
+        FIGHTER_PARAM_TYPE(3),
+        0x60, 0xE666, 0x1554, 0x4718, 0x71C0, 0x8000, 0x66, 0x8,
+        { 0x12B3, 0x12B3, 0x12B3, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1F33, 0x2D99, 0x0, 0xACC, 0x900, 0x0 },
+        {
+            { 0x88, 7, 8, 0x0, 0x0, 0x0, 0xA, 0xE38, 0x0, 0xB0C | HIT_MOVE(MOVE_ATTACK1) | HIT_FLAG_COMBO },
+            { 0x44, 7, 9, 0x1554, 0x0, 0x0, 0xB, 0xE38, 0x0, 0xAA0 | HIT_MOVE(MOVE_ATTACK2) | HIT_FLAG_COMBO },
+            { 0x2, 2, 8, 0x4718, 0x1554, 0x0, 0x0, 0x2AA8, 0x2AA8, 0x1026 | HIT_MOVE(MOVE_ATTACK3) | HIT_FLAG_COMBO | HIT_FLAG_KNOCK_DOWN },
+            { 0x2, 1, 3, 0x5550, 0x1C70, 0x0, 0x50, 0x1C70, 0xE38, 0xAA0 | HIT_MOVE(MOVE_DASH) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x2, 1, 7, 0x31C4, 0x4718, -0x333, 0x50, 0xE38, 0x6AA4, 0xAA0 | HIT_MOVE(MOVE_UP) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x2, 1, 6, 0x4718, 0x0, -0x333, 0x50, 0xE38, 0x0, 0xB0C | HIT_MOVE(MOVE_CROUCH) | HIT_FLAG_COMBO | HIT_FLAG_LOW | HIT_FLAG_KNOCK_DOWN },
+            { 0xE, 6, 13, 0x0, 0x5C6C, 0x0, 0x50, 0x1C70, 0x4718, 0xAA0 | HIT_MOVE(MOVE_AIR_UP) | HIT_FLAG_COMBO },
+            { 0x2, 1, 6, 0x4718, 0x31C4, 0x0, 0x50, 0x4718, 0xE38, 0xAA0 | HIT_MOVE(MOVE_AIR_SIDE) | HIT_FLAG_COMBO },
+            { 0x4, 1, 10, 0x0, 0x0, 0x0, 0x50, 0x1C70, 0xE38, 0xAA0 | HIT_MOVE(MOVE_AIR) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD },
+        },
+    },
+    [CHARACTER_RENAMON] = {
+        FIGHTER_PARAM_TYPE(3),
+        0xC0, 0x10000, 0x2AA8, 0x7FF8, 0x6AA4, 0x8000, 0x60, 0x8,
+        { 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1F33, 0x2600, 0x0, 0xACC, 0x900, 0x0 },
+        {
+            { 0x10, 0, 3, 0x0, 0x0, 0x0, 0x4, 0xE38, 0x0, 0xF99 | HIT_MOVE(MOVE_ATTACK1) | HIT_FLAG_COMBO },
+            { 0x20, 0, 5, 0x0, 0x0, 0x0, 0x6, 0xE38, 0x0, 0xF00 | HIT_MOVE(MOVE_ATTACK2) | HIT_FLAG_COMBO },
+            { 0x10, 2, 9, 0x31C4, 0x0, 0x0, 0x0, 0x2AA8, 0x2AA8, 0x16CC | HIT_MOVE(MOVE_ATTACK3) | HIT_FLAG_COMBO | HIT_FLAG_KNOCK_DOWN },
+            { 0x10, 5, 13, 0x6388, 0x0, 0x0, 0x14, 0x31C4, 0x1C70, 0xF00 | HIT_MOVE(MOVE_DASH) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x20, 5, 8, 0x0, 0x0, 0x0, 0x14, 0x71C, 0x71C0, 0xF00 | HIT_MOVE(MOVE_UP) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x20, 2, 12, 0x0, 0x0, 0x0, 0x50, 0xE38, 0x0, 0xF99 | HIT_MOVE(MOVE_CROUCH) | HIT_FLAG_COMBO | HIT_FLAG_LOW | HIT_FLAG_KNOCK_DOWN },
+            { 0x10, 0, 9, 0x0, 0x4718, 0x0, 0x8, 0x1554, 0x71C0, 0xF00 | HIT_MOVE(MOVE_AIR_UP) | HIT_FLAG_COMBO },
+            { 0x10, 0, 14, 0x38E0, 0x3FFC, 0x0, 0xC, 0x1554, 0xE38, 0xF00 | HIT_MOVE(MOVE_AIR_SIDE) | HIT_FLAG_COMBO },
+            { 0x10, 8, 22, 0x2AA8, -0x2AA8, 0x0, 0x50, 0x1C70, 0xE38, 0xF00 | HIT_MOVE(MOVE_AIR) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD },
+        },
+    },
+    [CHARACTER_SAKUYAMON] = {
+        FIGHTER_PARAM_EVOLVED | FIGHTER_PARAM_POSE_RIGHT | FIGHTER_PARAM_TYPE(3),
+        0xD0, 0x11999, 0x31C4, 0x5550, 0x71C0, 0xB000, 0x86, 0x9,
+        { 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1F33, 0x2D99, 0x0, 0xACC, 0x900, 0x0 },
+        {
+            { 0x40, 1, 7, 0x0, 0x0, 0x0, 0x7, 0xE38, 0x0, 0x1A00 | HIT_MOVE(MOVE_ATTACK1) | HIT_FLAG_COMBO },
+            { 0x40, 5, 11, 0x0, 0x0, 0x0, 0x9, 0xE38, 0x0, 0x1900 | HIT_MOVE(MOVE_ATTACK2) | HIT_FLAG_COMBO },
+            { 0x40, 13, 24, 0x238C, 0x0, 0x0, 0x0, 0x2AA8, 0x2AA8, 0x2D99 | HIT_MOVE(MOVE_ATTACK3) | HIT_FLAG_COMBO | HIT_FLAG_KNOCK_DOWN },
+            { 0x40, 7, 23, 0x38E0, 0x38E0, 0x0, 0x50, 0x1C70, 0xE38, 0x1900 | HIT_MOVE(MOVE_DASH) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x40, 6, 13, 0x0, 0x0, 0x0, 0x50, 0xE38, 0x71C0, 0x1900 | HIT_MOVE(MOVE_UP) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x40, 5, 13, 0x0, 0x0, 0x0, 0x50, 0xE38, 0x0, 0x1A00 | HIT_MOVE(MOVE_CROUCH) | HIT_FLAG_COMBO | HIT_FLAG_LOW | HIT_FLAG_KNOCK_DOWN },
+            { 0x40, 0, 19, 0x0, 0x6388, 0x0, 0x50, 0x1C70, 0x4718, 0x1900 | HIT_MOVE(MOVE_AIR_UP) | HIT_FLAG_COMBO },
+            { 0x10, 4, 9, 0x3FFC, 0x31C4, 0x0, 0x7, 0x4718, 0xE38, 0x1900 | HIT_MOVE(MOVE_AIR_SIDE) | HIT_FLAG_COMBO },
+            { 0x10, 4, 9, 0x0, 0x0, 0x0, 0x7, 0xE38, 0xE38, 0x1900 | HIT_MOVE(MOVE_AIR) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD },
+        },
+    },
+    [CHARACTER_SAINTGARGOMON] = {
+        FIGHTER_PARAM_EVOLVED | FIGHTER_PARAM_WIN_POSE_BACK | FIGHTER_PARAM_TYPE(3),
+        0x100, 0x13333, 0x238C, 0x4718, 0x6388, 0xC000, 0x97, 0x8,
+        { 0xF4C, 0xF4C, 0xF4C, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1F33, 0x2600, 0x0, 0xACC, 0x900, 0x0 },
+        {
+            { 0x8, 1, 12, 0x0, 0x0, 0x0, 0xA, 0xE38, 0x0, 0x1B4C | HIT_MOVE(MOVE_ATTACK1) | HIT_FLAG_COMBO },
+            { 0x4, 4, 12, 0x1554, 0x0, 0x0, 0xE, 0xE38, 0x0, 0x1A40 | HIT_MOVE(MOVE_ATTACK2) | HIT_FLAG_COMBO },
+            { 0x200, 2, 16, 0x4718, 0x0, 0x0, 0x0, 0x4718, 0x2AA8, 0x27E6 | HIT_MOVE(MOVE_ATTACK3) | HIT_FLAG_COMBO | HIT_FLAG_KNOCK_DOWN },
+            { 0x200, 2, 16, 0x5550, 0x0, 0x0, 0x50, 0x1C70, 0xE38, 0x1A40 | HIT_MOVE(MOVE_DASH) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0xC, 4, 13, 0x0, 0x0, 0x0, 0x50, 0x71C, 0x6AA4, 0x1A40 | HIT_MOVE(MOVE_UP) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x20, 7, 13, 0x0, 0x0, 0x0, 0x50, 0xE38, 0x0, 0x1B4C | HIT_MOVE(MOVE_CROUCH) | HIT_FLAG_COMBO | HIT_FLAG_LOW | HIT_FLAG_KNOCK_DOWN },
+            { 0xE, 0, 15, 0x0, 0x5550, 0x0, 0x50, 0x1C70, 0x4718, 0x1A40 | HIT_MOVE(MOVE_AIR_UP) | HIT_FLAG_COMBO },
+            { 0x200, 2, 16, 0x31C4, 0x31C4, 0x0, 0x50, 0x4718, 0xE38, 0x1A40 | HIT_MOVE(MOVE_AIR_SIDE) | HIT_FLAG_COMBO },
+            { 0xC, 3, 7, 0x0, 0x0, 0x0, 0x50, 0x1C70, 0xE38, 0x1A40 | HIT_MOVE(MOVE_AIR) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD },
+        },
+    },
+    [CHARACTER_SERAPHIMON] = {
+        FIGHTER_PARAM_EVOLVED | FIGHTER_PARAM_WIN_POSE_BACK | FIGHTER_PARAM_TYPE(3),
+        0x100, 0x11999, 0x31C4, 0x6AA4, 0x78DC, 0xB000, 0x8C, 0x8,
+        { 0x12B3, 0x12B3, 0x12B3, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1F33, 0x29CC, 0x0, 0xACC, 0x900, 0x0 },
+        {
+            { 0x10, 1, 8, 0x0, 0x0, 0x0, 0x7, 0xE38, 0x0, 0x1A00 | HIT_MOVE(MOVE_ATTACK1) | HIT_FLAG_COMBO },
+            { 0x28, 5, 17, 0x38E0, 0x0, 0x0, 0xF, 0x0, 0x0, 0x1900 | HIT_MOVE(MOVE_ATTACK2) | HIT_FLAG_COMBO },
+            { 0x10, 0, 15, 0x0, 0x0, 0x0, 0x0, 0x2AA8, 0x2AA8, 0x2600 | HIT_MOVE(MOVE_ATTACK3) | HIT_FLAG_COMBO | HIT_FLAG_KNOCK_DOWN },
+            { 0x210, 4, 17, 0x6388, 0xE38, 0x0, 0x50, 0x1554, 0x71C0, 0x1900 | HIT_MOVE(MOVE_DASH) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x4, 6, 14, 0x0, 0x0, 0x0, 0x14, 0x71C, 0x71C0, 0x1900 | HIT_MOVE(MOVE_UP) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x10, 6, 16, 0x0, 0x0, 0x0, 0x50, 0xE38, 0x0, 0x1A00 | HIT_MOVE(MOVE_CROUCH) | HIT_FLAG_COMBO | HIT_FLAG_LOW | HIT_FLAG_KNOCK_DOWN },
+            { 0x10, 2, 5, 0x0, 0x4718, 0x0, 0x50, 0x1C70, 0x4718, 0x1900 | HIT_MOVE(MOVE_AIR_UP) | HIT_FLAG_COMBO },
+            { 0x210, 4, 17, 0x2AA8, 0x1C70, 0x0, 0xF, 0xE38, 0x38E0, 0x1900 | HIT_MOVE(MOVE_AIR_SIDE) | HIT_FLAG_COMBO },
+            { 0x10, 0, 10, 0x0, 0x0, 0x0, 0xB, 0xE38, 0xE38, 0x1900 | HIT_MOVE(MOVE_AIR) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD },
+        },
+    },
+    [CHARACTER_STINGMON] = {
+        FIGHTER_PARAM_EVOLVED | FIGHTER_PARAM_POSE_LEFT | FIGHTER_PARAM_TYPE(3),
+        0xE0, 0x11999, 0x31C4, 0x71C0, 0x71C0, 0xA000, 0x80, 0x8,
+        { 0x12B3, 0x12B3, 0x12B3, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1F33, 0x29CC, 0x0, 0xACC, 0x900, 0x0 },
+        {
+            { 0x220, 5, 12, 0x0, 0x0, 0x0, 0x7, 0xE38, 0x0, 0x1766 | HIT_MOVE(MOVE_ATTACK1) | HIT_FLAG_COMBO },
+            { 0x220, 7, 13, 0x38E0, 0x0, 0x0, 0x9, 0xE38, 0x0, 0x1680 | HIT_MOVE(MOVE_ATTACK2) | HIT_FLAG_COMBO },
+            { 0x10, 0, 0, 0x3FFC, 0x0, 0x0, 0x0, 0x2AA8, 0x2AA8, 0x2233 | HIT_MOVE(MOVE_ATTACK3) | HIT_FLAG_COMBO | HIT_FLAG_KNOCK_DOWN },
+            { 0x220, 9, 13, 0x5550, 0x2AA8, 0x0, 0x50, 0x1C70, 0xE38, 0x1680 | HIT_MOVE(MOVE_DASH) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x20, 0, 0, 0x0, 0x0, 0x0, 0x50, 0xE38, 0x38E0, 0x1680 | HIT_MOVE(MOVE_UP) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x230, 7, 12, 0x0, 0x0, 0x0, 0x50, 0xE38, 0x0, 0x1766 | HIT_MOVE(MOVE_CROUCH) | HIT_FLAG_COMBO | HIT_FLAG_LOW | HIT_FLAG_KNOCK_DOWN },
+            { 0x30, 0, 27, 0x0, 0x0, 0x0, 0x10, 0x1554, 0x71C0, 0xF00 | HIT_MOVE(MOVE_AIR_UP) | HIT_FLAG_COMBO },
+            { 0x220, 9, 13, 0x1554, 0x1554, 0x0, 0xA, 0xE38, 0x0, 0x1680 | HIT_MOVE(MOVE_AIR_SIDE) | HIT_FLAG_COMBO },
+            { 0x10, 7, 16, 0x1C70, 0x71C, 0x0, 0xC, 0xE38, 0x0, 0x1680 | HIT_MOVE(MOVE_AIR) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD },
+        },
+    },
+    [CHARACTER_TAILMON] = {
+        FIGHTER_PARAM_WIN_POSE_BACK | FIGHTER_PARAM_TYPE(2),
+        0x80, 0x10000, 0x1FFE, 0x4718, 0x71C0, 0xA000, 0x80, 0x1F,
+        { 0xF4C, 0xF4C, 0xF4C, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1766, 0x2233, 0x0, 0xACC, 0x900, 0x0 },
+        {
+            { 0x4, 4, 7, 0x0, 0x0, 0x0, 0x6, 0x1554, 0x0, 0xBB3 | HIT_MOVE(MOVE_ATTACK1) | HIT_FLAG_COMBO },
+            { 0x8, 4, 9, 0x1C70, 0x0, 0x0, 0x8, 0xE38, 0x0, 0xBE0 | HIT_MOVE(MOVE_ATTACK2) | HIT_FLAG_COMBO },
+            { 0x4, 4, 14, 0x38E0, 0x0, 0x0, 0x0, 0x2AA8, 0x2AA8, 0x120C | HIT_MOVE(MOVE_ATTACK3) | HIT_FLAG_COMBO | HIT_FLAG_KNOCK_DOWN },
+            { 0x4, 4, 14, 0x5550, 0x2AA8, 0x0, 0x50, 0x2AA8, 0x1C70, 0xBE0 | HIT_MOVE(MOVE_DASH) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x132, 0, 10, 0x0, 0x0, 0x0, 0x50, 0xE38, 0x5550, 0xBE0 | HIT_MOVE(MOVE_UP) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x4, 6, 13, 0x0, 0x0, 0x0, 0x50, 0xE38, 0x0, 0xC59 | HIT_MOVE(MOVE_CROUCH) | HIT_FLAG_COMBO | HIT_FLAG_LOW | HIT_FLAG_KNOCK_DOWN },
+            { 0xC, 4, 15, 0x0, 0x4718, 0x0, 0x50, 0x1C70, 0x4718, 0xBE0 | HIT_MOVE(MOVE_AIR_UP) | HIT_FLAG_COMBO },
+            { 0x4, 4, 14, 0x238C, 0x31C4, 0x0, 0x50, 0x31C4, 0xE38, 0xBE0 | HIT_MOVE(MOVE_AIR_SIDE) | HIT_FLAG_COMBO },
+            { 0x8, 4, 9, 0x0, 0x0, 0x0, 0x50, 0x71C, 0xE38, 0xBE0 | HIT_MOVE(MOVE_AIR) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD },
+        },
+    },
+    [CHARACTER_TERRIERMON] = {
+        FIGHTER_PARAM_WIN_POSE_BACK | FIGHTER_PARAM_END_POSE_BACK | FIGHTER_PARAM_TYPE(3),
+        0x78, 0xF333, 0x1554, 0x4718, 0x71C0, 0x9000, 0x73, 0xA,
+        { 0x12B3, 0x12B3, 0x12B3, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1A00, 0x2D99, 0x0, 0xACC, 0x900, 0x0 },
+        {
+            { 0x40, 3, 6, 0x0, 0x0, 0x0, 0x7, 0xE38, 0x0, 0xD00 | HIT_MOVE(MOVE_ATTACK1) | HIT_FLAG_COMBO },
+            { 0x80, 4, 6, 0x1C70, 0x0, 0x0, 0x7, 0xE38, 0x0, 0xC80 | HIT_MOVE(MOVE_ATTACK2) | HIT_FLAG_COMBO },
+            { 0xC0, 3, 15, 0x38E0, 0x0, 0x0, 0x0, 0x2AA8, 0x2AA8, 0x1300 | HIT_MOVE(MOVE_ATTACK3) | HIT_FLAG_COMBO | HIT_FLAG_KNOCK_DOWN },
+            { 0x2, 2, 15, 0x38E0, 0x31C4, 0x0, 0x50, 0x1C70, 0xE38, 0xC80 | HIT_MOVE(MOVE_DASH) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x2, 7, 11, 0x0, 0x0, 0x0, 0x50, 0xE38, 0x5C6C, 0xC80 | HIT_MOVE(MOVE_UP) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x2, 4, 20, 0x0, 0x0, 0x0, 0x50, 0xE38, 0x2AA8, 0xD00 | HIT_MOVE(MOVE_CROUCH) | HIT_FLAG_COMBO | HIT_FLAG_LOW | HIT_FLAG_KNOCK_DOWN },
+            { 0xC0, 2, 12, 0x0, 0x4718, 0x0, 0x50, 0x1C70, 0x4718, 0xC80 | HIT_MOVE(MOVE_AIR_UP) | HIT_FLAG_COMBO },
+            { 0xC0, 2, 12, 0x38E0, 0x2AA8, 0x0, 0x50, 0x4718, 0xE38, 0xC80 | HIT_MOVE(MOVE_AIR_SIDE) | HIT_FLAG_COMBO },
+            { 0x2, 0, 15, 0x0, 0x0, 0x0, 0x50, 0x1C70, 0xE38, 0xC80 | HIT_MOVE(MOVE_AIR) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD },
+        },
+    },
+    [CHARACTER_V_MON] = {
+        FIGHTER_PARAM_TYPE(1),
+        0x73, 0x10000, 0x1C70, 0x4718, 0x6AA4, 0xA000, 0x73, 0x8,
+        { 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1A00, 0x2233, 0x0, 0xACC, 0x900, 0x0 },
+        {
+            { 0x8, 5, 11, 0x0, 0x0, 0x0, 0xA, 0xE38, 0x0, 0xF99 | HIT_MOVE(MOVE_ATTACK1) | HIT_FLAG_COMBO },
+            { 0x4, 6, 10, 0x0, 0x0, 0x0, 0xA, 0x0, 0x0, 0xC80 | HIT_MOVE(MOVE_ATTACK2) | HIT_FLAG_COMBO },
+            { 0x6, 7, 14, 0x238C, 0x4718, 0x0, 0x0, 0x1554, 0x5550, 0x1300 | HIT_MOVE(MOVE_ATTACK3) | HIT_FLAG_COMBO | HIT_FLAG_KNOCK_DOWN },
+            { 0x2, 1, 12, 0x6388, 0x2AA8, 0x0, 0x50, 0x1C70, 0xE38, 0xC80 | HIT_MOVE(MOVE_DASH) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x2, 2, 9, 0x0, 0x0, 0x0, 0x50, 0xE38, 0x6388, 0xC80 | HIT_MOVE(MOVE_UP) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x300, 5, 10, 0x0, 0x0, 0x0, 0x50, 0xE38, 0x0, 0xD00 | HIT_MOVE(MOVE_CROUCH) | HIT_FLAG_COMBO | HIT_FLAG_LOW | HIT_FLAG_KNOCK_DOWN },
+            { 0x20, 7, 14, 0x0, 0x4718, 0x0, 0x50, 0x1C70, 0x4718, 0xC80 | HIT_MOVE(MOVE_AIR_UP) | HIT_FLAG_COMBO },
+            { 0x2, 1, 12, 0x38E0, 0x2AA8, 0x0, 0x50, 0x5C6C, 0x238C, 0xC80 | HIT_MOVE(MOVE_AIR_SIDE) | HIT_FLAG_COMBO },
+            { 0x2, 3, 10, 0x0, 0x0, 0x0, 0x50, 0x1C70, 0xE38, 0xC80 | HIT_MOVE(MOVE_AIR) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD },
+        },
+    },
+    [CHARACTER_WORMMON] = {
+        FIGHTER_PARAM_TYPE(3),
+        0x70, 0xE666, 0xE38, 0x5550, 0x6388, 0x8000, 0x59, 0x8,
+        { 0x1619, 0x1619, 0x1619, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x2466, 0x3166, 0x0, 0xACC, 0x900, 0x0 },
+        {
+            { 0x2, 5, 11, 0x0, 0x0, 0x0, 0x8, 0xE38, 0x0, 0x919 | HIT_MOVE(MOVE_ATTACK1) | HIT_FLAG_COMBO },
+            { 0x2, 7, 14, 0x238C, 0x0, 0x0, 0xA, 0xE38, 0x0, 0x8C0 | HIT_MOVE(MOVE_ATTACK2) | HIT_FLAG_COMBO },
+            { 0x2, 10, 16, 0x38E0, 0x0, 0x0, 0x0, 0x2AA8, 0x2AA8, 0xD4C | HIT_MOVE(MOVE_ATTACK3) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_KNOCK_DOWN },
+            { 0x100, 4, 9, 0x6388, 0x2AA8, 0x0, 0x50, 0x1C70, 0xE38, 0x8C0 | HIT_MOVE(MOVE_DASH) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD },
+            { 0x100, 6, 10, 0x0, 0x0, 0x0, 0x50, 0x71C, 0x6AA4, 0x8C0 | HIT_MOVE(MOVE_UP) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x100, 5, 9, 0x0, 0x0, 0x0, 0x50, 0xE38, 0x0, 0x919 | HIT_MOVE(MOVE_CROUCH) | HIT_FLAG_COMBO | HIT_FLAG_LOW | HIT_FLAG_KNOCK_DOWN },
+            { 0x102, 6, 20, 0x0, 0x0, 0x0, 0xC, 0x1C70, 0x4718, 0x8C0 | HIT_MOVE(MOVE_AIR_UP) | HIT_FLAG_COMBO },
+            { 0x100, 4, 9, 0x38E0, 0x31C4, 0x0, 0x50, 0x1C70, 0xE38, 0x8C0 | HIT_MOVE(MOVE_AIR_SIDE) | HIT_FLAG_COMBO },
+            { 0x2, 5, 8, 0x0, 0x0, 0x0, 0xA, 0x71C, 0xE38, 0x8C0 | HIT_MOVE(MOVE_AIR) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD },
+        },
+    },
+    [CHARACTER_WARGREYMON] = {
+        FIGHTER_PARAM_EVOLVED | FIGHTER_PARAM_WIN_POSE_BACK | FIGHTER_PARAM_TYPE(1),
+        0xD0, 0x13333, 0x271A, 0x3FFC, 0x6AA4, 0xC000, 0x8C, 0x8,
+        { 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1A00, 0x2600, 0x0, 0xACC, 0x900, 0x0 },
+        {
+            { 0x4, 0, 5, 0x0, 0x0, 0x0, 0x1, 0xE38, 0x0, 0x1A00 | HIT_MOVE(MOVE_ATTACK1) | HIT_FLAG_COMBO },
+            { 0x8, 4, 9, 0x1C70, 0x0, 0x0, 0x8, 0xE38, 0x0, 0x1900 | HIT_MOVE(MOVE_ATTACK2) | HIT_FLAG_COMBO },
+            { 0x4, 6, 11, 0x1554, 0x0, 0x0, 0x0, 0x38E0, 0x2AA8, 0x2600 | HIT_MOVE(MOVE_ATTACK3) | HIT_FLAG_COMBO | HIT_FLAG_KNOCK_DOWN },
+            { 0x4, 4, 13, 0x4718, 0x31C4, 0x0, 0x50, 0x1C70, 0xE38, 0x1900 | HIT_MOVE(MOVE_DASH) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x4, 0, 11, 0x0, 0x0, 0x0, 0xD, 0x1554, 0x71C0, 0x1900 | HIT_MOVE(MOVE_UP) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x10, 5, 9, 0x0, 0x0, 0x0, 0x50, 0xE38, 0x0, 0x1A00 | HIT_MOVE(MOVE_CROUCH) | HIT_FLAG_COMBO | HIT_FLAG_LOW | HIT_FLAG_KNOCK_DOWN },
+            { 0x4, 4, 11, 0x0, 0x4718, 0x0, 0x50, 0x1C70, 0x4718, 0x1900 | HIT_MOVE(MOVE_AIR_UP) | HIT_FLAG_COMBO },
+            { 0x4, 4, 13, 0x4718, 0x31C4, 0x0, 0x50, 0x4718, 0xE38, 0x1900 | HIT_MOVE(MOVE_AIR_SIDE) | HIT_FLAG_COMBO },
+            { 0x10, 3, 9, 0x0, 0x0, 0x0, 0x50, 0x1C70, 0xE38, 0x1900 | HIT_MOVE(MOVE_AIR) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD },
+        },
+    },
+    [CHARACTER_GOKUMON] = {
+        FIGHTER_PARAM_EVOLVED | FIGHTER_PARAM_SINGLE_FORM | FIGHTER_PARAM_WIN_POSE_BACK | FIGHTER_PARAM_TYPE(0),
+        0x100, 0x14CCC, 0x2AA8, 0x71C0, 0x6AA4, 0xC000, 0x8C, 0x8,
+        { 0xF4C, 0xF4C, 0xF4C, 0xD99, 0xD99, 0xD99, 0xD99, 0xD99, 0xD99, 0xD99, 0x14CC, 0x1E66, 0x0, 0xACC, 0x900, 0x0 },
+        {
+            { 0x8, 3, 10, 0x1554, 0x0, 0x0, 0x8, 0xE38, 0x0, 0x2080 | HIT_MOVE(MOVE_ATTACK1) | HIT_FLAG_COMBO },
+            { 0x4, 3, 9, 0x1554, 0x0, 0x0, 0xB, 0xE38, 0x0, 0x1F40 | HIT_MOVE(MOVE_ATTACK2) | HIT_FLAG_COMBO },
+            { 0x4, 6, 23, 0x1554, 0x0, 0x0, 0x0, 0x2AA8, 0x2AA8, 0x2F80 | HIT_MOVE(MOVE_ATTACK3) | HIT_FLAG_COMBO },
+            { 0x4, 0, 18, 0x38E0, 0x0, 0x0, 0x50, 0x1C70, 0xE38, 0x1F40 | HIT_MOVE(MOVE_DASH) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x8, 3, 10, 0x0, 0x0, 0x0, 0x50, 0xE38, 0x71C0, 0x1F40 | HIT_MOVE(MOVE_UP) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x210, 4, 10, 0x0, 0x0, 0x0, 0x50, 0xE38, 0x0, 0x2080 | HIT_MOVE(MOVE_CROUCH) | HIT_FLAG_COMBO | HIT_FLAG_LOW | HIT_FLAG_KNOCK_DOWN },
+            { 0x4, 3, 10, 0x0, 0x4718, 0x0, 0xF, 0x1C70, 0x4718, 0x1F40 | HIT_MOVE(MOVE_AIR_UP) | HIT_FLAG_COMBO },
+            { 0x4, 0, 18, 0x3FFC, 0x31C4, 0x0, 0x50, 0x4718, 0xE38, 0x1F40 | HIT_MOVE(MOVE_AIR_SIDE) | HIT_FLAG_COMBO },
+            { 0x4, 4, 9, 0x0, 0x0, 0x0, 0xA, 0x1C70, 0xE38, 0x1F40 | HIT_MOVE(MOVE_AIR) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD },
+        },
+    },
+    [CHARACTER_BLACKWARGREYMON] = {
+        FIGHTER_PARAM_EVOLVED | FIGHTER_PARAM_SINGLE_FORM | FIGHTER_PARAM_START_UNTURNED | FIGHTER_PARAM_TYPE(0),
+        0xD0, 0x13333, 0x271A, 0x3FFC, 0x6AA4, 0xA000, 0x80, 0x8,
+        { 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1100, 0x1A00, 0x2600, 0x0, 0xACC, 0x900, 0x0 },
+        {
+            { 0x4, 0, 5, 0x0, 0x0, 0x0, 0x1, 0xE38, 0x0, 0x1DE6 | HIT_MOVE(MOVE_ATTACK1) | HIT_FLAG_COMBO },
+            { 0x8, 4, 9, 0x1C70, 0x0, 0x0, 0x8, 0xE38, 0x0, 0x1CC0 | HIT_MOVE(MOVE_ATTACK2) | HIT_FLAG_COMBO },
+            { 0x4, 6, 11, 0x1554, 0x0, 0x0, 0x0, 0x38E0, 0x2AA8, 0x2BB3 | HIT_MOVE(MOVE_ATTACK3) | HIT_FLAG_COMBO | HIT_FLAG_KNOCK_DOWN },
+            { 0x4, 4, 13, 0x4718, 0x31C4, 0x0, 0x50, 0x1C70, 0xE38, 0x1CC0 | HIT_MOVE(MOVE_DASH) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x4, 0, 11, 0x0, 0x0, 0x0, 0xD, 0xE38, 0x71C0, 0x1CC0 | HIT_MOVE(MOVE_UP) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD | HIT_FLAG_LAUNCH },
+            { 0x10, 5, 9, 0x0, 0x0, 0x0, 0x50, 0xE38, 0x0, 0x1DE6 | HIT_MOVE(MOVE_CROUCH) | HIT_FLAG_COMBO | HIT_FLAG_LOW | HIT_FLAG_KNOCK_DOWN },
+            { 0x4, 4, 11, 0x0, 0x4718, 0x0, 0x50, 0x1C70, 0x4718, 0x1CC0 | HIT_MOVE(MOVE_AIR_UP) | HIT_FLAG_COMBO },
+            { 0x4, 4, 13, 0x4718, 0x31C4, 0x0, 0x50, 0x4718, 0xE38, 0x1CC0 | HIT_MOVE(MOVE_AIR_SIDE) | HIT_FLAG_COMBO },
+            { 0x10, 3, 9, 0x0, 0x0, 0x0, 0x50, 0x1C70, 0xE38, 0x1CC0 | HIT_MOVE(MOVE_AIR) | HIT_FLAG_COMBO | HIT_FLAG_OVERHEAD },
+        },
+    },
+};
 
 /* Starts the intro (FIGHTER_STATE_INTRO). 0x10 is set unless the low two bits of the character's params flags are
  * 1; when it is clear, the intro clip is run in (Fighter_poseAtClipStart). The match depends on taking the table into a
  * local before the call: the game keeps its address in a saved register across it. */
 FighterStateIntro *FighterStateIntro_init(FighterStateIntro *this) {
-    FighterParams *table;
+    const FighterParams *table;
 
     FighterState_init(&this->base, FIGHTER_STATE_INTRO);
     this->base.vtable = FIGHTER_STATE_INTRO_VTABLE;
@@ -603,7 +990,7 @@ typedef struct FighterStateHeld {
     /* 0x10 */ s32 frames; /* counted down */
 } FighterStateHeld;
 
-extern VtableEntry FIGHTER_STATE_HELD_VTABLE[];
+extern const VtableEntry FIGHTER_STATE_HELD_VTABLE[];
 
 /* Holds the fighter (FIGHTER_STATE_HELD) for `frames`, with no clip (-1); a side stunned to its limit
  * (BattleSide_isStunFull) has its stun count cleared (BattleSide_clearStun). */
@@ -665,7 +1052,33 @@ FighterState *FighterStateGround_init(FighterState *this, s32 state) {
     return this;
 }
 
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_PART_MAPS);
+/* the model part of each attack bit, by CHARACTER_* (Fighter_getPartMap) */
+const s8 FIGHTER_PART_MAPS[CHARACTER_COUNT][10] = {
+    [CHARACTER_AGUMON] = { 3, 1, 6, 9, 12, 15, 0, 0, 0, 0 },
+    [CHARACTER_DUKEMON] = { 11, 0, 20, 18, 2, 1, 20, 0, 0, 0 },
+    [CHARACTER_GABUMON] = { 16, 7, 6, 5, 4, 3, 0, 0, 15, 0 },
+    [CHARACTER_GUILMON] = { 4, 3, 16, 15, 2, 1, 0, 0, 12, 0 },
+    [CHARACTER_HOLYDRAMON] = { 5, 12, 11, 10, 9, 8, 0, 16, 18, 17 },
+    [CHARACTER_IMPERIALDRAMON] = { 9, 4, 12, 1, 3, 2, 0, 0, 19, 10 },
+    [CHARACTER_IMPERIALDRAMON_PALADIN_MODE] = { 9, 4, 12, 1, 3, 2, 0, 0, 19, 10 },
+    [CHARACTER_IMPMON] = { 18, 8, 5, 4, 7, 6, 0, 0, 16, 17 },
+    [CHARACTER_BEELZEBUMON] = { 18, 8, 6, 7, 3, 2, 0, 0, 17, 5 },
+    [CHARACTER_METALGARURUMON] = { 17, 5, 1, 2, 3, 4, 0, 0, 16, 0 },
+    [CHARACTER_OMEGAMON] = { 8, 0, 14, 13, 12, 11, 4, 7, 0, 2 },
+    [CHARACTER_PATAMON] = { 14, 1, 4, 7, 16, 19, 2, 5, 14, 0 },
+    [CHARACTER_RENAMON] = { 18, 13, 8, 2, 7, 1, 0, 0, 17, 0 },
+    [CHARACTER_SAKUYAMON] = { 22, 9, 3, 2, 8, 7, 19, 0, 0, 0 },
+    [CHARACTER_SAINTGARGOMON] = { 4, 10, 9, 5, 8, 7, 0, 0, 0, 18 },
+    [CHARACTER_SERAPHIMON] = { 9, 2, 19, 18, 1, 0, 11, 10, 0, 19 },
+    [CHARACTER_STINGMON] = { 3, 2, 20, 19, 1, 0, 0, 0, 0, 13 },
+    [CHARACTER_TAILMON] = { 2, 9, 8, 7, 6, 5, 0, 0, 18, 0 },
+    [CHARACTER_TERRIERMON] = { 0, 1, 12, 5, 13, 6, 12, 5, 0, 0 },
+    [CHARACTER_V_MON] = { 0, 2, 5, 7, 13, 16, 0, 0, 10, 9 },
+    [CHARACTER_WORMMON] = { 3, 0, 19, 18, 16, 11, 0, 0, 6, 18 },
+    [CHARACTER_WARGREYMON] = { 0, 7, 5, 16, 10, 19, 0, 0, 0, 0 },
+    [CHARACTER_GOKUMON] = { 2, 1, 10, 5, 13, 8, 0, 0, 0, 12 },
+    [CHARACTER_BLACKWARGREYMON] = { 0, 7, 5, 16, 10, 19, 0, 0, 0, 0 },
+};
 
 /* A ground state's tick: off the ground the fighter falls (FighterStateFall_init); else unless it guarded
  * (FighterState_updateGuard) or crouched (FighterState_updateCrouch, when not attacking): idle, jumping, falling or
@@ -836,7 +1249,7 @@ void FighterStateJump_jump(FighterStateJump *this, s32 arg) {
     }
 }
 
-extern VtableEntry FIGHTER_STATE_FALL_VTABLE[];
+extern const VtableEntry FIGHTER_STATE_FALL_VTABLE[];
 
 /* Falls (FIGHTER_STATE_FALL, after jumpCount jumps; fromJump is 1 only from FighterStateJump_tick) and starts the
  * fall clip, blended in over 6 frames. */
@@ -866,7 +1279,7 @@ void FighterStateFall_tick(FighterStateFall *this) {
     }
 }
 
-extern VtableEntry FIGHTER_STATE_WALK_VTABLE[];
+extern const VtableEntry FIGHTER_STATE_WALK_VTABLE[];
 
 /* Walks (`state`, virtual table FIGHTER_STATE_WALK_VTABLE): plays sound 0xB, then takes a step left
  * (FighterState_runWalkLeft) or right (FighterState_runWalkRight) by the state. */
@@ -942,7 +1355,7 @@ void FighterStateWalk_jump(FighterState *this, s32 arg) {
     }
 }
 
-extern VtableEntry FIGHTER_STATE_DASH_VTABLE[];
+extern const VtableEntry FIGHTER_STATE_DASH_VTABLE[];
 
 /* Dashes (`state`, virtual table FIGHTER_STATE_DASH_VTABLE, on the walk's constructor), then pushes left
  * (FighterState_runDashLeft) or right (FighterState_runDashRight) by the state. */
@@ -1020,7 +1433,7 @@ typedef struct FighterStateFlinch {
     /* 0x10 */ s32 frames; /* counted down */
 } FighterStateFlinch;
 
-extern VtableEntry FIGHTER_STATE_FLINCH_VTABLE[];
+extern const VtableEntry FIGHTER_STATE_FLINCH_VTABLE[];
 
 FighterState *FighterStateAirFlinch_init(FighterState *this);
 
@@ -1077,7 +1490,7 @@ typedef struct FighterStateAirFlinch {
     /* 0x10 */ s32 frames; /* counted down */
 } FighterStateAirFlinch;
 
-extern VtableEntry FIGHTER_STATE_AIR_FLINCH_VTABLE[];
+extern const VtableEntry FIGHTER_STATE_AIR_FLINCH_VTABLE[];
 
 /* Flinches in the air (FIGHTER_STATE_AIR_FLINCH): clears the fighter's 0x494 (Fighter_startComboReset with 0), counts
  * 4 frames and runs FighterState_runAirFlinch. */
@@ -1103,7 +1516,7 @@ void FighterStateAirFlinch_tick(FighterStateAirFlinch *this) {
     }
 }
 
-extern VtableEntry FIGHTER_STATE_DOWN_VTABLE[];
+extern const VtableEntry FIGHTER_STATE_DOWN_VTABLE[];
 
 /* Goes down (`state`): knocked out starts the down clip (blended in over 2 frames) with no frames to wait; any
  * other (knocked down) starts the knocked down clip (over 1 frame) and waits 0x16 frames. The match depends on
@@ -1267,13 +1680,13 @@ void FighterAttackIdle_attack(FighterState *this, s32 attack) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_RUN_AIR_UP_ATTACK);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_RUN_AIR_SIDE_ATTACK);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_RUN_AIR_ATTACK);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_RUN_DASH_ATTACK);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_RUN_CROUCH_ATTACK);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_RUN_THROW);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_RUN_UP_ATTACK);
+const MemberFunction FIGHTER_STATE_RUN_AIR_UP_ATTACK = NONVIRTUAL_MEMBER(FighterState_runAirUpAttack);
+const MemberFunction FIGHTER_STATE_RUN_AIR_SIDE_ATTACK = NONVIRTUAL_MEMBER(FighterState_runAirSideAttack);
+const MemberFunction FIGHTER_STATE_RUN_AIR_ATTACK = NONVIRTUAL_MEMBER(FighterState_runAirAttack);
+const MemberFunction FIGHTER_STATE_RUN_DASH_ATTACK = NONVIRTUAL_MEMBER(FighterState_runDashAttack);
+const MemberFunction FIGHTER_STATE_RUN_CROUCH_ATTACK = NONVIRTUAL_MEMBER(FighterState_runCrouchAttack);
+const MemberFunction FIGHTER_STATE_RUN_THROW = NONVIRTUAL_MEMBER(FighterState_runThrow);
+const MemberFunction FIGHTER_STATE_RUN_UP_ATTACK = NONVIRTUAL_MEMBER(FighterState_runUpAttack);
 
 /* Starts an attack by the fighter's clip and input: in the air an air up attack (PAD_UP), an air side attack
  * (PAD_LEFT or PAD_RIGHT) or an air attack, each using an air move; dashing a dash attack; crouching a crouch
@@ -1414,7 +1827,7 @@ typedef struct FighterStateAttack {
     /* 0x14 */ MemberFunction step;
 } FighterStateAttack;
 
-extern VtableEntry FIGHTER_STATE_ATTACK_VTABLE[];
+extern const VtableEntry FIGHTER_STATE_ATTACK_VTABLE[];
 
 FighterState *FighterStateAttack_init(FighterState *this, s32 state, MemberFunction step) {
     FighterStateAttack *attack = (FighterStateAttack *)this;
@@ -1507,7 +1920,7 @@ typedef struct FighterStateChain {
     /* 0x14 */ MemberFunction step;
 } FighterStateChain;
 
-extern VtableEntry FIGHTER_STATE_CHAIN_VTABLE[];
+extern const VtableEntry FIGHTER_STATE_CHAIN_VTABLE[];
 extern const MemberFunction FIGHTER_STATE_RUN_ATTACK1;
 
 /* Turns the state, in place, into the attack chain's first link (FIGHTER_STATE_ATTACK1, virtual table
@@ -1701,32 +2114,195 @@ FighterState *func_800827B0(FighterState *this, s32 state) {
 void FighterStateChain3_attack(void) {
 }
 
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_RUN_AIR_SPECIAL1);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_RUN_SPECIAL1);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_RUN_AIR_SPECIAL2);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_RUN_SPECIAL2);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_RUN_AIR_SPECIAL3);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_RUN_SPECIAL3);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_RUN_ATTACK1);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_RUN_ATTACK2);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_RUN_ATTACK3);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_CHAIN3_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_CHAIN2_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_CHAIN_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_ATTACK_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_ATTACK_IDLE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_DIZZY_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_GET_UP_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_DOWN_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_AIR_FLINCH_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_FLINCH_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_DASH_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_WALK_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_FALL_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_JUMP_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_HELD_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_GROUND_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_INTRO_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0f", D_800680E4);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_POSE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0f", FIGHTER_STATE_VTABLE);
+const MemberFunction FIGHTER_STATE_RUN_AIR_SPECIAL1 = NONVIRTUAL_MEMBER(FighterState_runAirSpecial1);
+const MemberFunction FIGHTER_STATE_RUN_SPECIAL1 = NONVIRTUAL_MEMBER(FighterState_runSpecial1);
+const MemberFunction FIGHTER_STATE_RUN_AIR_SPECIAL2 = NONVIRTUAL_MEMBER(FighterState_runAirSpecial2);
+const MemberFunction FIGHTER_STATE_RUN_SPECIAL2 = NONVIRTUAL_MEMBER(FighterState_runSpecial2);
+const MemberFunction FIGHTER_STATE_RUN_AIR_SPECIAL3 = NONVIRTUAL_MEMBER(FighterState_runAirSpecial3);
+const MemberFunction FIGHTER_STATE_RUN_SPECIAL3 = NONVIRTUAL_MEMBER(FighterState_runSpecial3);
+const MemberFunction FIGHTER_STATE_RUN_ATTACK1 = NONVIRTUAL_MEMBER(FighterState_runAttack1);
+const MemberFunction FIGHTER_STATE_RUN_ATTACK2 = NONVIRTUAL_MEMBER(FighterState_runAttack2);
+const MemberFunction FIGHTER_STATE_RUN_ATTACK3 = NONVIRTUAL_MEMBER(FighterState_runAttack3);
+const VtableEntry FIGHTER_STATE_CHAIN3_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, FighterStateChain_tick),
+    VTABLE_ENTRY(0, FighterState_jump),
+    VTABLE_ENTRY(0, FighterState_drop),
+    VTABLE_ENTRY(0, FighterStateChain3_attack),
+    VTABLE_ENTRY(0, FighterStateChain_hit),
+    VTABLE_ENTRY(0, FighterStateChain_next),
+    VTABLE_END,
+};
+const VtableEntry FIGHTER_STATE_CHAIN2_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, FighterStateChain_tick),
+    VTABLE_ENTRY(0, FighterState_jump),
+    VTABLE_ENTRY(0, FighterState_drop),
+    VTABLE_ENTRY(0, FighterStateChain_attack),
+    VTABLE_ENTRY(0, FighterStateChain_hit),
+    VTABLE_ENTRY(0, FighterStateChain2_next),
+    VTABLE_END,
+};
+const VtableEntry FIGHTER_STATE_CHAIN_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, FighterStateChain_tick),
+    VTABLE_ENTRY(0, FighterState_jump),
+    VTABLE_ENTRY(0, FighterState_drop),
+    VTABLE_ENTRY(0, FighterStateChain_attack),
+    VTABLE_ENTRY(0, FighterStateChain_hit),
+    VTABLE_ENTRY(0, FighterStateChain_next),
+    VTABLE_END,
+};
+const VtableEntry FIGHTER_STATE_ATTACK_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, FighterStateAttack_tick),
+    VTABLE_ENTRY(0, FighterState_jump),
+    VTABLE_ENTRY(0, FighterState_drop),
+    VTABLE_ENTRY(0, FighterStateAttack_attack),
+    VTABLE_ENTRY(0, FighterStateAttack_hit),
+    VTABLE_END,
+};
+const VtableEntry FIGHTER_ATTACK_IDLE_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, FighterState_tick),
+    VTABLE_ENTRY(0, FighterState_jump),
+    VTABLE_ENTRY(0, FighterState_drop),
+    VTABLE_ENTRY(0, FighterAttackIdle_attack),
+    VTABLE_ENTRY(0, FighterAttackIdle_hit),
+    VTABLE_END,
+};
+const VtableEntry FIGHTER_STATE_DIZZY_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, FighterStateDizzy_tick),
+    VTABLE_ENTRY(0, FighterState_jump),
+    VTABLE_ENTRY(0, FighterState_drop),
+    VTABLE_ENTRY(0, FighterState_attack),
+    VTABLE_ENTRY(0, FighterStateDizzy_hit),
+    VTABLE_END,
+};
+const VtableEntry FIGHTER_STATE_GET_UP_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, FighterStateGetUp_tick),
+    VTABLE_ENTRY(0, FighterState_jump),
+    VTABLE_ENTRY(0, FighterState_drop),
+    VTABLE_ENTRY(0, FighterState_attack),
+    VTABLE_ENTRY(0, FighterState_hitUnlessGuarded),
+    VTABLE_END,
+};
+const VtableEntry FIGHTER_STATE_DOWN_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, FighterStateDown_tick),
+    VTABLE_ENTRY(0, FighterState_jump),
+    VTABLE_ENTRY(0, FighterState_drop),
+    VTABLE_ENTRY(0, FighterState_attack),
+    VTABLE_ENTRY(0, FighterState_hitUnlessGuarded),
+    VTABLE_END,
+};
+const VtableEntry FIGHTER_STATE_AIR_FLINCH_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, FighterStateAirFlinch_tick),
+    VTABLE_ENTRY(0, FighterState_jump),
+    VTABLE_ENTRY(0, FighterState_drop),
+    VTABLE_ENTRY(0, FighterState_attack),
+    VTABLE_ENTRY(0, FighterState_hitUnlessGuarded),
+    VTABLE_END,
+};
+const VtableEntry FIGHTER_STATE_FLINCH_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, FighterStateFlinch_tick),
+    VTABLE_ENTRY(0, FighterState_jump),
+    VTABLE_ENTRY(0, FighterState_drop),
+    VTABLE_ENTRY(0, FighterState_attack),
+    VTABLE_ENTRY(0, FighterState_hitUnlessGuarded),
+    VTABLE_END,
+};
+const VtableEntry FIGHTER_STATE_DASH_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, FighterStateDash_tick),
+    VTABLE_ENTRY(0, FighterStateWalk_jump),
+    VTABLE_ENTRY(0, FighterState_drop),
+    VTABLE_ENTRY(0, FighterState_attack),
+    VTABLE_ENTRY(0, FighterState_hitUnlessGuarded),
+    VTABLE_END,
+};
+const VtableEntry FIGHTER_STATE_WALK_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, FighterStateWalk_tick),
+    VTABLE_ENTRY(0, FighterStateWalk_jump),
+    VTABLE_ENTRY(0, FighterState_drop),
+    VTABLE_ENTRY(0, FighterState_attack),
+    VTABLE_ENTRY(0, FighterState_hitUnlessGuarded),
+    VTABLE_END,
+};
+const VtableEntry FIGHTER_STATE_FALL_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, FighterStateFall_tick),
+    VTABLE_ENTRY(0, FighterStateJump_jump),
+    VTABLE_ENTRY(0, FighterState_drop),
+    VTABLE_ENTRY(0, FighterState_attack),
+    VTABLE_ENTRY(0, FighterState_hitUnlessGuarded),
+    VTABLE_END,
+};
+const VtableEntry FIGHTER_STATE_JUMP_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, FighterStateJump_tick),
+    VTABLE_ENTRY(0, FighterStateJump_jump),
+    VTABLE_ENTRY(0, FighterState_drop),
+    VTABLE_ENTRY(0, FighterState_attack),
+    VTABLE_ENTRY(0, FighterState_hitUnlessGuarded),
+    VTABLE_END,
+};
+const VtableEntry FIGHTER_STATE_HELD_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, FighterStateHeld_tick),
+    VTABLE_ENTRY(0, FighterState_jump),
+    VTABLE_ENTRY(0, FighterState_drop),
+    VTABLE_ENTRY(0, FighterState_attack),
+    VTABLE_ENTRY(0, FighterState_hitUnlessGuarded),
+    VTABLE_END,
+};
+const VtableEntry FIGHTER_STATE_GROUND_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, FighterStateGround_tick),
+    VTABLE_ENTRY(0, FighterStateGround_jump),
+    VTABLE_ENTRY(0, FighterStateGround_drop),
+    VTABLE_ENTRY(0, FighterState_attack),
+    VTABLE_ENTRY(0, FighterState_hitUnlessGuarded),
+    VTABLE_END,
+};
+const VtableEntry FIGHTER_STATE_INTRO_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, FighterStateIntro_tick),
+    VTABLE_ENTRY(0, FighterState_jump),
+    VTABLE_ENTRY(0, FighterState_drop),
+    VTABLE_ENTRY(0, FighterState_attack),
+    VTABLE_ENTRY(0, FighterState_hitUnlessGuarded),
+    VTABLE_END,
+};
+const VtableEntry D_800680E4[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, FighterState_tick),
+    VTABLE_ENTRY(0, FighterState_jump),
+    VTABLE_ENTRY(0, FighterState_drop),
+    VTABLE_ENTRY(0, FighterState_attack),
+    VTABLE_ENTRY(0, FighterAttackIdle_hit),
+    VTABLE_END,
+};
+const VtableEntry FIGHTER_STATE_POSE_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, FighterState_tick),
+    VTABLE_ENTRY(0, FighterState_jump),
+    VTABLE_ENTRY(0, FighterState_drop),
+    VTABLE_ENTRY(0, FighterState_attack),
+    VTABLE_ENTRY(0, FighterState_hitUnlessGuarded),
+    VTABLE_END,
+};
+const VtableEntry FIGHTER_STATE_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, FighterState_tick),
+    VTABLE_ENTRY(0, FighterState_jump),
+    VTABLE_ENTRY(0, FighterState_drop),
+    VTABLE_ENTRY(0, FighterState_attack),
+    VTABLE_ENTRY(0, FighterState_hit),
+    VTABLE_END,
+};

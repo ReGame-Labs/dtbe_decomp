@@ -22,7 +22,7 @@ typedef struct Vec3s {
     /* 0x4 */ s16 vz;
 } Vec3s;
 
-VECTOR *vecNormalize(VECTOR *unit, VECTOR *v);
+VECTOR *vecNormalize(VECTOR *unit, const VECTOR *v);
 s32 vecGetLength(VECTOR *v);
 s32 vecGetLength12(VECTOR *v);
 s32 vecGetLengthSquared16(VECTOR *v);

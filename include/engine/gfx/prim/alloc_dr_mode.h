@@ -8,7 +8,7 @@
 
 EXTERN_C_BEGIN
 
-DR_MODE *allocDrMode(s32 tpage, RECT *tw);
+DR_MODE *allocDrMode(s32 tpage, const RECT *tw);
 
 EXTERN_C_END
 

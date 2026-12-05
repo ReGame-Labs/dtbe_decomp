@@ -14,13 +14,13 @@
 #include "engine/math/sin_cos.h"
 #include "gte.h"
 
-extern EntityVtable D_8006D54C;
-extern EntityVtable PARTICLE_IMPLOSION_VTABLE;
-extern EntityVtable PARTICLE_BURST_VTABLE;
-extern EntityVtable PARTICLE_CLOUD_VTABLE;
-extern EntityVtable D_8006D45C;
-extern EntityVtable D_8006D484;
-extern EntityVtable SPARKLE_VTABLE;
+extern const EntityVtableData D_8006D54C;
+extern const EntityVtableData PARTICLE_IMPLOSION_VTABLE;
+extern const EntityVtableData PARTICLE_BURST_VTABLE;
+extern const EntityVtableData PARTICLE_CLOUD_VTABLE;
+extern const EntityVtableData D_8006D45C;
+extern const EntityVtableData D_8006D484;
+extern const EntityVtableData SPARKLE_VTABLE;
 
 /* The cut-in of an evolving side (CutIn_init, virtual table CUTIN_VTABLE): the side's image, already in VRAM,
  * slides in with speed lines for 60 frames, then fades. */
@@ -45,7 +45,7 @@ typedef struct SpeedLine {
     /* 0x2C */ s32 unk2C;
 } SpeedLine;
 
-void spriteAnimFillShape(SpriteAnim *sprite, PolyFT4Shape *shape, SVECTOR *corners);
+void spriteAnimFillShape(SpriteAnim *sprite, PolyFT4Shape *shape, const SVECTOR *corners);
 
 void Trail_record(Trail *this);
 void Trail_fadeColors(Trail *this);
@@ -165,7 +165,7 @@ void spriteAnimRewind(SpriteAnim *this);
 
 /* Constructs a sprite animation on its row of PARTICLE_ANIMS: keeps the 0x100 bit of flags as 0x10, then starts
  * at the first cell (spriteAnimRewind). */
-SpriteAnim *spriteAnimInit(SpriteAnim *this, SpriteAnimRow *anim, s32 flags) {
+SpriteAnim *spriteAnimInit(SpriteAnim *this, const SpriteAnimRow *anim, s32 flags) {
     this->anim = anim;
     this->flags = (flags & 0x100) >> 4;
     spriteAnimRewind(this);
@@ -174,7 +174,7 @@ SpriteAnim *spriteAnimInit(SpriteAnim *this, SpriteAnimRow *anim, s32 flags) {
 
 /* Goes back to the first cell: the anim's x and y, one cell wide and high. */
 void spriteAnimRewind(SpriteAnim *this) {
-    SpriteAnimRow *anim = this->anim;
+    const SpriteAnimRow *anim = this->anim;
 
     this->left = anim->x;
     this->top = anim->y;
@@ -187,7 +187,7 @@ void spriteAnimRewind(SpriteAnim *this) {
 void spriteAnimStep(SpriteAnim *this) {
     s16 left = this->left;
     s16 right = this->right;
-    SpriteAnimRow *anim = this->anim;
+    const SpriteAnimRow *anim = this->anim;
     s16 top = this->top;
     s16 bottom = this->bottom;
     s16 width = anim->cellWidth;
@@ -229,9 +229,9 @@ void spriteAnimBuildShape(SpriteAnim *this, PolyFT4Shape *shape) {
  * bytes) and the clut and tpage words of the anim (halfwords 8 and 9) with the flags of the sprite. The match
  * depends on the anim local (this->anim twice reloads it after the clut store) and on reading the corners
  * top, left, right, bottom first. */
-void spriteAnimFillShape(SpriteAnim *this, PolyFT4Shape *shape, SVECTOR *corners) {
+void spriteAnimFillShape(SpriteAnim *this, PolyFT4Shape *shape, const SVECTOR *corners) {
     s32 top, left, right, bottom;
-    SpriteAnimRow *anim;
+    const SpriteAnimRow *anim;
 
     shape->corners[0] = &corners[0];
     shape->corners[1] = &corners[1];
@@ -252,32 +252,33 @@ void spriteAnimFillShape(SpriteAnim *this, PolyFT4Shape *shape, SVECTOR *corners
 }
 
 /* Constructs a particle on an anim row, at pos moving by vel (Particle_setMotion), with size and color. */
-Particle *Particle_init(Particle *this, SpriteAnimRow *anim, VECTOR *pos, VECTOR *vel, s32 size, u32 color, s32 flags) {
+Particle *Particle_init(Particle *this, const SpriteAnimRow *anim, VECTOR *pos, VECTOR *vel, s32 size, u32 color,
+                        s32 flags) {
     entityInit(&this->entity, 0);
     spriteAnimInit(&this->sprite, anim, flags);
-    this->entity.vtable = &PARTICLE_VTABLE;
+    this->entity.vtable = &PARTICLE_VTABLE.entries;
     Particle_setMotion(this, pos, vel, size, color);
     return this;
 }
 
 /* the particles' anims */
-extern SpriteAnimRow PARTICLE_ANIMS[];
+extern const SpriteAnimRow PARTICLE_ANIMS[];
 
 /* Constructs a particle like Particle_init, on row anim of PARTICLE_ANIMS. The match depends on the table taken
  * into a local first (its address is loaded before the index is scaled). */
 Particle *Particle_initById(Particle *this, s32 anim, VECTOR *pos, VECTOR *vel, s32 size, u32 color, s32 flags) {
-    SpriteAnimRow *anims;
+    const SpriteAnimRow *anims;
 
     entityInit(&this->entity, 0);
     anims = PARTICLE_ANIMS;
     spriteAnimInit(&this->sprite, &anims[anim], flags);
-    this->entity.vtable = &PARTICLE_VTABLE;
+    this->entity.vtable = &PARTICLE_VTABLE.entries;
     Particle_setMotion(this, pos, vel, size, color);
     return this;
 }
 
 /* Sets the sprite's motion: at pos with velocity vel, size and color, counters at 0. */
-void Particle_setMotion(Particle *this, VECTOR *pos, VECTOR *vel, s32 size, u32 color) {
+void Particle_setMotion(Particle *this, VECTOR *pos, const VECTOR *vel, s32 size, u32 color) {
     s32 x, y, z;
     s32 dx, dy, dz;
 
@@ -320,7 +321,7 @@ void Particle_buildShape(Particle *this, PolyFT4Shape *shape, SVECTOR *corners) 
 void Particle_tick(Particle *this, s32 arg) {
     Vec3 drag;
     s32 x, y, z;
-    SpriteAnimRow *anim;
+    const SpriteAnimRow *anim;
 
     x = this->sprite.position.vx;
     y = this->sprite.position.vy;
@@ -371,13 +372,13 @@ void SpinParticle_tick(Particle *this, s32 arg) {
 /* Constructs an HitSpark at position, turned the way of dir (its y and x, ratan2), with color. The match depends
  * on the frame table taken into a local first, as in Particle_initById. */
 HitSpark *HitSpark_init(HitSpark *this, Vec3 *position, VECTOR *dir, s32 unk3, u32 color) {
-    SpriteAnimRow *frames;
+    const SpriteAnimRow *frames;
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
     frames = PARTICLE_ANIMS;
     spriteAnimInit(&this->sprite, &frames[7], 0);
-    this->entity.vtable = &HIT_SPARK_VTABLE;
+    this->entity.vtable = &HIT_SPARK_VTABLE.entries;
     x = position->vx;
     y = position->vy;
     z = position->vz;
@@ -412,10 +413,15 @@ void HitSpark_tick(HitSpark *this) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/game_0g", HIT_SPARK_CORNERS);
+const SVECTOR HIT_SPARK_CORNERS[4] = {
+    { -0x800, -0x1000, 0, 0 },
+    { 0x1000, -0x1000, 0, 0 },
+    { -0x800, 0x1000, 0, 0 },
+    { 0x1000, 0x1000, 0, 0 },
+};
 
 /* The spark's corners: x from -0x800 to 0x1000, y from -0x1000 to 0x1000 (HitSpark_draw). */
-extern SVECTOR HIT_SPARK_CORNERS[4];
+extern const SVECTOR HIT_SPARK_CORNERS[4];
 
 /* The draw method of HitSpark: a model matrix at the spark's position, turned by its angle and scaled by its size,
  * then the spark's quad twice: in its color (flags 9, one OT slot further while no evolution scene plays,
@@ -489,14 +495,14 @@ typedef struct Sparkle {
  * The match depends on PARTICLE_ANIMS taken into a local first and fields copied via locals. */
 Entity *Sparkle_init(Entity *entity, Vec3 *pos, Vec3 *vel, s32 size, u32 color, s32 anim) {
     Sparkle *this = (Sparkle *)entity;
-    SpriteAnimRow *anims;
+    const SpriteAnimRow *anims;
     s32 x, y, z;
     s32 dx, dy, dz;
 
     entityInit(&this->entity, 0);
     anims = PARTICLE_ANIMS;
     spriteAnimInit(&this->sprite, &anims[anim], 0);
-    this->entity.vtable = &SPARKLE_VTABLE;
+    this->entity.vtable = &SPARKLE_VTABLE.entries;
     x = pos->vx;
     y = pos->vy;
     z = pos->vz;
@@ -564,18 +570,18 @@ void Sparkle_draw(Sparkle *this, Camera *camera) {
 /* Constructs an entity of D_8006D484: Sparkle_init with entry 10 of PARTICLE_ANIMS. */
 Entity *func_800C38D8(Entity *this, Vec3 *arg1, Vec3 *arg2, s32 arg3, s32 arg4) {
     Sparkle_init(this, arg1, arg2, arg3, arg4, 10);
-    this->vtable = &D_8006D484;
+    this->vtable = &D_8006D484.entries;
     return this;
 }
 
 /* Constructs an entity of D_8006D45C: Sparkle_init with entry 11 of PARTICLE_ANIMS. */
 Entity *func_800C391C(Entity *this, Vec3 *arg1, Vec3 *arg2, s32 arg3, s32 arg4) {
     Sparkle_init(this, arg1, arg2, arg3, arg4, 11);
-    this->vtable = &D_8006D45C;
+    this->vtable = &D_8006D45C.entries;
     return this;
 }
 
-extern EntityVtable DIZZY_RING_VTABLE;
+extern const EntityVtableData DIZZY_RING_VTABLE;
 
 /* The ring over a dizzy fighter's head (DizzyRing_init, virtual table DIZZY_RING_VTABLE, 0xE4 bytes), by the fighter's
  * handle: 12 points on a tilted circle of radius 0xC0 turning above its head, each drawn as the sprite of row 10 of
@@ -592,20 +598,28 @@ typedef struct DizzyRing {
 /* Constructs the dizzy ring over fighter (Fighter_dizzy), keeping its handle. */
 DizzyRing *DizzyRing_init(DizzyRing *this, Fighter *fighter) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &DIZZY_RING_VTABLE;
+    this->entity.vtable = &DIZZY_RING_VTABLE.entries;
     this->fighterHandle = entityGetHandle(&fighter->entity);
     this->angle = 0;
     this->unkDC = Fighter_getClip(fighter) == FIGHTER_CLIP_DIZZY;
     return this;
 }
 
+void DizzyRing_tick(DizzyRing *this);
 INCLUDE_ASM("game/nonmatchings/game_0g", DizzyRing_tick);
 
-INCLUDE_RODATA("game/nonmatchings/game_0g", DIZZY_RING_CORNERS);
+/* the dizzy ring's four corners, read by DizzyRing_draw */
+const SVECTOR DIZZY_RING_CORNERS[4] = {
+    { -0x30, -0x30, 0, 0 },
+    { 0x30, -0x30, 0, 0 },
+    { -0x30, 0x30, 0, 0 },
+    { 0x30, 0x30, 0, 0 },
+};
 
+void DizzyRing_draw(DizzyRing *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/game_0g", DizzyRing_draw);
 
-extern EntityVtable FLARE_VTABLE;
+extern const EntityVtableData FLARE_VTABLE;
 
 /* Constructs a flare at pos with size and color: a random axis, angle and spin, a random width from size / 32 + 1
  * to twice that and a random life of 16 to 47 frames. */
@@ -615,7 +629,7 @@ Flare *Flare_init(Flare *this, Vec3 *pos, s32 size, s32 color) {
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &FLARE_VTABLE;
+    this->entity.vtable = &FLARE_VTABLE.entries;
     span = (size >> 5) + 1;
     dx = (s32)mersenneTwisterGenerate(&RANDOM) >> 1;
     dy = mersenneTwisterGenerate(&RANDOM);
@@ -648,14 +662,14 @@ void Flare_tick(Flare *this) {
     }
 }
 
+void Flare_draw(Flare *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/game_0g", Flare_draw);
 
-INCLUDE_RODATA("game/nonmatchings/game_0g", CUTIN_CLUT_RECTS);
-INCLUDE_RODATA("game/nonmatchings/game_0g", CUTIN_IMAGE_RECTS);
+/* where each side's cut-in keeps its palette and its image in VRAM */
+const RECT CUTIN_CLUT_RECTS[] = { { 0x240, 0x178, 16, 2 }, { 0x260, 0x178, 16, 2 } };
+const RECT CUTIN_IMAGE_RECTS[] = { { 0x240, 0x100, 24, 0x78 }, { 0x260, 0x100, 24, 0x78 } };
 
-extern EntityVtable CUTIN_VTABLE;
-extern RECT CUTIN_CLUT_RECTS[];
-extern RECT CUTIN_IMAGE_RECTS[];
+extern const EntityVtableData CUTIN_VTABLE;
 
 /* Constructs an evolution cut-in for side (0 left, 1 right), virtual table CUTIN_VTABLE, setting up its TIM
  * rects, dithering and initial y (28 or 60 after setting 44).
@@ -663,10 +677,10 @@ extern RECT CUTIN_IMAGE_RECTS[];
 CutIn *CutIn_init(CutIn *this, s32 side) {
     TIM_IMAGE tim;
     s32 y;
-    RECT *rects;
+    const RECT *rects;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &CUTIN_VTABLE;
+    this->entity.vtable = &CUTIN_VTABLE.entries;
     spriteInit(&this->sprite);
     this->alpha = 0xFF;
     this->side = side;
@@ -674,8 +688,8 @@ CutIn *CutIn_init(CutIn *this, s32 side) {
     this->frame = 0;
     tim.mode = 8;
     rects = CUTIN_CLUT_RECTS;
-    tim.crect = &rects[side];
-    tim.prect = &CUTIN_IMAGE_RECTS[side];
+    tim.crect = (RECT *)&rects[side]; /* TIM_IMAGE takes its rects as non-const */
+    tim.prect = (RECT *)&CUTIN_IMAGE_RECTS[side];
     spriteSetTim(&this->sprite, &tim, 0);
     this->sprite.y = 44;
     this->sprite.flags |= SPRITE_DITHER;
@@ -720,14 +734,15 @@ void CutIn_tick(CutIn *this) {
     this->frame++;
 }
 
+void CutIn_draw(CutIn *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/game_0g", CutIn_draw);
 
-extern EntityVtable SPEED_LINE_VTABLE;
+extern const EntityVtableData SPEED_LINE_VTABLE;
 
 /* Constructs a speed line at (x, y) moving at speed, its front one step ahead of its back. */
 SpeedLine *SpeedLine_init(SpeedLine *this, s32 x, s32 y, s32 speed) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &SPEED_LINE_VTABLE;
+    this->entity.vtable = &SPEED_LINE_VTABLE.entries;
     this->frontX = x + speed;
     this->backX = x;
     this->y = y;
@@ -773,9 +788,9 @@ void SpeedLine_draw(SpeedLine *this, Camera *camera) {
     AddPrim(ot, tpage);
 }
 
-extern EntityVtable TRANSFORM_FLASH_VTABLE;
+extern const EntityVtableData TRANSFORM_FLASH_VTABLE;
 /* each character's other form (its evolution, or the form it evolved from), by CHARACTER_* */
-extern s32 CHARA_OTHER_FORM[];
+extern const s32 CHARA_OTHER_FORM[];
 
 /* Sets *target to the height of fighter's other form, or to *ownHeight when Fighter_isSingleForm holds.
  * The match depends on the store through target: its address is taken before the call and kept in a register. */
@@ -790,7 +805,7 @@ TransformFlash *TransformFlash_init(TransformFlash *this, BattleSide *owner) {
     Fighter *fighter;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &TRANSFORM_FLASH_VTABLE;
+    this->entity.vtable = &TRANSFORM_FLASH_VTABLE.entries;
     fighter = owner->current;
     this->side = owner;
     Fighter_getPosition(fighter, &this->position);
@@ -875,10 +890,29 @@ void TransformFlash_spawnBurst(TransformFlash *this, s32 arg1, s32 count) {
     entityAddSibling(&this->entity, child);
 }
 
-INCLUDE_RODATA("game/nonmatchings/game_0g", TRANSFORM_FLASH_DISC);
+const SVECTOR TRANSFORM_FLASH_DISC[18] = {
+    { 0, 0, 0, 0x1000 },
+    { 0, 0x1000, 0, 0x1000 },
+    { 0x61F, 0xEC8, 0, 0x1000 },
+    { 0xB50, 0xB50, 0, 0x1000 },
+    { 0xEC8, 0x61F, 0, 0x1000 },
+    { 0x1000, 0, 0, 0x1000 },
+    { 0xEC8, -0x61F, 0, 0x1000 },
+    { 0xB50, -0xB50, 0, 0x1000 },
+    { 0x61F, -0xEC8, 0, 0x1000 },
+    { 0, -0x1000, 0, 0x1000 },
+    { -0x61F, -0xEC8, 0, 0x1000 },
+    { -0xB50, -0xB50, 0, 0x1000 },
+    { -0xEC8, -0x61F, 0, 0x1000 },
+    { -0x1000, 0, 0, 0x1000 },
+    { -0xEC8, 0x61F, 0, 0x1000 },
+    { -0xB50, 0xB50, 0, 0x1000 },
+    { -0x61F, 0xEC8, 0, 0x1000 },
+    { 0, 0x1000, 0, 0x1000 },
+};
 
 /* the flash's disc: its center, then 17 points round a circle of radius 0x1000 in x and y (the last is the first) */
-extern SVECTOR TRANSFORM_FLASH_DISC[18];
+extern const SVECTOR TRANSFORM_FLASH_DISC[18];
 
 /* Sets a matrix's translation t to v. */
 static inline void setTranslation(long *t, Vec3 *v) {
@@ -933,7 +967,7 @@ void TransformFlash_draw(TransformFlash *this, Camera *camera) {
     PRIM_BUFFER_FREE = packet;
 }
 
-extern EntityVtable TRANSFORM_SPHERE_VTABLE;
+extern const EntityVtableData TRANSFORM_SPHERE_VTABLE;
 
 /* Sets v to (x, y, z). */
 static inline void setSVector(SVECTOR *v, s16 x, s16 y, s16 z) {
@@ -943,7 +977,7 @@ static inline void setSVector(SVECTOR *v, s16 x, s16 y, s16 z) {
 }
 
 /* each character's clut row, added to 0x1F1 */
-extern s8 TRANSFORM_SPHERE_CLUT_ROWS[];
+extern const s8 TRANSFORM_SPHERE_CLUT_ROWS[];
 
 /* Constructs the sphere of owner's evolution around its fighter: 16 rings of 6 vertices from pole to pole (every
  * other ring turned half a step), joined by 84 four-cornered faces, each from a ring's vertex to the next but one
@@ -957,7 +991,7 @@ TransformSphere *TransformSphere_init(TransformSphere *this, BattleSide *owner) 
     s32 previous;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &TRANSFORM_SPHERE_VTABLE;
+    this->entity.vtable = &TRANSFORM_SPHERE_VTABLE.entries;
     fighter = owner->current;
     this->canEvolve = Fighter_canEvolve(fighter);
     this->owner = owner;
@@ -1128,11 +1162,12 @@ void TransformSphere_draw(TransformSphere *this, Camera *camera) {
     PRIM_BUFFER_FREE = packet;
 }
 
-extern EntityVtable TRAIL_VTABLE;
-void Trail_setPoints(Trail *this, TrailPoint *entries, s32 count);
+extern const TrailVtableData TRAIL_VTABLE;
+void Trail_setPoints(Trail *this, const TrailPoint *entries, s32 count);
 
 /* Constructs a Trail entity attached to fighter, clearing all 4x32 sample ring buffers. */
-Entity *Trail_init(Entity *entity, Fighter *fighter, TrailPoint *entries, s32 count, s32 length, s32 recordFrames) {
+Entity *Trail_init(Entity *entity, Fighter *fighter, const TrailPoint *entries, s32 count, s32 length,
+                   s32 recordFrames) {
     Trail *this = (Trail *)entity;
     s32 i;
     s32 next;
@@ -1140,7 +1175,7 @@ Entity *Trail_init(Entity *entity, Fighter *fighter, TrailPoint *entries, s32 co
     u32 posBase;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &TRAIL_VTABLE;
+    this->entity.vtable = &TRAIL_VTABLE.entries.entity;
     this->fighter = fighter;
     this->head = -1;
     this->length = (length > 0x20) ? 0x20 : length;
@@ -1268,7 +1303,7 @@ void Trail_fadeColors(Trail *this) {
 /* Copies up to 4 entries of the table, all but their word at 0x10, and keeps their count. The match depends on
  * the entries indexed and the table walked with a post-increment taken first (its pointer moves at the loop's top),
  * and on the vector read whole before it is stored. */
-void Trail_setPoints(Trail *this, TrailPoint *entries, s32 count) {
+void Trail_setPoints(Trail *this, const TrailPoint *entries, s32 count) {
     s32 i;
 
     if (count > 4) {
@@ -1277,7 +1312,7 @@ void Trail_setPoints(Trail *this, TrailPoint *entries, s32 count) {
     this->pointCount = count;
     for (i = 0; i < count; i++) {
         TrailPoint *entry = &this->points[i];
-        TrailPoint *src = entries++;
+        const TrailPoint *src = entries++;
         s32 x, y, z;
 
         entry->node = src->node;
@@ -1380,7 +1415,7 @@ typedef struct ParticleSpray {
     /* 0x44 */ s32 color;
 } ParticleSpray;
 
-extern EntityVtable PARTICLE_SPRAY_VTABLE;
+extern const EntityVtableData PARTICLE_SPRAY_VTABLE;
 
 /* Constructs a particle spray of kind at pos moving by vel, with size, count and color. The match depends on
  * reading each vector's three words before storing any, as vecCopy does. */
@@ -1390,7 +1425,7 @@ ParticleSpray *ParticleSpray_init(ParticleSpray *this, s32 kind, Vec3 *pos, Vec3
     s32 x2, y2, z2;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &PARTICLE_SPRAY_VTABLE;
+    this->entity.vtable = &PARTICLE_SPRAY_VTABLE.entries;
     this->kind = kind;
     x = pos->vx;
     y = pos->vy;
@@ -1481,7 +1516,7 @@ ParticleEmitter *ParticleCloud_init(ParticleEmitter *this, s32 kind, Vec3 *pos, 
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &PARTICLE_CLOUD_VTABLE;
+    this->entity.vtable = &PARTICLE_CLOUD_VTABLE.entries;
     this->kind = kind;
     /* The match depends on reading pos into x, y and z first, and on storing spread before them. */
     x = pos->vx;
@@ -1562,7 +1597,7 @@ ParticleEmitter *ParticleBurst_init(ParticleEmitter *this, s32 kind, Vec3 *pos, 
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &PARTICLE_BURST_VTABLE;
+    this->entity.vtable = &PARTICLE_BURST_VTABLE.entries;
     this->kind = kind;
     /* The match depends on reading pos into x, y and z first, and on storing spread before them. */
     x = pos->vx;
@@ -1640,7 +1675,7 @@ ParticleEmitter *ParticleImplosion_init(ParticleEmitter *this, s32 kind, Vec3 *p
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &PARTICLE_IMPLOSION_VTABLE;
+    this->entity.vtable = &PARTICLE_IMPLOSION_VTABLE.entries;
     this->kind = kind;
     /* The match depends on reading pos into x, y and z first, and on storing spread before them. */
     x = pos->vx;
@@ -1717,7 +1752,7 @@ s32 func_800C67C0(s32 *words) {
 /* A copy of the destructor of the entity class of vtable PARTICLE_VTABLE, which Particle_init,
  * Particle_initById and Particle_initStill install: game has 15 identical ones. */
 void Particle_destroy(Entity *this, s32 flags) {
-    this->vtable = &PARTICLE_VTABLE;
+    this->vtable = &PARTICLE_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1725,17 +1760,17 @@ void Particle_destroy(Entity *this, s32 flags) {
 }
 
 /* Constructs a sprite entity of PARTICLE_VTABLE on frame with flags, without the motion of Particle_setMotion. */
-Particle *Particle_initStill(Particle *this, SpriteAnimRow *frame, s32 flags) {
+Particle *Particle_initStill(Particle *this, const SpriteAnimRow *frame, s32 flags) {
     entityInit(&this->entity, 0);
     spriteAnimInit(&this->sprite, frame, flags);
-    this->entity.vtable = &PARTICLE_VTABLE;
+    this->entity.vtable = &PARTICLE_VTABLE.entries;
     return this;
 }
 
 /* A copy of the destructor of the entity class of vtable PARTICLE_VTABLE, which Particle_init,
  * Particle_initById and Particle_initStill install: game has 15 identical ones. */
 void SpinParticle_destroy(Entity *this, s32 flags) {
-    this->vtable = &PARTICLE_VTABLE;
+    this->vtable = &PARTICLE_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1745,21 +1780,21 @@ void SpinParticle_destroy(Entity *this, s32 flags) {
 /* Constructs an entity of SPIN_PARTICLE_VTABLE: Particle_initById with the arguments and 0. */
 Entity *SpinParticle_init(Entity *this, s32 frame, VECTOR *pos, VECTOR *vel, s32 size, u32 color) {
     Particle_initById((Particle *)this, frame, pos, vel, size, color, 0);
-    this->vtable = &SPIN_PARTICLE_VTABLE;
+    this->vtable = &SPIN_PARTICLE_VTABLE.entries;
     return this;
 }
 
 /* Constructs an entity of SPIN_PARTICLE_VTABLE: Particle_initById with frame, color 0x808080 and no flags. */
 Entity *SpinParticle_initGrey(Entity *this, VECTOR *pos, VECTOR *vel, s32 size, s32 frame) {
     Particle_initById((Particle *)this, frame, pos, vel, size, 0x808080, 0);
-    this->vtable = &SPIN_PARTICLE_VTABLE;
+    this->vtable = &SPIN_PARTICLE_VTABLE.entries;
     return this;
 }
 
 /* A copy of the destructor of the entity class of vtable PARTICLE_VTABLE, which Particle_init,
  * Particle_initById and Particle_initStill install: game has 15 identical ones. */
 void func_800C6970(Entity *this, s32 flags) {
-    this->vtable = &PARTICLE_VTABLE;
+    this->vtable = &PARTICLE_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1769,14 +1804,14 @@ void func_800C6970(Entity *this, s32 flags) {
 /* Constructs an entity of D_8006D54C: Particle_initById with frame + 3, color 0x808080 and no flags. */
 Entity *func_800C69C4(Entity *this, VECTOR *pos, VECTOR *vel, s32 size, s32 frame) {
     Particle_initById((Particle *)this, frame + 3, pos, vel, size, 0x808080, 0);
-    this->vtable = &D_8006D54C;
+    this->vtable = &D_8006D54C.entries;
     return this;
 }
 
 /* A copy of the destructor of the entity class of vtable PARTICLE_VTABLE, which Particle_init,
  * Particle_initById and Particle_initStill install: game has 15 identical ones. */
 void func_800C6A20(Entity *this, s32 flags) {
-    this->vtable = &PARTICLE_VTABLE;
+    this->vtable = &PARTICLE_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1786,14 +1821,14 @@ void func_800C6A20(Entity *this, s32 flags) {
 /* Constructs an entity of D_8006D524: Particle_initById with frame 6 and no flags. */
 Particle *func_800C6A74(Particle *this, VECTOR *pos, VECTOR *vel, s32 size, u32 color) {
     Particle_initById(this, 6, pos, vel, size, color, 0);
-    this->entity.vtable = &D_8006D524;
+    this->entity.vtable = &D_8006D524.entries;
     return this;
 }
 
 /* A copy of the destructor of the entity class of vtable HIT_SPARK_VTABLE, which HitSpark_init
  * installs: game has 2 identical ones. */
 void HitSpark_destroy(Entity *this, s32 flags) {
-    this->vtable = &HIT_SPARK_VTABLE;
+    this->vtable = &HIT_SPARK_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1803,7 +1838,7 @@ void HitSpark_destroy(Entity *this, s32 flags) {
 /* A copy of the destructor of the entity class of vtable PARTICLE_VTABLE, which Particle_init,
  * Particle_initById and Particle_initStill install: game has 15 identical ones. */
 void GuardFlash_destroy(Entity *this, s32 flags) {
-    this->vtable = &PARTICLE_VTABLE;
+    this->vtable = &PARTICLE_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1814,14 +1849,14 @@ void GuardFlash_destroy(Entity *this, s32 flags) {
  * flags (createHitSpark and Fighter_spawnGuardFlash build the same inline). */
 Particle *GuardFlash_init(Particle *this, VECTOR *pos, s32 size, u32 color) {
     Particle_initById(this, 8, pos, &ZERO_VECTOR, size, color, 0);
-    this->entity.vtable = &GUARD_FLASH_VTABLE;
+    this->entity.vtable = &GUARD_FLASH_VTABLE.entries;
     return this;
 }
 
 /* A copy of the destructor of the entity class of vtable SPARKLE_VTABLE, which Sparkle_init
  * installs: game has 3 identical ones. */
 void Sparkle_destroy(Entity *this, s32 flags) {
-    this->vtable = &SPARKLE_VTABLE;
+    this->vtable = &SPARKLE_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1831,7 +1866,7 @@ void Sparkle_destroy(Entity *this, s32 flags) {
 /* A copy of the destructor of the entity class of vtable SPARKLE_VTABLE, which Sparkle_init
  * installs: game has 3 identical ones. */
 void func_800C6C14(Entity *this, s32 flags) {
-    this->vtable = &SPARKLE_VTABLE;
+    this->vtable = &SPARKLE_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1841,7 +1876,7 @@ void func_800C6C14(Entity *this, s32 flags) {
 /* A copy of the destructor of the entity class of vtable SPARKLE_VTABLE, which Sparkle_init
  * installs: game has 3 identical ones. */
 void func_800C6C68(Entity *this, s32 flags) {
-    this->vtable = &SPARKLE_VTABLE;
+    this->vtable = &SPARKLE_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1946,26 +1981,224 @@ void ParticleImplosion_destroy(Entity *this, s32 flags) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/game_0g", PARTICLE_IMPLOSION_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0g", PARTICLE_BURST_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0g", PARTICLE_CLOUD_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0g", PARTICLE_SPRAY_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0g", TRAIL_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0g", TRANSFORM_SPHERE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0g", TRANSFORM_FLASH_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0g", SPEED_LINE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0g", CUTIN_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0g", FLARE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0g", DIZZY_RING_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0g", D_8006D45C);
-INCLUDE_RODATA("game/nonmatchings/game_0g", D_8006D484);
-INCLUDE_RODATA("game/nonmatchings/game_0g", SPARKLE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0g", GUARD_FLASH_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0g", HIT_SPARK_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0g", D_8006D524);
-INCLUDE_RODATA("game/nonmatchings/game_0g", D_8006D54C);
-INCLUDE_RODATA("game/nonmatchings/game_0g", SPIN_PARTICLE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0g", PARTICLE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0g", PARTICLE_ANIMS);
-INCLUDE_RODATA("game/nonmatchings/game_0g", CHARA_OTHER_FORM);
-INCLUDE_RODATA("game/nonmatchings/game_0g", TRANSFORM_SPHERE_CLUT_ROWS);
+const EntityVtableData PARTICLE_IMPLOSION_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, ParticleImplosion_tick),
+        VTABLE_ENTRY(0, entityDraw),
+        VTABLE_ENTRY(0, ParticleImplosion_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData PARTICLE_BURST_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, ParticleBurst_tick),
+        VTABLE_ENTRY(0, entityDraw),
+        VTABLE_ENTRY(0, ParticleBurst_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData PARTICLE_CLOUD_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, ParticleCloud_tick),
+        VTABLE_ENTRY(0, entityDraw),
+        VTABLE_ENTRY(0, ParticleCloud_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData PARTICLE_SPRAY_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, ParticleSpray_tick),
+        VTABLE_ENTRY(0, entityDraw),
+        VTABLE_ENTRY(0, ParticleSpray_destroy),
+    },
+    VTABLE_END,
+};
+const TrailVtableData TRAIL_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, Trail_tick),
+            VTABLE_ENTRY(0, Trail_draw),
+            VTABLE_ENTRY(0, Trail_destroy),
+        },
+        VTABLE_ENTRY(0, Trail_drawStrips),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData TRANSFORM_SPHERE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, TransformSphere_tick),
+        VTABLE_ENTRY(0, TransformSphere_draw),
+        VTABLE_ENTRY(0, TransformSphere_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData TRANSFORM_FLASH_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, TransformFlash_tick),
+        VTABLE_ENTRY(0, TransformFlash_draw),
+        VTABLE_ENTRY(0, TransformFlash_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData SPEED_LINE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, SpeedLine_tick),
+        VTABLE_ENTRY(0, SpeedLine_draw),
+        VTABLE_ENTRY(0, SpeedLine_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData CUTIN_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, CutIn_tick),
+        VTABLE_ENTRY(0, CutIn_draw),
+        VTABLE_ENTRY(0, CutIn_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData FLARE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, Flare_tick),
+        VTABLE_ENTRY(0, Flare_draw),
+        VTABLE_ENTRY(0, Flare_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData DIZZY_RING_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, DizzyRing_tick),
+        VTABLE_ENTRY(0, DizzyRing_draw),
+        VTABLE_ENTRY(0, DizzyRing_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData D_8006D45C VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, Sparkle_tick),
+        VTABLE_ENTRY(0, Sparkle_draw),
+        VTABLE_ENTRY(0, func_800C6C68),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData D_8006D484 VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, Sparkle_tick),
+        VTABLE_ENTRY(0, Sparkle_draw),
+        VTABLE_ENTRY(0, func_800C6C14),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData SPARKLE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, Sparkle_tick),
+        VTABLE_ENTRY(0, Sparkle_draw),
+        VTABLE_ENTRY(0, Sparkle_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData GUARD_FLASH_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, Particle_tick),
+        VTABLE_ENTRY(0, GuardFlash_draw),
+        VTABLE_ENTRY(0, GuardFlash_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData HIT_SPARK_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, HitSpark_tick),
+        VTABLE_ENTRY(0, HitSpark_draw),
+        VTABLE_ENTRY(0, HitSpark_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData D_8006D524 VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, Particle_tick),
+        VTABLE_ENTRY(0, Particle_draw),
+        VTABLE_ENTRY(0, func_800C6A20),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData D_8006D54C VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, SpinParticle_tick),
+        VTABLE_ENTRY(0, Particle_draw),
+        VTABLE_ENTRY(0, func_800C6970),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData SPIN_PARTICLE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, SpinParticle_tick),
+        VTABLE_ENTRY(0, Particle_draw),
+        VTABLE_ENTRY(0, SpinParticle_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData PARTICLE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, Particle_tick),
+        VTABLE_ENTRY(0, Particle_draw),
+        VTABLE_ENTRY(0, Particle_destroy),
+    },
+    VTABLE_END,
+};
+const SpriteAnimRow PARTICLE_ANIMS[] = {
+    { 0, 0, 0x18, 0x18, 0x78, 0xA, 0, 0x7D60, 0x38 },
+    { 0, 0, 0x18, 0x18, 0x78, 0xA, 0, 0x7DA0, 0x38 },
+    { 0, 0, 0x18, 0x18, 0x78, 0xA, 0, 0x7DE0, 0x38 },
+    { 0, 0x30, 0x28, 0x28, 0xA0, 8, 1, 0x7E20, 0x38 },
+    { 0, 0x30, 0x28, 0x28, 0xA0, 8, 1, 0x7E60, 0x38 },
+    { 0, 0x30, 0x28, 0x28, 0xA0, 8, 1, 0x7EA0, 0x38 },
+    { 0, 0x90, 0x20, 0x20, 0xC0, 6, 1, 0x7FA0, 0x18 },
+    { 0xC0, 0, 0x30, 0x40, 0x30, 1, 0, 0x7EE0, 0x38 },
+    { 0, 0xB0, 0x20, 0x20, 0x80, 4, 0, 0x7F60, 0x18 },
+    { 0, 0xD0, 0x10, 0x10, 0x10, 1, 0, 0x7FE0, 0x38 },
+    { 0xC0, 0xB0, 0x10, 0x10, 0x10, 1, 0, 0x7FE1, 0x38 },
+    { 0xD0, 0xB0, 0x10, 0x10, 0x10, 1, 0, 0x7FE1, 0x38 },
+    { 0xA0, 0, 0x20, 0x20, 0x20, 3, 0, 0x7E21, 0x38 },
+};
+const s32 CHARA_OTHER_FORM[] = { 0x15, 3, 9, 1, 0x11, 0x13, 6, 8, 7, 2, 0xA, 0xF, 0xD, 0xC, 0x12, 0xB, 0x14, 4, 0xE, 5, 0x10, 0, 0x16, 0x17 };
+const s8 TRANSFORM_SPHERE_CLUT_ROWS[] = {
+    0, 0, 2, 0, 2, 2, 0, 2, 2, 2, 0, 1,
+    2, 2, 1, 1, 1, 2, 1, 2, 1, 0, 0, 0,
+};

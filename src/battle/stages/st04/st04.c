@@ -16,7 +16,7 @@
 #include "engine/system/memory.h"
 
 /* the virtual tables the functions below install, and the data they read */
-extern VtableEntry STAGE_HIT_VTABLE[];
+extern const VtableEntry STAGE_HIT_VTABLE[];
 extern EntityVtable ST04_GLOW_VTABLE;
 extern EntityVtable ST04_FALL_SPLASH_VTABLE;
 extern EntityVtable ST04_PLUNGE_VTABLE;
@@ -92,7 +92,7 @@ typedef struct St04PartImpact {
                              * St04PartImpact_tick fades the first into the second */
     /* 0x2A */ u16 state; /* St04PartImpact_tick's switch */
     /* 0x2C */ u16 timer; /* frames in the state */
-    /* 0x2E */ u16 picture; /* the first picture drawn (of the table D_800D8A24), set to 1 and 2 by the tick */
+    /* 0x2E */ u16 picture; /* the first picture drawn (of the table ST04_PART_IMPACT_PICTURES), set to 1 and 2 by the tick */
     /* 0x30 */ SVECTOR bottom; /* the middle of the bottom edge at construction: the tick's base */
     /* 0x38 */ SVECTOR corners[4]; /* top left, top right, bottom left, bottom right */
 } St04PartImpact;
@@ -113,8 +113,22 @@ void StageIceberg_destroy(StageIceberg *this, s32 flags) {
     Fight_destroy(&this->base, flags);
 }
 
-/* the table of createItemSpawner's entity, in the stage's .data */
-extern ItemSpawnPoint ST04_ITEM_SPAWN_POINTS[];
+/* The mesh nodes of the six parts (st04_initParts, st04_tickParts). */
+s32 ST04_PART_NODES[6] = { 4, 2, 3, 5, 7, 6 };
+
+/* The mesh nodes of the two falls, by side (st04_initFalls, st04_tickFalls). */
+s32 ST04_FALL_NODES[2] = { 0xE, 0x14 };
+
+/* The items createItemSpawner's entity drops, at their spawn points (negative kinds: pools of ITEM_KIND_POOLS). */
+ItemSpawnPoint ST04_ITEM_SPAWN_POINTS[6] = {
+    /* flags, kind, x, y, z */
+    { 0, -3, -0xB80, -0x800, 0 },
+    { 0, -3, 0xB80, -0x800, 0 },
+    { 0, -10, -0x8C0, -0xE40, 0 },
+    { 0, -10, 0x8C0, -0xE40, 0 },
+    { 0, -10, 0, -0x400, 0 },
+    { -1 }, /* the end */
+};
 
 /* what the stage's init calls */
 void st04_copyTexturesB(StageIceberg *this);
@@ -576,7 +590,12 @@ void st04_resetFall(StageIceberg *this, s32 side) {
     this->fallPosition[side].vz = this->fallHome[side].vz;
 }
 
-extern VECTOR ST04_FALL_AREAS[2][2];
+/* By side, the area where fighters on the ground weigh the fall down (st04_weighDownFall): x past [0].vx toward the
+ * side, y between [1].vy and [0].vy. */
+VECTOR ST04_FALL_AREAS[2][2] = {
+    { { -0x780, -0x580, 0, 0 }, { -0xCC0, -0x800, 0, 0 } },
+    { { 0x780, -0x580, 0, 0 }, { 0xCC0, -0x800, 0, 0 } },
+};
 
 /* Lowers side's fall strength by mass >> 13 of each fighter on the ground in its area of ST04_FALL_AREAS (in x past
  * [side][0] toward the side, in y between [side][1] and [side][0]) and returns it. */
@@ -962,6 +981,10 @@ void St04PartImpact_tick(St04PartImpact *this) {
     }
 }
 
+/* Where St04PartImpact's three pictures and their CLUTs are in video memory (its picture field indexes both). */
+VramPoint ST04_PART_IMPACT_PICTURES[3] = { { 0x228, 0x40 }, { 0x218, 0x40 }, { 0x228, 0x80 } };
+VramPoint ST04_PART_IMPACT_CLUTS[3] = { { 0x230, 0xF5 }, { 0x230, 0xFA }, { 0x230, 0xF4 } };
+
 INCLUDE_ASM("st04/nonmatchings/st04", St04PartImpact_draw);
 
 /* Constructs an St04SideSquare for a side: its corners are +-2 * 0x2 of the character's record.
@@ -1167,6 +1190,10 @@ void St04Plunge_tick(St04Plunge *this) {
     }
 }
 
+/* Where St04Plunge's three pictures and their CLUTs are in video memory. */
+VramPoint ST04_PLUNGE_PICTURES[3] = { { 0x218, 0 }, { 0x228, 0 }, { 0x208, 0x40 } };
+VramPoint ST04_PLUNGE_CLUTS[3] = { { 0x230, 0xFB }, { 0x230, 0xFE }, { 0x230, 0xFD } };
+
 INCLUDE_ASM("st04/nonmatchings/st04", St04Plunge_draw);
 
 /* The splash of a side's fall that drops below the water (St04FallSplash_init, virtual table ST04_FALL_SPLASH_VTABLE,
@@ -1302,6 +1329,10 @@ void St04FallSplash_tick(St04FallSplash *this) {
     this->frames++;
 }
 
+/* Where St04FallSplash's three pictures and their CLUTs are in video memory. */
+VramPoint ST04_FALL_SPLASH_PICTURES[3] = { { 0x208, 0x80 }, { 0x208, 0xA0 }, { 0x208, 0xC0 } };
+VramPoint ST04_FALL_SPLASH_CLUTS[3] = { { 0x230, 0xF9 }, { 0x230, 0xF8 }, { 0x230, 0xF7 } };
+
 INCLUDE_ASM("st04/nonmatchings/st04", St04FallSplash_draw);
 
 /* Semi-transparent Gouraud quads with a pulsing level (St04Glow_init, virtual table ST04_GLOW_VTABLE). */
@@ -1338,16 +1369,10 @@ void St04Glow_tick(St04Glow *this) {
     this->phase++;
 }
 
-/* A place in video memory, a word per coordinate. */
-typedef struct VramPoint {
-    /* 0x0 */ s32 x;
-    /* 0x4 */ s32 y;
-} VramPoint;
-
 /* Where the glow's two textures are in video memory (grids 0 and 2 use the first, grid 1 the second). */
-extern VramPoint D_800D8AB4[2];
+VramPoint ST04_GLOW_PICTURES[2] = { { 0x2E0, 0xC0 }, { 0x2E0, 0x80 } };
 /* Where the glow's two CLUTs are, picked as the textures. */
-extern VramPoint D_800D8AC4[2];
+VramPoint ST04_GLOW_CLUTS[2] = { { 0x230, 0xF2 }, { 0x230, 0xF3 } };
 
 /* St04Glow's draw: each grid's 2 bands of 12 semi-transparent Gouraud quads, grey at the level and faded to black
  * at the edges (the first and last column and the bottom row), the texture scrolling down with the phase. The match
@@ -1367,8 +1392,8 @@ void St04Glow_draw(St04Glow *this, Camera *camera) {
     for (grid = 0; grid < 3; grid++) {
         for (row = 0; row < 2; row++) {
             for (column = 0; column < 12; column++) {
-                u = ((D_800D8AB4[grid & 1].x - 0x2C0) << 2) + row * 32;
-                v = D_800D8AB4[grid & 1].y + (((this->phase >> 2) + column * 16) & 0x1F);
+                u = ((ST04_GLOW_PICTURES[grid & 1].x - 0x2C0) << 2) + row * 32;
+                v = ST04_GLOW_PICTURES[grid & 1].y + (((this->phase >> 2) + column * 16) & 0x1F);
                 poly = allocPolyGT4();
                 poly->x0 = this->vertices[grid][row][column].vx;
                 poly->y0 = this->vertices[grid][row][column].vy;
@@ -1398,7 +1423,7 @@ void St04Glow_draw(St04Glow *this, Camera *camera) {
                 }
                 poly->tpage = 0x2B;
                 SetSemiTrans(poly, 1);
-                poly->clut = getClut(D_800D8AC4[grid & 1].x, D_800D8AC4[grid & 1].y);
+                poly->clut = getClut(ST04_GLOW_CLUTS[grid & 1].x, ST04_GLOW_CLUTS[grid & 1].y);
                 AddPrim(ot, poly);
             }
         }

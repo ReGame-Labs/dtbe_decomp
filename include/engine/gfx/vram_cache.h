@@ -27,6 +27,13 @@ typedef struct CacheVtable {
     /* 0x10 */ VtableEntry destroy; /* (Cache *, s32 flags) */
 } CacheVtable;
 
+/* a Cache virtual table as defined in C: the entries its objects point at, then the zero entry g++ ends a virtual
+ * table with */
+typedef struct CacheVtableData {
+    /* 0x00 */ CacheVtable entries;
+    /* 0x18 */ VtableEntry end;
+} CacheVtableData;
+
 /* Keeps the most recently used images in a set of equal VRAM cells, found
  * by key through a binary tree. */
 typedef struct Cache {
@@ -34,10 +41,10 @@ typedef struct Cache {
     /* 0x04 */ CacheSlot *slots;
     /* 0x08 */ s32 count;
     /* 0x0C */ ListNode used; /* most recently used first */
-    /* 0x14 */ CacheVtable *vtable;
+    /* 0x14 */ const CacheVtable *vtable;
 } Cache;
 
-extern struct CacheVtable CACHE_VTABLE; /* of Cache */
+extern const struct CacheVtableData CACHE_VTABLE; /* of Cache */
 
 Cache *cacheInit(Cache *cache, RECT *areas, s32 count, s32 cellWidth, s32 cellHeight);
 void cacheReset(Cache *cache);

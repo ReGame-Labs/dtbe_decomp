@@ -5,7 +5,14 @@
 #include "engine/system/memory.h"
 #include "vtable.h"
 
-INCLUDE_RODATA("main/nonmatchings/gfx/vram_cache", CACHE_VTABLE);
+extern const CacheVtableData CACHE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, func_8003DF08),
+        VTABLE_ENTRY(0, cacheDestroy),
+    },
+    VTABLE_END,
+};
 
 /*
  * Cache constructor: cuts the areas of VRAM at the texture pages, then the
@@ -17,7 +24,7 @@ Cache *cacheInit(Cache *cache, RECT *areas, s32 count, s32 cellWidth, s32 cellHe
     u32 pageCount = 0;
     s32 i;
 
-    cache->vtable = &CACHE_VTABLE;
+    cache->vtable = &CACHE_VTABLE.entries;
     for (i = 0; i < count; i++) {
         pageCount += cacheCountCells(&areas[i], TPAGE_WSHIFT, TPAGE_HSHIFT);
     }
@@ -78,7 +85,7 @@ void cacheReset(Cache *cache) {
 
 /* Destroys the cache, freeing its slots. */
 void cacheDestroy(Cache *cache, s32 flags) {
-    cache->vtable = &CACHE_VTABLE;
+    cache->vtable = &CACHE_VTABLE.entries;
     if (cache->slots != NULL) {
         operatorVecDelete(cache->slots);
     }
