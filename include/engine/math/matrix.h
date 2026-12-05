@@ -18,17 +18,15 @@ typedef union {
 void swapFourWords(u32 *a, u32 *b);
 void swapTwoWords(u32 *a, u32 *b);
 void matrixTransformVec(MATRIX *m, VECTOR *out, VECTOR *in);
-/* transforms count vectors from in into out by m, translation included
- * (handwritten GTE) */
-void matrixTransformVecs(MATRIX *m, VECTOR *out, VECTOR *in, s32 count);
+/* transforms count vectors from in into out by m, translation included */
+void matrixTransformVecs(MATRIX *m, VECTOR *out, VECTOR *in, u32 count);
 void matrixTransformSvec(MATRIX *m, VECTOR *out, SVECTOR *in);
 /* transforms count short vectors from in into out by m, translation
  * included (handwritten GTE) */
-void matrixTransformSvecs(MATRIX *m, VECTOR *out, SVECTOR *in, s32 count);
+void matrixTransformSvecs(MATRIX *m, VECTOR *out, SVECTOR *in, u32 count);
 void matrixRotateVec(MATRIX *m, VECTOR *out, VECTOR *in);
-/* rotates count vectors from in into out by the 3x3 part of m (handwritten
- * GTE) */
-void matrixRotateVecs(MATRIX *m, VECTOR *out, VECTOR *in, s32 count);
+/* rotates count vectors from in into out by the 3x3 part of m */
+void matrixRotateVecs(MATRIX *m, VECTOR *out, VECTOR *in, u32 count);
 MATRIX *matrixRotateAxis(MATRIX *m, VECTOR *axis, s32 angle);
 MATRIX *matrixRotateX(MATRIX *m, s32 angle);
 MATRIX *matrixRotateY(MATRIX *m, s32 angle);

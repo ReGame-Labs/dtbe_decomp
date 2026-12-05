@@ -37,16 +37,25 @@ void swapTwoWords(u32 *a, u32 *b) {
     SWAP_WORD_PAIRS(a, b);
 }
 
-/* Sets out to m in, translation included, in is a VECTOR. Handwritten: m goes
- * in through fixed $8-$11 and in by the high/low split in $8-$13, the same
- * code as one turn of matrixTransformVecs's handwritten loop; nothing in it is
- * GCC's. */
-INCLUDE_ASM("main/nonmatchings/math/matrix", matrixTransformVec);
+/* Sets out to m in, translation included, in is a VECTOR: the macros of one
+ * turn of matrixTransformVecs's loop. */
+void matrixTransformVec(MATRIX *m, VECTOR *out, VECTOR *in) {
+    gte_loadRotTransFixed(m);
+    gte_transformLongVec(in, out);
+}
 
-/* Handwritten: the count is tested by addiu $a3, -1; li $v0, -1; beq, not
- * as GCC tests a count-down loop (against $zero, the decrement in the
- * branch's delay slot). */
-INCLUDE_ASM("main/nonmatchings/math/matrix", matrixTransformVecs);
+/* Sets the count VECTORs out to m times the VECTORs in, translation included.
+ * The loop around the macros is GCC's: count - 1 tested against -1 in $v0 at
+ * the top and the bottom, in++ in the bne's delay slot, the form an unsigned
+ * while (count--) takes (a signed count gives a jump to the test instead). */
+void matrixTransformVecs(MATRIX *m, VECTOR *out, VECTOR *in, u32 count) {
+    gte_loadRotTransFixed(m);
+    while (count--) {
+        gte_transformLongVec(in, out);
+        out++;
+        in++;
+    }
+}
 
 /* Meant to set out to m in, translation included; gte_setMatrixUnsafe
  * overwrites m with its first word, so the GTE gets the words at that
@@ -58,18 +67,31 @@ void matrixTransformSvec(MATRIX *m, VECTOR *out, SVECTOR *in) {
     gte_stlvnl(out);
 }
 
-/* Handwritten: the same count test as matrixTransformVecs, and the loop
- * software-pipelined (the next vector loaded and the pointers moved before
- * the stores, which use offsets of -16). */
+/* Sets the count VECTORs out to m times the SVECTORs in, translation
+ * included. The loop control is GCC's u32 while (count--), but the body is
+ * software-pipelined in fixed registers (the next SVECTOR read into $8/$9
+ * while the GTE works, the result stored behind the moved pointers at -16):
+ * the loop branch sits between the loads and their mtc2s, so any C form
+ * passes $8/$9 between separate asms through hidden hard registers. */
 INCLUDE_ASM("main/nonmatchings/math/matrix", matrixTransformSvecs);
 
-/* Sets out to the 3x3 part of m times in, in is a VECTOR. Handwritten: fixed
- * $8-$13 throughout, the same code as one turn of matrixRotateVecs's handwritten
- * loop; nothing in it is GCC's. */
-INCLUDE_ASM("main/nonmatchings/math/matrix", matrixRotateVec);
+/* Sets out to the 3x3 part of m times in, in is a VECTOR: the macros of one
+ * turn of matrixRotateVecs's loop. */
+void matrixRotateVec(MATRIX *m, VECTOR *out, VECTOR *in) {
+    gte_loadRotFixed(m);
+    gte_rotateLongVec(in, out);
+}
 
-/* Handwritten: the same count test as matrixTransformVecs. */
-INCLUDE_ASM("main/nonmatchings/math/matrix", matrixRotateVecs);
+/* Sets the count VECTORs out to the 3x3 part of m times the VECTORs in, with
+ * matrixTransformVecs's loop. */
+void matrixRotateVecs(MATRIX *m, VECTOR *out, VECTOR *in, u32 count) {
+    gte_loadRotFixed(m);
+    while (count--) {
+        gte_rotateLongVec(in, out);
+        out++;
+        in++;
+    }
+}
 
 /* Rotates m by angle about axis: m = m R, translation kept. */
 MATRIX *matrixRotateAxis(MATRIX *m, VECTOR *axis, s32 angle) {
@@ -116,17 +138,20 @@ MATRIX *matrixScale(MATRIX *m, s32 sx, s32 sy, s32 sz) {
     return m;
 }
 
-/* Moves m by (x, y, z), given in m's own axes. Left in asm as handwritten: the
- * fixed-register code ($8-$13) of matrixTransformVec, the translation of
- * matrixMul. It matches as C around a macro used once, but nothing in it
- * is only GCC's (the first move to $v0, m used through it, fits both). */
-INCLUDE_ASM("main/nonmatchings/math/matrix", matrixTranslate);
+/* Moves m by (x, y, z), given in m's own axes: m->t = m (x, y, z) + m->t, with
+ * matrixTransformVec's steps on the arguments' registers. GCC keeps m in $v0,
+ * the return register, from the start. */
+MATRIX *matrixTranslate(MATRIX *m, s32 x, s32 y, s32 z) {
+    gte_loadRotTransFixed(m);
+    gte_transformLongXYZ(x, y, z, m->t);
+    return m;
+}
 
 /* Sets out to the composition of a and b (out = a b, out's translation
  * a b->t + a->t), as PsyQ's CompMatrix. Handwritten: the translation and the
- * product are interleaved instruction by instruction in fixed registers;
- * apart from them there is only the return value's move, in the jr's delay
- * slot. */
+ * product are interleaved instruction by instruction in fixed registers; the
+ * whole body is that one sequence, apart from the return value's move in the
+ * jr's delay slot. */
 INCLUDE_ASM("main/nonmatchings/math/matrix", matrixMul);
 
 /* matrixInitInverseRotationAxis (m = the rotation by -angle about axis,

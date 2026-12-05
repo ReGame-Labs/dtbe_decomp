@@ -12,5 +12,9 @@
  * game's $s1 and $s2), and 0xFFFFFF, 0x808080, the packet length and the color
  * other registers than the game's $v1, $v0, $a1 and $a0, as in buildPolyGT3
  * (build_poly_gt3.c) and the other packet builders (buildLineF2, buildLineG2,
- * buildPolyFT4, buildPolyFT4Windowed, buildPolyGT4). */
+ * buildPolyFT4, buildPolyFT4Windowed, buildPolyGT4). The shape/ot swap is
+ * shape's parameter REG_EQUIV, which doubles its live length in global-alloc:
+ * with a second set of shape it outranks ot as in the game (and the packet
+ * too, so the game's live lengths also differ), so the game's shape was set
+ * more than once; no meaningful source for that was found. */
 INCLUDE_ASM("main/nonmatchings/gfx/prim/build_poly_f3", buildPolyF3);

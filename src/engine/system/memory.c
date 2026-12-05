@@ -115,6 +115,7 @@ void operatorVecDelete(void *ptr) {
 
 /* Stops the game on an error: shows the build, the address die was called
  * from and the message (a printf format) on a cleared screen, then crashes on
- * purpose. It reads its return address (move s1, ra), which only inline asm
- * gives, so it stays assembly. */
+ * purpose. It reads its return address with `move s1, ra` and subtracts 8
+ * apart, which only inline asm gives: this GCC's __builtin_return_address(0)
+ * loads the saved $ra from the frame instead. So it stays assembly. */
 INCLUDE_ASM("main/nonmatchings/system/memory", die);
