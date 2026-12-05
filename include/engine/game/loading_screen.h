@@ -21,6 +21,13 @@ typedef struct LoadingScreenVtable {
     /* 0x10 */ VtableEntry draw; /* (LoadingScreen *) */
 } LoadingScreenVtable;
 
+/* a LoadingScreen virtual table as defined in C: the entries its objects point at, then the zero entry g++ ends
+ * a virtual table with */
+typedef struct LoadingScreenVtableData {
+    /* 0x00 */ LoadingScreenVtable entries;
+    /* 0x18 */ VtableEntry end;
+} LoadingScreenVtableData;
+
 /* A SPRT written a word at a time, its color and code too. */
 typedef struct SpriteWords {
     /* 0x00 */ u_long tag;
@@ -35,10 +42,10 @@ typedef struct LoadingScreen {
     /* 0x00 */ RECT rect; /* where it is drawn, and its size */
     /* 0x08 */ u32 tpage;
     /* 0x0C */ s32 first; /* not drawn yet */
-    /* 0x10 */ LoadingScreenVtable *vtable;
+    /* 0x10 */ const LoadingScreenVtable *vtable;
 } LoadingScreen;
 
-extern struct LoadingScreenVtable LOADING_SCREEN_VTABLE; /* of LoadingScreen */
+extern const struct LoadingScreenVtableData LOADING_SCREEN_VTABLE; /* of LoadingScreen */
 
 LoadingScreen *loadingScreenInit(LoadingScreen *loadingScreen);
 void loadingScreenUpdate(LoadingScreen *loadingScreen);

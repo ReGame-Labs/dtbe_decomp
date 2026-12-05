@@ -12,16 +12,16 @@
 struct HolydramonSpecial1Hitbox *HolydramonSpecial1Hitbox_init(struct HolydramonSpecial1Hitbox *this, Fighter *fighter,
                                                                Vec3 *position, VECTOR *velocity, Fight *fight);
 struct HolydramonSpecial1Effect *HolydramonSpecial1Effect_init(struct HolydramonSpecial1Effect *this, Fighter *fighter);
-extern EntityVtable HOLYDRAMON_SPECIAL3_START_EFFECT_VTABLE;
-extern EntityVtable HOLYDRAMON_SPECIAL3_EFFECT_VTABLE;
-extern EntityVtable HOLYDRAMON_SPECIAL2_SPARK_VTABLE;
-extern EntityVtable HOLYDRAMON_SPECIAL2_HIT_EFFECT_VTABLE;
-extern VtableEntry HOLYDRAMON_SPECIAL2_HITBOX_HIT_VTABLE[];
-extern EntityVtable HOLYDRAMON_SPECIAL2_HITBOX_VTABLE;
-extern EntityVtable HOLYDRAMON_SPECIAL1_EFFECT_VTABLE;
-extern VtableEntry HOLYDRAMON_SPECIAL1_HITBOX_HIT_VTABLE[];
-extern EntityVtable HOLYDRAMON_SPECIAL1_HITBOX_VTABLE;
-extern EntityVtable HOLYDRAMON_VTABLE;
+extern const EntityVtableData HOLYDRAMON_SPECIAL3_START_EFFECT_VTABLE;
+extern const EntityVtableData HOLYDRAMON_SPECIAL3_EFFECT_VTABLE;
+extern const EntityVtableData HOLYDRAMON_SPECIAL2_SPARK_VTABLE;
+extern const EntityVtableData HOLYDRAMON_SPECIAL2_HIT_EFFECT_VTABLE;
+extern const VtableEntry HOLYDRAMON_SPECIAL2_HITBOX_HIT_VTABLE[];
+extern const EntityVtableData HOLYDRAMON_SPECIAL2_HITBOX_VTABLE;
+extern const EntityVtableData HOLYDRAMON_SPECIAL1_EFFECT_VTABLE;
+extern const VtableEntry HOLYDRAMON_SPECIAL1_HITBOX_HIT_VTABLE[];
+extern const EntityVtableData HOLYDRAMON_SPECIAL1_HITBOX_VTABLE;
+extern const FighterVtableData HOLYDRAMON_VTABLE;
 
 typedef struct Holydramon {
     /* 0x000 */ Fighter base;
@@ -35,7 +35,7 @@ void Holydramon_spawnSpecial1Effect(Fighter *this);
 /* Builds Holydramon: a Fighter with its own vtable. */
 Holydramon *Holydramon_init(Holydramon *this) {
     Fighter_init(&this->base);
-    this->base.entity.vtable = &HOLYDRAMON_VTABLE;
+    this->base.entity.vtable = &HOLYDRAMON_VTABLE.entries.entity;
     this->unk4A4 = 0;
     this->unk4A6 = 0;
     this->unk4A8 = 0;
@@ -44,7 +44,7 @@ Holydramon *Holydramon_init(Holydramon *this) {
 
 /* Holydramon's destructor. */
 void Holydramon_destroy(Entity *this, s32 flags) {
-    this->vtable = &HOLYDRAMON_VTABLE;
+    this->vtable = &HOLYDRAMON_VTABLE.entries.entity;
     Fighter_destroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -229,9 +229,9 @@ void Holydramon_airSpecial2(Holydramon *this, s32 frame) {
     }
 }
 
-extern VECTOR HOLYDRAMON_SPECIAL2_HITBOX_OFFSET;
+extern const VECTOR HOLYDRAMON_SPECIAL2_HITBOX_OFFSET;
 
-INCLUDE_RODATA("game/nonmatchings/fighters/holydramon", HOLYDRAMON_SPECIAL2_HITBOX_OFFSET);
+const VECTOR HOLYDRAMON_SPECIAL2_HITBOX_OFFSET = { 0, 0x20, 0x80, 0 };
 
 struct HolydramonSpecial2Hitbox *HolydramonSpecial2Hitbox_init(struct HolydramonSpecial2Hitbox *this,
                                                                Holydramon *fighter, Vec3 *position, VECTOR *velocity,
@@ -374,7 +374,7 @@ HolydramonSpecial1Hitbox *HolydramonSpecial1Hitbox_init(HolydramonSpecial1Hitbox
     entityInit(&this->entity, ENTITY_KIND_FIGHTER_OBJECT);
     Hit_init(&this->hit, fighter, 0x6A81800, (Vec3 *)velocity, 2);
     this->hit.vtable = HOLYDRAMON_SPECIAL1_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &HOLYDRAMON_SPECIAL1_HITBOX_VTABLE;
+    this->entity.vtable = &HOLYDRAMON_SPECIAL1_HITBOX_VTABLE.entries;
     CollisionSphere_init(&this->sphere, position, 0xC0, &this->hit);
     v = *velocity;
     v.vx <<= 5;
@@ -416,7 +416,7 @@ void HolydramonSpecial1Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
     this->base.vtable = HOLYDRAMON_SPECIAL1_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &HOLYDRAMON_SPECIAL1_HITBOX_VTABLE;
+    this->entity.vtable = &HOLYDRAMON_SPECIAL1_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -491,6 +491,7 @@ void HolydramonSpecial1Hitbox_tick(HolydramonSpecial1Hitbox *this) {
     }
 }
 
+void HolydramonSpecial1Hitbox_draw(HolydramonSpecial1Hitbox *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/holydramon", HolydramonSpecial1Hitbox_draw);
 
 /* The special move 1's effect, at the fighter for 11 frames. */
@@ -511,7 +512,7 @@ typedef struct HolydramonSpecial1Effect {
 /* Builds the special move 1's effect for fighter, at its position. */
 HolydramonSpecial1Effect *HolydramonSpecial1Effect_init(HolydramonSpecial1Effect *this, Fighter *fighter) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &HOLYDRAMON_SPECIAL1_EFFECT_VTABLE;
+    this->entity.vtable = &HOLYDRAMON_SPECIAL1_EFFECT_VTABLE.entries;
     this->fighter = fighter;
     Fighter_getPosition(fighter, &this->position);
     this->unk2C = 0x40;
@@ -526,7 +527,7 @@ HolydramonSpecial1Effect *HolydramonSpecial1Effect_init(HolydramonSpecial1Effect
 
 /* The special move 1 effect's destructor. */
 void HolydramonSpecial1Effect_destroy(Entity *this, s32 flags) {
-    this->vtable = &HOLYDRAMON_SPECIAL1_EFFECT_VTABLE;
+    this->vtable = &HOLYDRAMON_SPECIAL1_EFFECT_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -547,9 +548,9 @@ void HolydramonSpecial1Effect_tick(Entity *entity) {
 }
 
 /* The offset from the character's point 12 at which the special move 1 effect is drawn. */
-extern VECTOR HOLYDRAMON_SPECIAL1_EFFECT_OFFSET;
+extern const VECTOR HOLYDRAMON_SPECIAL1_EFFECT_OFFSET;
 
-INCLUDE_RODATA("game/nonmatchings/fighters/holydramon", HOLYDRAMON_SPECIAL1_EFFECT_OFFSET);
+const VECTOR HOLYDRAMON_SPECIAL1_EFFECT_OFFSET = { 0, 0x20, 0x80, 0 };
 
 /* Draws the special move 1's effect: the cell (0x80, 0x80) as a square at the character's point 12, turned
  * -0x100 per frame, whose half sides (sine / 16 across, cosine / 8 up) and shade shrink to nothing over 10 frames.
@@ -618,7 +619,7 @@ HolydramonSpecial3Effect *HolydramonSpecial3Effect_init(HolydramonSpecial3Effect
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &HOLYDRAMON_SPECIAL3_EFFECT_VTABLE;
+    this->entity.vtable = &HOLYDRAMON_SPECIAL3_EFFECT_VTABLE.entries;
     x = position->vx;
     y = position->vy;
     z = position->vz;
@@ -633,7 +634,7 @@ HolydramonSpecial3Effect *HolydramonSpecial3Effect_init(HolydramonSpecial3Effect
 
 /* The special move 3 effect's destructor. */
 void HolydramonSpecial3Effect_destroy(Entity *this, s32 flags) {
-    this->vtable = &HOLYDRAMON_SPECIAL3_EFFECT_VTABLE;
+    this->vtable = &HOLYDRAMON_SPECIAL3_EFFECT_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -682,6 +683,7 @@ void HolydramonSpecial3Effect_tick(HolydramonSpecial3Effect *this) {
     this->frames++;
 }
 
+void HolydramonSpecial3Effect_draw(HolydramonSpecial3Effect *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/holydramon", HolydramonSpecial3Effect_draw);
 
 /* The special move 3's start effect (0x34 bytes): special move 3 makes one at frames 0, 2 and 4, at the character. */
@@ -698,7 +700,7 @@ typedef struct HolydramonSpecial3StartEffect {
 HolydramonSpecial3StartEffect *HolydramonSpecial3StartEffect_init(HolydramonSpecial3StartEffect *this,
                                                                   Fighter *fighter) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &HOLYDRAMON_SPECIAL3_START_EFFECT_VTABLE;
+    this->entity.vtable = &HOLYDRAMON_SPECIAL3_START_EFFECT_VTABLE.entries;
     this->fighter = fighter;
     this->frames = 0;
     this->vramY = Fighter_getVramY(fighter);
@@ -707,7 +709,7 @@ HolydramonSpecial3StartEffect *HolydramonSpecial3StartEffect_init(HolydramonSpec
 
 /* The special move 3's start effect's destructor. */
 void HolydramonSpecial3StartEffect_destroy(Entity *this, s32 flags) {
-    this->vtable = &HOLYDRAMON_SPECIAL3_START_EFFECT_VTABLE;
+    this->vtable = &HOLYDRAMON_SPECIAL3_START_EFFECT_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -726,6 +728,7 @@ void HolydramonSpecial3StartEffect_tick(HolydramonSpecial3StartEffect *this) {
     }
 }
 
+void HolydramonSpecial3StartEffect_draw(HolydramonSpecial3StartEffect *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/holydramon", HolydramonSpecial3StartEffect_draw);
 
 /* A hitbox of the special move 2 (one a frame): like SaintGargomon's special move 3 missile, with a flag at 0xBA. */
@@ -754,7 +757,7 @@ HolydramonSpecial2Hitbox *HolydramonSpecial2Hitbox_init(HolydramonSpecial2Hitbox
     entityInit(&this->parts.entity, ENTITY_KIND_FIGHTER_OBJECT);
     Hit_init(&this->parts.base, &fighter->base, 0x2AC0D00, (Vec3 *)velocity, 0);
     this->parts.base.vtable = HOLYDRAMON_SPECIAL2_HITBOX_HIT_VTABLE;
-    this->parts.entity.vtable = &HOLYDRAMON_SPECIAL2_HITBOX_VTABLE;
+    this->parts.entity.vtable = &HOLYDRAMON_SPECIAL2_HITBOX_VTABLE.entries;
     CollisionSphere_init(&this->parts.part, position, 0x80, &this->parts.base);
     v = *velocity;
     v.vx <<= 2;
@@ -798,7 +801,7 @@ void HolydramonSpecial2Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
     this->base.vtable = HOLYDRAMON_SPECIAL2_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &HOLYDRAMON_SPECIAL2_HITBOX_VTABLE;
+    this->entity.vtable = &HOLYDRAMON_SPECIAL2_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -897,6 +900,7 @@ void HolydramonSpecial2Hitbox_tick(HolydramonSpecial2Hitbox *this) {
     }
 }
 
+void HolydramonSpecial2Hitbox_draw(HolydramonSpecial2Hitbox *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/holydramon", HolydramonSpecial2Hitbox_draw);
 
 /* The special move 2's hit effect (made by HolydramonSpecial2Hitbox_hit, one a hit): it stays 24 frames where the
@@ -912,7 +916,7 @@ typedef struct HolydramonSpecial2HitEffect {
 /* Constructs the special move 2's hit effect for fighter, at the opponent's top (Fighter_getOpponentTopPosition). */
 HolydramonSpecial2HitEffect *HolydramonSpecial2HitEffect_init(HolydramonSpecial2HitEffect *this, Fighter *fighter) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &HOLYDRAMON_SPECIAL2_HIT_EFFECT_VTABLE;
+    this->entity.vtable = &HOLYDRAMON_SPECIAL2_HIT_EFFECT_VTABLE.entries;
     Fighter_getOpponentTopPosition(fighter, &this->position);
     this->vramY = Fighter_getVramY(fighter);
     this->frames = 0;
@@ -921,7 +925,7 @@ HolydramonSpecial2HitEffect *HolydramonSpecial2HitEffect_init(HolydramonSpecial2
 
 /* The special move 2's hit effect's destructor. */
 void HolydramonSpecial2HitEffect_destroy(Entity *this, s32 flags) {
-    this->vtable = &HOLYDRAMON_SPECIAL2_HIT_EFFECT_VTABLE;
+    this->vtable = &HOLYDRAMON_SPECIAL2_HIT_EFFECT_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -938,6 +942,7 @@ void HolydramonSpecial2HitEffect_tick(HolydramonSpecial2HitEffect *this) {
     }
 }
 
+void HolydramonSpecial2HitEffect_draw(HolydramonSpecial2HitEffect *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/holydramon", HolydramonSpecial2HitEffect_draw);
 
 /* The special move 2's spark (0x40 bytes, five a hit, made by HolydramonSpecial2Hitbox_hit). */
@@ -955,7 +960,7 @@ typedef struct HolydramonSpecial2Spark {
  * velocity of x and y random in -0x40 to 0x3E (fight's generator). It reads the character's 0x440 twice. */
 HolydramonSpecial2Spark *HolydramonSpecial2Spark_init(HolydramonSpecial2Spark *this, Fighter *fighter, Fight *fight) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &HOLYDRAMON_SPECIAL2_SPARK_VTABLE;
+    this->entity.vtable = &HOLYDRAMON_SPECIAL2_SPARK_VTABLE.entries;
     Fighter_getOpponentTopPosition(fighter, &this->position);
     this->vramY = Fighter_getVramY(fighter);
     this->velocity.vx = ((s32)(mersenneTwisterGenerate(&fight->random) & 0x3F) - 0x20) * 2;
@@ -968,7 +973,7 @@ HolydramonSpecial2Spark *HolydramonSpecial2Spark_init(HolydramonSpecial2Spark *t
 
 /* The special move 2's spark's destructor. */
 void HolydramonSpecial2Spark_destroy(Entity *this, s32 flags) {
-    this->vtable = &HOLYDRAMON_SPECIAL2_SPARK_VTABLE;
+    this->vtable = &HOLYDRAMON_SPECIAL2_SPARK_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1001,15 +1006,133 @@ void HolydramonSpecial2Spark_tick(HolydramonSpecial2Spark *this) {
     }
 }
 
+void HolydramonSpecial2Spark_draw(HolydramonSpecial2Spark *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/holydramon", HolydramonSpecial2Spark_draw);
 
-INCLUDE_RODATA("game/nonmatchings/fighters/holydramon", HOLYDRAMON_SPECIAL3_START_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/holydramon", HOLYDRAMON_SPECIAL3_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/holydramon", HOLYDRAMON_SPECIAL2_SPARK_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/holydramon", HOLYDRAMON_SPECIAL2_HIT_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/holydramon", HOLYDRAMON_SPECIAL2_HITBOX_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/holydramon", HOLYDRAMON_SPECIAL2_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/holydramon", HOLYDRAMON_SPECIAL1_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/holydramon", HOLYDRAMON_SPECIAL1_HITBOX_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/holydramon", HOLYDRAMON_SPECIAL1_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/holydramon", HOLYDRAMON_VTABLE);
+const EntityVtableData HOLYDRAMON_SPECIAL3_START_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, HolydramonSpecial3StartEffect_tick),
+        VTABLE_ENTRY(0, HolydramonSpecial3StartEffect_draw),
+        VTABLE_ENTRY(0, HolydramonSpecial3StartEffect_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData HOLYDRAMON_SPECIAL3_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, HolydramonSpecial3Effect_tick),
+        VTABLE_ENTRY(0, HolydramonSpecial3Effect_draw),
+        VTABLE_ENTRY(0, HolydramonSpecial3Effect_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData HOLYDRAMON_SPECIAL2_SPARK_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, HolydramonSpecial2Spark_tick),
+        VTABLE_ENTRY(0, HolydramonSpecial2Spark_draw),
+        VTABLE_ENTRY(0, HolydramonSpecial2Spark_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData HOLYDRAMON_SPECIAL2_HIT_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, HolydramonSpecial2HitEffect_tick),
+        VTABLE_ENTRY(0, HolydramonSpecial2HitEffect_draw),
+        VTABLE_ENTRY(0, HolydramonSpecial2HitEffect_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry HOLYDRAMON_SPECIAL2_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, HolydramonSpecial2Hitbox_hit),
+    VTABLE_ENTRY(-0x18, HolydramonSpecial2Hitbox_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData HOLYDRAMON_SPECIAL2_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, HolydramonSpecial2Hitbox_tick),
+        VTABLE_ENTRY(0, HolydramonSpecial2Hitbox_draw),
+        VTABLE_ENTRY(0, HolydramonSpecial2Hitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData HOLYDRAMON_SPECIAL1_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, HolydramonSpecial1Effect_tick),
+        VTABLE_ENTRY(0, HolydramonSpecial1Effect_draw),
+        VTABLE_ENTRY(0, HolydramonSpecial1Effect_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry HOLYDRAMON_SPECIAL1_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, HolydramonSpecial1Hitbox_hit),
+    VTABLE_ENTRY(-0x18, HolydramonSpecial1Hitbox_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData HOLYDRAMON_SPECIAL1_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, HolydramonSpecial1Hitbox_tick),
+        VTABLE_ENTRY(0, HolydramonSpecial1Hitbox_draw),
+        VTABLE_ENTRY(0, HolydramonSpecial1Hitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const FighterVtableData HOLYDRAMON_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, Fighter_tick),
+            VTABLE_ENTRY(0, Fighter_draw),
+            VTABLE_ENTRY(0, Holydramon_destroy),
+        },
+        VTABLE_ENTRY(0, Fighter_endMove),
+        VTABLE_ENTRY(0, Fighter_hitOpponent),
+        VTABLE_ENTRY(0, Fighter_handleInput),
+        VTABLE_ENTRY(0, Fighter_intro),
+        VTABLE_ENTRY(0, Fighter_getUp),
+        VTABLE_ENTRY(0, Fighter_walkLeft),
+        VTABLE_ENTRY(0, Fighter_walkRight),
+        VTABLE_ENTRY(0, Fighter_dashLeft),
+        VTABLE_ENTRY(0, Fighter_dashRight),
+        VTABLE_ENTRY(0, Fighter_jump),
+        VTABLE_ENTRY(0, Fighter_crouch),
+        VTABLE_ENTRY(0, Fighter_guard),
+        VTABLE_ENTRY(0, Fighter_crouchGuard),
+        VTABLE_ENTRY(0, Fighter_dizzy),
+        VTABLE_ENTRY(0, Fighter_flinch),
+        VTABLE_ENTRY(0, Fighter_airFlinch),
+        VTABLE_ENTRY(0, Fighter_attack1),
+        VTABLE_ENTRY(0, Fighter_attack2),
+        VTABLE_ENTRY(0, Fighter_attack3),
+        VTABLE_ENTRY(0, Fighter_upAttack),
+        VTABLE_ENTRY(0, Fighter_dashAttack),
+        VTABLE_ENTRY(0, Fighter_crouchAttack),
+        VTABLE_ENTRY(0, Holydramon_throw),
+        VTABLE_ENTRY(0, Holydramon_special1),
+        VTABLE_ENTRY(0, Holydramon_special2),
+        VTABLE_ENTRY(0, Holydramon_special3),
+        VTABLE_ENTRY(0, Fighter_airSpecial3),
+        VTABLE_ENTRY(0, Fighter_airAttack),
+        VTABLE_ENTRY(0, Fighter_airUpAttack),
+        VTABLE_ENTRY(0, Fighter_airSideAttack),
+        VTABLE_ENTRY(0, Holydramon_airSpecial1),
+        VTABLE_ENTRY(0, Holydramon_airSpecial2),
+    },
+    VTABLE_END,
+};

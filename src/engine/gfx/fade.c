@@ -10,7 +10,7 @@
 /* Builds the fade task, with the screen not faded. */
 FadeControl *fadeControlInit(FadeControl *this) {
     taskInit(&this->task, FADE_CONTROL_PRIORITY, "Fade Control");
-    this->task.vtable = &FADE_CONTROL_VTABLE;
+    this->task.vtable = &FADE_CONTROL_VTABLE.entries;
     lerpInit(&this->level, 0);
     return this;
 }
@@ -61,4 +61,12 @@ void fadeControlDestroy(FadeControl *this, s32 flags) {
     taskDestroy(&this->task, flags);
 }
 
-INCLUDE_RODATA("main/nonmatchings/gfx/fade", FADE_CONTROL_VTABLE);
+const TaskVtableData FADE_CONTROL_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        { 0, 0, fadeControlDestroy },
+        { 0, 0, fadeControlDraw },
+        { 0, 0, taskSurvives },
+    },
+    VTABLE_END,
+};

@@ -2,6 +2,8 @@
  * virtual table, the destructor's buffers go through delete[] (g++ tests the pointer before
  * __builtin_vec_delete), and the tick ends with its TextPrinter's destructor. */
 
+/* writes out the virtual table of its header's class */
+#pragma implementation
 #include "common.h"
 #include <libetc.h>
 #include "engine/cd/read.h"
@@ -22,17 +24,16 @@
 #include "vtable.h"
 
 EXTERN_C_BEGIN
-/* the path of the credits' text, a pointer to the "/credit.txt" kept after STR_CREDITS_TASK_NAME */
-extern char *CREDITS_TEXT_PATH;
+/* creditsTaskInit's strings, named: "no name" comes before CREDITS_TEXT_PATH's string, which a function's literal
+ * would not. */
+extern const char STR_CREDITS_TASK_NAME[] = "no name";
 
-/* creditsTaskInit's strings, kept as data: "no name" is followed by the "/credit.txt" of CREDITS_TEXT_PATH, and
- * "/title/credit.tim" by four zero bytes nothing reads, neither of which the literals of a C function give. */
-INCLUDE_RODATA("title/nonmatchings/credits", STR_CREDITS_TASK_NAME);
-extern char STR_CREDITS_TASK_NAME[]; /* "no name" */
-INCLUDE_RODATA("title/nonmatchings/credits", PATH_CREDIT_K15);
-extern char PATH_CREDIT_K15[]; /* "/credit.k15" */
-INCLUDE_RODATA("title/nonmatchings/credits", PATH_CREDIT_TIM);
-extern char PATH_CREDIT_TIM[]; /* "/title/credit.tim" */
+/* the credits' text, and the path the task reads it through */
+extern const char PATH_CREDIT_TXT[] = "/credit.txt";
+char *CREDITS_TEXT_PATH = (char *)PATH_CREDIT_TXT;
+
+extern const char PATH_CREDIT_K15[] = "/credit.k15";
+extern const char PATH_CREDIT_TIM[] = "/title/credit.tim";
 
 s32 creditsCountLines(const u8 *text);
 void splitLines(u8 **lines, u8 *text);
@@ -46,7 +47,7 @@ EXTERN_C_END
 
 /* The credits' task: a 512 by 240 black screen, the text of CREDITS_TEXT_PATH cut into lines, the font
  * /credit.k15 and the pictures of /title/credit.tim, a fade in over 90 frames and music track 16 from its start. */
-CreditsTask::CreditsTask(struct SystemContext *context) : Task(0, STR_CREDITS_TASK_NAME) {
+CreditsTask::CreditsTask(struct SystemContext *context) : Task(0, (char *)STR_CREDITS_TASK_NAME) {
     Display *display;
     u32 size;
     u32 *tims;
@@ -63,10 +64,10 @@ CreditsTask::CreditsTask(struct SystemContext *context) : Task(0, STR_CREDITS_TA
     this->lineCount = creditsCountLines(this->text);
     this->lines = new u8 *[this->lineCount];
     splitLines(this->lines, this->text);
-    this->fontData = (u16 *)loadFile(PATH_CREDIT_K15);
+    this->fontData = (u16 *)loadFile((char *)PATH_CREDIT_K15);
     this->font = fontInit((Font *)operatorNew(sizeof(Font)), this->fontData);
     cacheReset(&getFontCache()->cache);
-    tims = (u32 *)loadFile(PATH_CREDIT_TIM);
+    tims = (u32 *)loadFile((char *)PATH_CREDIT_TIM);
     setTimClutsStp(tims);
     uploadTims(tims);
     mainHeapFree(tims);
@@ -341,4 +342,3 @@ void CreditsTask::update(s32 arg) {
     tick(arg);
 }
 
-INCLUDE_RODATA("title/nonmatchings/credits", _vt.11CreditsTask);

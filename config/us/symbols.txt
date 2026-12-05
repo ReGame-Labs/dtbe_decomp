@@ -68,6 +68,8 @@ STATIC_DESTRUCTORS = 0x80010014;
 BUILD_NAME = 0x80010028;
 STR_ASCII_TIM = 0x80010038;
 STR_SYSTEM_TIM = 0x80010044;
+STR_EXEC_PATH_FORMAT = 0x80019158;
+STR_LOAD_EXEC_LOG = 0x80019164;
 STR_NOT_ENOUGH_MEMORY = 0x80019174;
 STR_DIE_CALLED_AT = 0x800191B4;
 initOrDestroyGlobals = 0x8001AE18; // type:func
@@ -118,7 +120,7 @@ handleTableCountFree = 0x80036FE0; // type:func
 OUT_OF_MEMORY_FORMAT = 0x8005FDEC;
 DIE_DISPENV = 0x8005FDF0;
 VFS_PATH = 0x80064134;
-VFS_MOUNT_POINT = 0x8006413C;
+VFS_MOUNT_POINT = 0x8006413C; // size:0x2
 STACK_SIZE = 0x80064140;
 RAM_SIZE = 0x80064144;
 CURRENT_THREAD = 0x800641A0;
@@ -671,6 +673,7 @@ buildPolyGT3 = 0x800330C8; // type:func
 DEFAULT_TEX_WINDOW = 0x80064328;
 
 // src/engine/math/
+STR_VEC_PRINT_FORMAT = 0x80010928; // size:0x11
 ARC_COS_TABLE = 0x8001493C;
 matrixPrint = 0x80023470; // type:func
 svecPrint = 0x800234EC; // type:func
@@ -926,10 +929,12 @@ SOUND_SYSTEM = 0x80116690;
 SOUND_EFFECT_HANDLES = 0x80116BB8;
 
 // src/engine/cd/
-STR_CDFS_INVALID_VFS_FILE = 0x8001940C;
+STR_CDFS_INVALID_VFS_FILE = 0x8001940C; // size:0x19
+STR_CDFS_VFS_MOUNTED = 0x80019428; // size:0x22
 STR_CDFS_FILE_NOT_FOUND = 0x80019480;
 STR_CDFS_OFFSET_SIZE_OVER = 0x8001949C;
 STR_CDFSXA_SYSTEM_OFF = 0x80019500;
+STR_CDFSXA_XAP_READ_ERROR = 0x8001952C; // size:0x19
 loadCompressedFileInto = 0x80027A0C; // type:func
 uploadTim = 0x80027AB0; // type:func
 uploadTims = 0x80027B20; // type:func
@@ -1377,6 +1382,14 @@ D_80018D00 = 0x80018D00; // size:0x4 force_not_migration:True
 // zeros after convertHsvToRgb's jump table, up to color_shift's D_80019350:
 // not the C's (its jump table is 7 words), what they are is not known
 D_80019344 = 0x80019344; // size:0xC force_not_migration:True
+// the last strings of their files' small data, literals of the C: sized to their text, as objdiff compares
+// a section up to the end of its last sized symbol and the C's object ends right after the literal
+D_80064350 = 0x80064350; // size:0x5
+D_800643B4 = 0x800643B4; // size:0x6
+// system_menu's file statics "PAD" and "COM", which a table of small data points at: local, like the C's, so
+// that the table's words hold their offsets in the section as the C's do
+PAD_NAME = 0x80064230; // visibility:local
+COMPUTER_NAME = 0x80064234; // visibility:local
 
 // the game's heaps
 DEBUG_HEAP = 0x80114748; // size:0x10

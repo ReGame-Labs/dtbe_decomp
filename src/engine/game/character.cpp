@@ -101,7 +101,7 @@ Chara *charaFindSameId(Chara *chara) {
 
 /* Sets where the textures go (player 1 puts them in the lower half of VRAM)
  * and the tint they get. */
-void charaSetPlayerTint(Chara *chara, s32 player, HsvColor *tint) {
+void charaSetPlayerTint(Chara *chara, s32 player, const HsvColor *tint) {
     chara->lowerHalf = player == 1;
     chara->tint = *tint;
 }

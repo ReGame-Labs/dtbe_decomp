@@ -59,7 +59,8 @@ typedef struct {
 
 /* a log message, a rodata file of its own: it sits before an earlier
  * function's rodata */
-extern char STR_CDFS_INVALID_VFS_FILE[]; /* "CDFS: Invalid VFS file.\n" */
+extern const char STR_CDFS_INVALID_VFS_FILE[]; /* "CDFS: Invalid VFS file.\n" */
+extern const char STR_CDFS_VFS_MOUNTED[]; /* "CDFS: VFS has been mounted on %s\n" */
 
 s32 initCdfs(s32 noInit);
 void skipCdfsHook(void);

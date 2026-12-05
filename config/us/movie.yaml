@@ -58,6 +58,6 @@ segments:
       - [0x64, rodata, psyq/libpress]
       - [0xB4, cpp, movie]
       - [0xEB0, asm, psyq/libpress]
-      - [0x19B0, data, movie]
+      - [0x19B0, .data, movie]
       - [0x19B4, data, psyq/libpress]
   - [0x2944]

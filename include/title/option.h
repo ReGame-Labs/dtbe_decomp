@@ -4,8 +4,8 @@
 /* The options' rows, the button menu and the options' task (title/option.cpp). */
 
 #ifdef __cplusplus
-/* Their virtual tables stay in the overlay's assembly (.rodata), so option.cpp
- * writes none of them out. */
+/* option.cpp writes their virtual tables out (#pragma implementation): g++ puts
+ * them after the file's code in the reverse order of the classes here. */
 #pragma interface
 #endif
 
@@ -27,9 +27,24 @@
 /* A row of the options' menus: its label image drawn at its row, blinking while it is current; it reads and
  * writes the save option of its row (refresh, apply). The other rows derive from it; Stepper is its virtual
  * base, reached through the pointer at 0x00 and placed after the members of the most derived class. */
+/* The options' task "Option", like main_menu.c's MainMenuTask with a frame count at 0x2C: its thread runs the
+ * options' menu over the background. */
+class OptionTask : public Task {
+public:
+    /* 0x20 */ Thread thread;
+    /* 0x2C */ s32 frame;
+    /* 0x30 */ u8 menu[0x44]; /* a StepperGroup: the options' menu */
+    /* 0x74 */ Sprite background;
+
+    OptionTask() __asm__("optionTaskInit");
+    ~OptionTask();
+    void run() __asm__("OptionTask_run");
+    void update(s32 arg) __asm__("OptionTask_update");
+};
+
 class OptionItem : public virtual Stepper {
 public:
-    /* 0x04 */ TitleImage *image;
+    /* 0x04 */ const TitleImage *image;
     /* 0x08 */ s32 blink; /* the blink's angle; 0 while the item is not active */
 
     void stepUp(s32 arg, s32 held, u32 buttons) __asm__("OptionItem_stepUp");
@@ -38,7 +53,7 @@ public:
     void apply() __asm__("OptionItem_apply");
     void focus(s32 arg) __asm__("OptionItem_focus");
     s32 cancel(s32 arg, s32 held, s32 own) __asm__("OptionItem_cancel");
-    OptionItem(TitleImage *image) __asm__("OptionItem_init");
+    OptionItem(const TitleImage *image) __asm__("OptionItem_init");
     s32 confirm(s32 arg, s32 held, s32 own) __asm__("OptionItem_confirm");
     s32 input(s32 arg, s32 held, u32 buttons) __asm__("OptionItem_input");
     s32 getBrightness(s32 isCurrent) __asm__("OptionItem_getBrightness");
@@ -50,9 +65,9 @@ public:
  * two ON/OFF options and the vibration. */
 class OptionChoiceItem : public OptionItem {
 public:
-    /* 0x0C */ TitleImage **images; /* one per value */
+    /* 0x0C */ const TitleImage *const *images; /* one per value */
 
-    OptionChoiceItem(TitleImage *image, TitleImage **images, s32 count) __asm__("OptionChoiceItem_init");
+    OptionChoiceItem(const TitleImage *image, const TitleImage *const *images, s32 count) __asm__("OptionChoiceItem_init");
     void draw(s32 ot, s32 isCurrent, s32 active) __asm__("OptionChoiceItem_draw");
     s32 confirm(s32 arg, s32 held, s32 own) __asm__("OptionChoiceItem_confirm");
     ~OptionChoiceItem();
@@ -66,7 +81,7 @@ public:
     /* 0x10 */ Task *task;
     /* 0x14 */ u32 taskHandle; /* the task's handle, in TASK_HANDLES */
 
-    OptionMemoryCardItem(TitleImage *image, s32 mode) __asm__("OptionMemoryCardItem_init");
+    OptionMemoryCardItem(const TitleImage *image, s32 mode) __asm__("OptionMemoryCardItem_init");
     s32 confirm(s32 arg, s32 held, s32 own) __asm__("OptionMemoryCardItem_confirm");
     s32 input(s32 arg, s32 held, u32 buttons) __asm__("OptionMemoryCardItem_input");
     s32 cancel(s32 arg, s32 held, s32 own) __asm__("OptionMemoryCardItem_cancel");
@@ -82,7 +97,7 @@ public:
     /* 0x18 */ s32 keptY;
     /* 0x1C */ s32 moving;  /* the screen is being moved (confirm without own) */
 
-    OptionScreenItem(TitleImage *image) __asm__("OptionScreenItem_init");
+    OptionScreenItem(const TitleImage *image) __asm__("OptionScreenItem_init");
     void refresh(s32 arg) __asm__("OptionScreenItem_refresh");
     s32 cancel(s32 arg, s32 held, s32 own) __asm__("OptionScreenItem_cancel");
     s32 confirm(s32 arg, s32 held, s32 own) __asm__("OptionScreenItem_confirm");
@@ -96,7 +111,7 @@ class OptionCodeItem : public OptionItem {
 public:
     /* 0x0C */ NameEntry entry;
 
-    OptionCodeItem(TitleImage *image) __asm__("OptionCodeItem_init");
+    OptionCodeItem(const TitleImage *image) __asm__("OptionCodeItem_init");
     s32 confirm(s32 arg, s32 held, s32 own) __asm__("OptionCodeItem_confirm");
     s32 input(s32 arg, s32 held, u32 buttons) __asm__("OptionCodeItem_input");
     void draw(s32 ot, s32 isCurrent, s32 active) __asm__("OptionCodeItem_draw");
@@ -107,7 +122,7 @@ public:
 /* The button menu's row that puts the buttons back to the defaults. */
 class OptionResetButtonsItem : public OptionItem {
 public:
-    OptionResetButtonsItem(TitleImage *image) __asm__("OptionResetButtonsItem_init");
+    OptionResetButtonsItem(const TitleImage *image) __asm__("OptionResetButtonsItem_init");
     s32 confirm(s32 arg, s32 held, s32 own) __asm__("OptionResetButtonsItem_confirm");
     ~OptionResetButtonsItem();
 };
@@ -119,7 +134,7 @@ public:
     /* 0x0C */ s32 editing;  /* confirm without own started a change */
     /* 0x10 */ s32 slots[2]; /* by player, while editing */
 
-    OptionButtonItem(TitleImage *image) __asm__("OptionButtonItem_init");
+    OptionButtonItem(const TitleImage *image) __asm__("OptionButtonItem_init");
     s32 confirm(s32 arg, s32 held, s32 own) __asm__("OptionButtonItem_confirm");
     s32 cancel(s32 arg, s32 held, s32 own) __asm__("OptionButtonItem_cancel");
     void refresh(s32 arg) __asm__("OptionButtonItem_refresh");
@@ -133,28 +148,13 @@ public:
  * override, mostly by calling StepperGroup's. */
 class OptionButtonMenu : public StepperGroup, public OptionItem {
 public:
-    OptionButtonMenu(TitleImage *image) __asm__("OptionButtonMenu_init");
+    OptionButtonMenu(const TitleImage *image) __asm__("OptionButtonMenu_init");
     ~OptionButtonMenu();
     s32 confirm(s32 arg, s32 held, s32 own) __asm__("OptionButtonMenu_confirm");
     s32 input(s32 arg, s32 held, u32 buttons) __asm__("OptionButtonMenu_input");
     void draw(s32 ot, s32 isCurrent, s32 active) __asm__("OptionButtonMenu_draw");
     s32 cancel(s32 arg, s32 held, s32 own) __asm__("OptionButtonMenu_cancel");
     void refresh(s32 arg) __asm__("OptionButtonMenu_refresh");
-};
-
-/* The options' task "Option", like main_menu.c's MainMenuTask with a frame count at 0x2C: its thread runs the
- * options' menu over the background. */
-class OptionTask : public Task {
-public:
-    /* 0x20 */ Thread thread;
-    /* 0x2C */ s32 frame;
-    /* 0x30 */ u8 menu[0x44]; /* a StepperGroup: the options' menu */
-    /* 0x74 */ Sprite background;
-
-    OptionTask() __asm__("optionTaskInit");
-    ~OptionTask();
-    void run() __asm__("OptionTask_run");
-    void update(s32 arg) __asm__("OptionTask_update");
 };
 
 #endif /* __cplusplus */
@@ -174,8 +174,8 @@ extern s32 OPTION_ROW_OFFSET;
 
 s32 getOptionRowX(s32 index);
 s32 getOptionRowY(s32 index);
-SprtColorWords *optionDrawImage(u_long *ot, s32 x, s32 y, TitleImage *image);
-SprtColorWords *optionDrawImageCell(u_long *ot, s32 x, s32 y, TitleImage *image, s32 index);
+SprtColorWords *optionDrawImage(u_long *ot, s32 x, s32 y, const TitleImage *image);
+SprtColorWords *optionDrawImageCell(u_long *ot, s32 x, s32 y, const TitleImage *image, s32 index);
 
 EXTERN_C_END
 

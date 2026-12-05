@@ -21,6 +21,13 @@ typedef struct EntityVtable {
     /* 0x18 */ VtableEntry destroy; /* (Entity *, s32 flags) */
 } EntityVtable;
 
+/* an Entity virtual table as defined in C: the entries its objects point at, then the zero entry g++ ends
+ * a virtual table with */
+typedef struct EntityVtableData {
+    /* 0x00 */ EntityVtable entries;
+    /* 0x20 */ VtableEntry end;
+} EntityVtableData;
+
 /* Something kept in an EntityGroup, allocated from its own heap (ENTITY_HEAP)
  * and known by a handle in ENTITY_HANDLES. */
 typedef struct Entity {
@@ -28,7 +35,7 @@ typedef struct Entity {
     /* 0x08 */ u32 handle;
     /* 0x0C */ struct EntityGroup *group;
     /* 0x10 */ s32 kind; /* ENTITY_KIND_*, or 0 */
-    /* 0x14 */ EntityVtable *vtable;
+    /* 0x14 */ const EntityVtable *vtable;
 } Entity;
 
 /* An entity's kind, given to entityInit by the class family that constructs
@@ -52,7 +59,7 @@ extern Heap ENTITY_HEAP;
 extern HandleTable *ENTITY_HANDLES;
 
 /* the virtual table of Entity */
-extern EntityVtable ENTITY_VTABLE;
+extern const EntityVtableData ENTITY_VTABLE;
 
 void initEntityHeap(s32 size, void *base, HandleTable *handles);
 Entity *entityInit(Entity *entity, s32 kind);

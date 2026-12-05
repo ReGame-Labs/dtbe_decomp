@@ -34,21 +34,21 @@ void lightsReset(Lights *this) {
 }
 
 /* Sets the color of light 0. */
-void lightsSetColor0(Lights *this, VECTOR *color) {
+void lightsSetColor0(Lights *this, const VECTOR *color) {
     this->color.m.m[0][0] = color->vx;
     this->color.m.m[1][0] = color->vy;
     this->color.m.m[2][0] = color->vz;
 }
 
 /* Sets the color of light 1. */
-void lightsSetColor1(Lights *this, VECTOR *color) {
+void lightsSetColor1(Lights *this, const VECTOR *color) {
     this->color.m.m[0][1] = color->vx;
     this->color.m.m[1][1] = color->vy;
     this->color.m.m[2][1] = color->vz;
 }
 
 /* Sets the color of light 2. */
-void lightsSetColor2(Lights *this, VECTOR *color) {
+void lightsSetColor2(Lights *this, const VECTOR *color) {
     this->color.m.m[0][2] = color->vx;
     this->color.m.m[1][2] = color->vy;
     this->color.m.m[2][2] = color->vz;
@@ -66,7 +66,7 @@ s32 convertColorComponent(s32 value) {
 }
 
 /* Sets the back color. */
-void lightsSetBackColor(Lights *this, VECTOR *color) {
+void lightsSetBackColor(Lights *this, const VECTOR *color) {
     this->color.m.t[0] = convertColorComponent(color->vx);
     this->color.m.t[1] = convertColorComponent(color->vy);
     this->color.m.t[2] = convertColorComponent(color->vz);
@@ -74,7 +74,7 @@ void lightsSetBackColor(Lights *this, VECTOR *color) {
 
 /* Points light 0 in direction: its row of the light matrix is the unit
  * vector the other way, towards the light. */
-void lightsSetDirection0(Lights *this, VECTOR *direction) {
+void lightsSetDirection0(Lights *this, const VECTOR *direction) {
     VECTOR unit;
 
     vecNormalize(&unit, direction);
@@ -106,7 +106,7 @@ INCLUDE_RODATA("main/nonmatchings/gfx/lights", AXIS_Z);
 INCLUDE_RODATA("main/nonmatchings/gfx/lights", SQUARE_CORNERS);
 
 /* Points light 1 in direction (see lightsSetDirection0). */
-void lightsSetDirection1(Lights *this, VECTOR *direction) {
+void lightsSetDirection1(Lights *this, const VECTOR *direction) {
     VECTOR unit;
 
     vecNormalize(&unit, direction);
@@ -116,7 +116,7 @@ void lightsSetDirection1(Lights *this, VECTOR *direction) {
 }
 
 /* Points light 2 in direction (see lightsSetDirection0). */
-void lightsSetDirection2(Lights *this, VECTOR *direction) {
+void lightsSetDirection2(Lights *this, const VECTOR *direction) {
     VECTOR unit;
 
     vecNormalize(&unit, direction);

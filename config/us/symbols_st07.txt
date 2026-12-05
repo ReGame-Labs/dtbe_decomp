@@ -53,5 +53,5 @@ St07Board_destroy = 0x800D5C94; // type:func
 St07Board_tick = 0x800D5CE8; // type:func
 St07Board_draw = 0x800D5DDC; // type:func
 BallShootController_destroy = 0x800D60E4; // type:func
-D_800D5E24 = 0x800D6104;
-D_800D5E64 = 0x800D6144;
+ST07_BOARD_TOP_POINTS = 0x800D6104;
+ST07_BOARD_BOTTOM_POINTS = 0x800D6144;

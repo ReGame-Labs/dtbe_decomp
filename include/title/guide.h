@@ -3,7 +3,7 @@
 
 /* The guide's task (title/guide.cpp, C++ only). */
 
-/* GuideLogoTask's virtual table stays in the overlay's assembly (.rodata), so guide.cpp writes it out nowhere. */
+/* guide.cpp writes GuideLogoTask's virtual table out (#pragma implementation), after its code. */
 #pragma interface
 
 #include "common.h"

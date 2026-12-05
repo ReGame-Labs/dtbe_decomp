@@ -63,12 +63,12 @@ void cameraDestroy(Camera *this, s32 flags) {
 INCLUDE_ASM("main/nonmatchings/gfx/camera", cameraReset);
 
 /* Sets the color of light 0. */
-void cameraSetLightColor0(Camera *this, VECTOR *color) {
+void cameraSetLightColor0(Camera *this, const VECTOR *color) {
     lightsSetColor0(this->lights, color);
 }
 
 /* Sets the color of light 1. */
-void cameraSetLightColor1(Camera *this, VECTOR *color) {
+void cameraSetLightColor1(Camera *this, const VECTOR *color) {
     lightsSetColor1(this->lights, color);
 }
 
@@ -77,7 +77,7 @@ void cameraSetLightColor1(Camera *this, VECTOR *color) {
 INCLUDE_ASM("main/nonmatchings/gfx/camera", cameraSetLightColor2);
 
 /* Sets the back color. */
-void cameraSetBackColor(Camera *this, VECTOR *color) {
+void cameraSetBackColor(Camera *this, const VECTOR *color) {
     lightsSetBackColor(this->lights, color);
 }
 

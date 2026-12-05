@@ -162,3 +162,5 @@ func_800D8158 St03HitEffect_tick
 func_800D8224 St03HitEffect_draw
 func_800D8DAC St03HitEffect_destroy
 D_800D3A88 ST03_HIT_EFFECT_CORNERS
+# the .data, in C since rx1
+D_800D8E3C ST03_CYCLE_COLORS

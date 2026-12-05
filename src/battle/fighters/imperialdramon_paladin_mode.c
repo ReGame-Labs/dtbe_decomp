@@ -37,11 +37,11 @@ typedef struct ImperialdramonPaladinModeSpecial3Hitbox {
 
 ImperialdramonPaladinModeIntroEffect *ImperialdramonPaladinModeIntroEffect_init(
     ImperialdramonPaladinModeIntroEffect *this, Fighter *fighter, Vec3 *position);
-extern TrailPoint D_800694B4[];
-extern EntityVtable IMPERIALDRAMON_PALADIN_MODE_INTRO_EFFECT_VTABLE;
-extern VtableEntry IMPERIALDRAMON_PALADIN_MODE_SPECIAL3_HITBOX_HIT_VTABLE[];
-extern EntityVtable IMPERIALDRAMON_PALADIN_MODE_SPECIAL3_HITBOX_VTABLE;
-extern EntityVtable IMPERIALDRAMON_PALADIN_MODE_VTABLE;
+extern const TrailPoint D_800694B4[];
+extern const EntityVtableData IMPERIALDRAMON_PALADIN_MODE_INTRO_EFFECT_VTABLE;
+extern const VtableEntry IMPERIALDRAMON_PALADIN_MODE_SPECIAL3_HITBOX_HIT_VTABLE[];
+extern const EntityVtableData IMPERIALDRAMON_PALADIN_MODE_SPECIAL3_HITBOX_VTABLE;
+extern const FighterVtableData IMPERIALDRAMON_PALADIN_MODE_VTABLE;
 void ImperialdramonPaladinMode_spawnSpecial3Hitbox(Fighter *this);
 void ImperialdramonPaladinMode_spawnSpecial3Trail(Fighter *this);
 ImperialdramonPaladinModeSpecial3Hitbox *ImperialdramonPaladinModeSpecial3Hitbox_init(
@@ -50,13 +50,13 @@ ImperialdramonPaladinModeSpecial3Hitbox *ImperialdramonPaladinModeSpecial3Hitbox
 /* Builds Imperialdramon Paladin Mode: an Imperialdramon with its own vtable. */
 Imperialdramon *ImperialdramonPaladinMode_init(Imperialdramon *this) {
     Imperialdramon_init(this);
-    this->base.entity.vtable = &IMPERIALDRAMON_PALADIN_MODE_VTABLE;
+    this->base.entity.vtable = &IMPERIALDRAMON_PALADIN_MODE_VTABLE.entries.entity;
     return this;
 }
 
 /* Imperialdramon Paladin Mode's destructor. */
 void ImperialdramonPaladinMode_destroy(Entity *this, s32 flags) {
-    this->vtable = &IMPERIALDRAMON_PALADIN_MODE_VTABLE;
+    this->vtable = &IMPERIALDRAMON_PALADIN_MODE_VTABLE.entries.entity;
     Imperialdramon_destroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -152,7 +152,10 @@ void ImperialdramonPaladinMode_spawnSpecial3Hitbox(Fighter *this) {
     Fighter_addEntity(this, child);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon_paladin_mode", D_800694B4);
+const TrailPoint D_800694B4[] = {
+    { 1, { 0, 0, 0, 0 }, { 0x80, 0x80, 0xFF, 0x00 } },
+    { 1, { 0, 0x300, 0, 0 }, { 0x64, 0x64, 0x80, 0x00 } },
+};
 
 /* Spawns the special move 3's trail (Trail_init with the table D_800694B4). */
 void ImperialdramonPaladinMode_spawnSpecial3Trail(Fighter *this) {
@@ -171,7 +174,7 @@ ImperialdramonPaladinModeSpecial3Hitbox *ImperialdramonPaladinModeSpecial3Hitbox
     entityInit(&this->parts.entity, 0x30000);
     Hit_init(&this->parts.base, fighter, 0x45B03D00, velocity, 1);
     this->parts.base.vtable = IMPERIALDRAMON_PALADIN_MODE_SPECIAL3_HITBOX_HIT_VTABLE;
-    this->parts.entity.vtable = &IMPERIALDRAMON_PALADIN_MODE_SPECIAL3_HITBOX_VTABLE;
+    this->parts.entity.vtable = &IMPERIALDRAMON_PALADIN_MODE_SPECIAL3_HITBOX_VTABLE.entries;
     CollisionSphere_init(&this->parts.part, position, 0xFF, &this->parts.base);
     {
         s32 y, x, z;
@@ -224,7 +227,7 @@ void ImperialdramonPaladinModeSpecial3Hitbox_destroy(UnkPartsEntity38 *this, s32
     ListNode *node;
 
     this->base.vtable = IMPERIALDRAMON_PALADIN_MODE_SPECIAL3_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &IMPERIALDRAMON_PALADIN_MODE_SPECIAL3_HITBOX_VTABLE;
+    this->entity.vtable = &IMPERIALDRAMON_PALADIN_MODE_SPECIAL3_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -239,10 +242,8 @@ void ImperialdramonPaladinModeSpecial3Hitbox_destroy(UnkPartsEntity38 *this, s32
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon_paladin_mode", D_800694E4);
-
 /* the offset from node 1 where the special move 3's hitbox sits */
-extern VECTOR D_800694E4;
+const VECTOR D_800694E4 = { 0x2E, 0x180, 1, 0x1000 };
 
 /* Grows the length (unless 0x8C is set) into the second quad's last two corners, follows the fighter's node 1 with
  * the sphere, enables the sphere at frame 20 and deletes the hitbox after frame 50. US also clears the fighter's
@@ -325,6 +326,7 @@ void ImperialdramonPaladinModeSpecial3Hitbox_hit(ImperialdramonPaladinModeSpecia
     }
 }
 
+void ImperialdramonPaladinModeSpecial3Hitbox_draw(ImperialdramonPaladinModeSpecial3Hitbox *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/imperialdramon_paladin_mode", ImperialdramonPaladinModeSpecial3Hitbox_draw);
 
 /* Builds the intro's effect on the fighter: the base quad, and the second quad still flat at the base's far end. The
@@ -335,7 +337,7 @@ ImperialdramonPaladinModeIntroEffect *ImperialdramonPaladinModeIntroEffect_init(
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &IMPERIALDRAMON_PALADIN_MODE_INTRO_EFFECT_VTABLE;
+    this->entity.vtable = &IMPERIALDRAMON_PALADIN_MODE_INTRO_EFFECT_VTABLE.entries;
     this->vramY = Fighter_getVramY(fighter);
     this->fighter = fighter;
     this->quads[0][0].vx = this->quads[0][1].vx = this->quads[0][2].vx = this->quads[0][3].vx = 0;
@@ -362,7 +364,7 @@ ImperialdramonPaladinModeIntroEffect *ImperialdramonPaladinModeIntroEffect_init(
 
 /* The intro effect's destructor. */
 void ImperialdramonPaladinModeIntroEffect_destroy(Entity *this, s32 flags) {
-    this->vtable = &IMPERIALDRAMON_PALADIN_MODE_INTRO_EFFECT_VTABLE;
+    this->vtable = &IMPERIALDRAMON_PALADIN_MODE_INTRO_EFFECT_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -393,12 +395,88 @@ void ImperialdramonPaladinModeIntroEffect_tick(ImperialdramonPaladinModeIntroEff
     }
 }
 
+void ImperialdramonPaladinModeIntroEffect_draw(ImperialdramonPaladinModeIntroEffect *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/imperialdramon_paladin_mode", ImperialdramonPaladinModeIntroEffect_draw);
 
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon_paladin_mode",
-               IMPERIALDRAMON_PALADIN_MODE_INTRO_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon_paladin_mode",
-               IMPERIALDRAMON_PALADIN_MODE_SPECIAL3_HITBOX_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon_paladin_mode",
-               IMPERIALDRAMON_PALADIN_MODE_SPECIAL3_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon_paladin_mode", IMPERIALDRAMON_PALADIN_MODE_VTABLE);
+const EntityVtableData IMPERIALDRAMON_PALADIN_MODE_INTRO_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, ImperialdramonPaladinModeIntroEffect_tick),
+        VTABLE_ENTRY(0, ImperialdramonPaladinModeIntroEffect_draw),
+        VTABLE_ENTRY(0, ImperialdramonPaladinModeIntroEffect_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry IMPERIALDRAMON_PALADIN_MODE_SPECIAL3_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, ImperialdramonPaladinModeSpecial3Hitbox_hit),
+    VTABLE_ENTRY(-0x18, ImperialdramonPaladinModeSpecial3Hitbox_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData IMPERIALDRAMON_PALADIN_MODE_SPECIAL3_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, ImperialdramonPaladinModeSpecial3Hitbox_tick),
+        VTABLE_ENTRY(0, ImperialdramonPaladinModeSpecial3Hitbox_draw),
+        VTABLE_ENTRY(0, ImperialdramonPaladinModeSpecial3Hitbox_destroy),
+    },
+    VTABLE_END,
+};
+/* the methods of other classes these virtual tables keep */
+void Imperialdramon_airSpecial1(Fighter *this, s32 frame);
+void Imperialdramon_airUpAttack(Fighter *this, s32 frame);
+void Imperialdramon_attack1(Fighter *this, s32 frame);
+void Imperialdramon_attack2(Fighter *this, s32 frame);
+void Imperialdramon_attack3(Fighter *this, s32 frame);
+void Imperialdramon_dashAttack(Fighter *this, s32 frame);
+void Imperialdramon_endMove(Imperialdramon *this);
+void Imperialdramon_special1(Fighter *this, s32 frame);
+void Imperialdramon_special2(Fighter *this, s32 frame);
+void Imperialdramon_throw(Fighter *this, s32 frame);
+void Imperialdramon_upAttack(Fighter *this, s32 frame);
+
+const FighterVtableData IMPERIALDRAMON_PALADIN_MODE_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, Fighter_tick),
+            VTABLE_ENTRY(0, Fighter_draw),
+            VTABLE_ENTRY(0, ImperialdramonPaladinMode_destroy),
+        },
+        VTABLE_ENTRY(0, Imperialdramon_endMove),
+        VTABLE_ENTRY(0, Fighter_hitOpponent),
+        VTABLE_ENTRY(0, Fighter_handleInput),
+        VTABLE_ENTRY(0, ImperialdramonPaladinMode_intro),
+        VTABLE_ENTRY(0, Fighter_getUp),
+        VTABLE_ENTRY(0, Fighter_walkLeft),
+        VTABLE_ENTRY(0, Fighter_walkRight),
+        VTABLE_ENTRY(0, Fighter_dashLeft),
+        VTABLE_ENTRY(0, Fighter_dashRight),
+        VTABLE_ENTRY(0, Fighter_jump),
+        VTABLE_ENTRY(0, Fighter_crouch),
+        VTABLE_ENTRY(0, Fighter_guard),
+        VTABLE_ENTRY(0, Fighter_crouchGuard),
+        VTABLE_ENTRY(0, Fighter_dizzy),
+        VTABLE_ENTRY(0, Fighter_flinch),
+        VTABLE_ENTRY(0, Fighter_airFlinch),
+        VTABLE_ENTRY(0, Imperialdramon_attack1),
+        VTABLE_ENTRY(0, Imperialdramon_attack2),
+        VTABLE_ENTRY(0, Imperialdramon_attack3),
+        VTABLE_ENTRY(0, Imperialdramon_upAttack),
+        VTABLE_ENTRY(0, Imperialdramon_dashAttack),
+        VTABLE_ENTRY(0, Fighter_crouchAttack),
+        VTABLE_ENTRY(0, Imperialdramon_throw),
+        VTABLE_ENTRY(0, Imperialdramon_special1),
+        VTABLE_ENTRY(0, Imperialdramon_special2),
+        VTABLE_ENTRY(0, ImperialdramonPaladinMode_special3),
+        VTABLE_ENTRY(0, Fighter_airSpecial3),
+        VTABLE_ENTRY(0, Fighter_airAttack),
+        VTABLE_ENTRY(0, Imperialdramon_airUpAttack),
+        VTABLE_ENTRY(0, Fighter_airSideAttack),
+        VTABLE_ENTRY(0, Imperialdramon_airSpecial1),
+        VTABLE_ENTRY(0, Fighter_airSpecial2),
+    },
+    VTABLE_END,
+};

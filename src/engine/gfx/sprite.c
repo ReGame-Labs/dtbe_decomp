@@ -17,7 +17,7 @@ Sprite *spriteInit(Sprite *this) {
 
 /* Builds a sprite of the texture of a TIM, loading it into VRAM first if
  * asked. */
-Sprite *spriteInitFromTim(Sprite *this, TIM_IMAGE *tim, s32 load) {
+Sprite *spriteInitFromTim(Sprite *this, const TIM_IMAGE *tim, s32 load) {
     this->x = 0;
     this->y = 0;
     this->color = SPRITE_COLOR_NEUTRAL;
@@ -28,7 +28,7 @@ Sprite *spriteInitFromTim(Sprite *this, TIM_IMAGE *tim, s32 load) {
 }
 
 /* Takes the texture of a TIM, loading it into VRAM first if asked. */
-void spriteSetTim(Sprite *this, TIM_IMAGE *tim, s32 load) {
+void spriteSetTim(Sprite *this, const TIM_IMAGE *tim, s32 load) {
     RECT pieces[SPRITE_PIECE_MAX];
     RECT *copy;
     s32 count;

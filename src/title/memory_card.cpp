@@ -47,9 +47,6 @@ extern u8 STR_SAVE_DATA_CORRUPTED[];
 extern u8 STR_SAVING[];
 extern u8 STR_SAVE_FAILED[];
 extern u8 STR_SAVED[];
-/* in .data: the save file's name (STR_SAVE_FILE_NAME) and its title */
-extern char *SAVE_FILE_NAME;
-extern char *SAVE_FILE_TITLE;
 /* in .rodata: the save file's icon, three 16x16 frames */
 extern u32 SAVE_ICON_TIM[];
 EXTERN_C_END
@@ -64,8 +61,24 @@ EXTERN_C_END
 /* The buttons that go on past a message: start or any face button (the same in every version). */
 #define MEMORY_CARD_ANY_BUTTON (PADstart | PADRup | PADRright | PADRdown | PADRleft)
 
-/* The card file's name ("BISLPS-03357" in Japan), its title and a yes/no pair that no code names. */
-INCLUDE_RODATA("title/nonmatchings/memory_card", STR_SAVE_FILE_NAME);
+/* The card file's name, its title and a yes/no pair that no code names. */
+#if VERSION_JP
+extern const char STR_SAVE_FILE_NAME[] = "BISLPS-03357";
+extern const char STR_SAVE_FILE_TITLE[] = "デジモンテイマーズ　バトルエボリューション";
+extern const u8 STR_UNUSED_YES[] = "はい";
+extern const u8 STR_UNUSED_NO[] = "いいえ";
+#else
+extern const char STR_SAVE_FILE_NAME[] = "BASLUS-01404";
+extern const char STR_SAVE_FILE_TITLE[] = "ＤＩＧＩＭＯＮ　ＲＵＭＢＬＥ　ＡＲＥＮＡ";
+extern const u8 STR_UNUSED_YES[] = "ＹＥＳ";
+extern const u8 STR_UNUSED_NO[] = "ＮＯ";
+#endif
+
+/* the task memoryCardTaskInit builds, while it lives */
+MemoryCardTask *MEMORY_CARD_TASK = NULL;
+/* the save file's name and the title the card's file list shows */
+char *SAVE_FILE_NAME = (char *)STR_SAVE_FILE_NAME;
+char *SAVE_FILE_TITLE = (char *)STR_SAVE_FILE_TITLE;
 
 /* Constructs a closed message window over the rectangle x, y, width, height. */
 MessageWindow *MessageWindow_init(MessageWindow *window, s32 x, s32 y, s32 width, s32 height) {

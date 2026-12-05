@@ -5,7 +5,7 @@
  * a variable of its own, reused for each channel, which gives the game's
  * order of the unpacking; the packing is one channel per statement, as the
  * game's order of its loads shows. */
-static inline u16 shiftColor(u16 color, HsvColor *shift) {
+static inline u16 shiftColor(u16 color, const HsvColor *shift) {
     CVECTOR rgb;
     HsvColor hsv;
     s32 saturation;
@@ -42,7 +42,7 @@ static inline s32 isTransparent(u16 color) {
 
 /* Shifts the hue, saturation and value of count 15-bit colors from src into
  * dst by shift, copying transparent colors as they are. */
-void shiftColors(u16 *src, u16 *dst, u32 count, HsvColor *shift) {
+void shiftColors(u16 *src, u16 *dst, u32 count, const HsvColor *shift) {
     u16 color;
 
     while (count--) {

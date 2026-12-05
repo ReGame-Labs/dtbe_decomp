@@ -3,7 +3,7 @@
 
 /* Continues an MD5 operation with len more bytes of the message; Final
  * has it inline. */
-static inline void MD5UpdateInline(Md5 *this, u8 *input, u32 len) {
+static inline void MD5UpdateInline(Md5 *this, const u8 *input, u32 len) {
     u32 i;
     u32 index;
     u32 partLen;
@@ -71,7 +71,7 @@ void MD5Final(Md5 *this, u8 *digest) {
 }
 
 /* The MD5 basic transformation: updates state with a 64-byte block. */
-void MD5Transform(u32 *state, u8 *block) {
+void MD5Transform(u32 *state, const u8 *block) {
     u32 a = state[0], b = state[1], c = state[2], d = state[3], x[16];
 
     Decode(x, block, 64);
@@ -192,7 +192,7 @@ void Encode(u8 *output, u32 *input, u32 len) {
 }
 
 /* Reads little-endian bytes into words; len counts the bytes. */
-void Decode(u32 *output, u8 *input, u32 len) {
+void Decode(u32 *output, const u8 *input, u32 len) {
     u32 i;
     u32 j;
 
@@ -202,7 +202,7 @@ void Decode(u32 *output, u8 *input, u32 len) {
 }
 
 /* Copies len bytes. */
-void MD5_memcpy(u8 *output, u8 *input, u32 len) {
+void MD5_memcpy(u8 *output, const u8 *input, u32 len) {
     u32 i;
 
     for (i = 0; i < len; i++) {
@@ -219,4 +219,9 @@ void MD5_memset(u8 *output, s32 value, u32 len) {
     }
 }
 
-INCLUDE_RODATA("main/nonmatchings/lib/md5", PADDING);
+const u8 PADDING[64] = {
+    0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+};

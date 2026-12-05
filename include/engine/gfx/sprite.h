@@ -45,8 +45,8 @@ typedef struct {
 #define SPRITE_DITHER 0x20       /* the dtd bit of the draw mode */
 
 Sprite *spriteInit(Sprite *sprite);
-Sprite *spriteInitFromTim(Sprite *sprite, TIM_IMAGE *tim, s32 load);
-void spriteSetTim(Sprite *sprite, TIM_IMAGE *tim, s32 load);
+Sprite *spriteInitFromTim(Sprite *sprite, const TIM_IMAGE *tim, s32 load);
+void spriteSetTim(Sprite *sprite, const TIM_IMAGE *tim, s32 load);
 void spriteFreePieces(Sprite *sprite);
 void spriteDestroy(Sprite *sprite, s32 flags);
 void *spriteDraw(Sprite *sprite, u8 *prims, u_long *ot);

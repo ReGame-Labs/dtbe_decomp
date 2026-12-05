@@ -12,7 +12,7 @@
 #include "gte.h"
 #include "inline_c.h"
 
-struct ItemSpawner *ItemSpawner_init(struct ItemSpawner *this, Fight *scene, ItemSpawnPoint *spawnPoints,
+struct ItemSpawner *ItemSpawner_init(struct ItemSpawner *this, Fight *scene, const ItemSpawnPoint *spawnPoints,
                                      s32 maxItems);
 Flare *ItemEffectFlare_init(Flare *this, Vec3 *pos, s32 size, s32 color);
 Entity *Item_init(Entity *entity, struct ItemSpawner *spawner, s32 slot, Fight *fight, s32 kind, Vec3 *position,
@@ -21,24 +21,31 @@ struct ItemPopup *ItemPopup_init(struct ItemPopup *this, Fighter *fighter, s32 i
 struct ItemEffectIcon *ItemEffectIcon_init(struct ItemEffectIcon *this, Fighter *fighter, s32 itemKind);
 struct ItemEffectAura *ItemEffectAura_init(struct ItemEffectAura *this, Fighter *fighter, s32 shrinking, s32 red,
                                           s32 green, s32 blue);
-extern EntityVtable ITEM_EFFECT_FLARE_VTABLE;
-extern EntityVtable ITEM_EFFECT_AURA_VTABLE;
-extern EntityVtable ITEM_EFFECT_ICON_VTABLE;
-extern EntityVtable ITEM_POPUP_VTABLE;
-extern EntityVtable HEAL_ITEM_VTABLE;
-extern EntityVtable HIDDEN_ITEM_VTABLE;
-extern EntityVtable BOMB_ITEM_VTABLE;
-extern EntityVtable D_8006DB20;
-extern VtableEntry ITEM_HIT_LISTENER_VTABLE[];
-extern EntityVtable ITEM_VTABLE;
-extern EntityVtable ITEM_SPAWNER_VTABLE;
+extern const EntityVtableData ITEM_EFFECT_FLARE_VTABLE;
+extern const EntityVtableData ITEM_EFFECT_AURA_VTABLE;
+extern const EntityVtableData ITEM_EFFECT_ICON_VTABLE;
+extern const EntityVtableData ITEM_POPUP_VTABLE;
+extern const VtableEntry ITEM_HIT_LISTENER_VTABLE[];
+extern const EntityVtableData ITEM_SPAWNER_VTABLE;
 
 /* The item an ItemHitListener forwards to, seen as Item_callTouch sees it: its entity's virtual table (at 0x14),
  * the item classes' layout of ITEM_VTABLE with the touch slot at 0x20 (Item_touch). */
 typedef struct ItemVtable {
-    /* 0x00 */ VtableEntry unk0[4];
+    /* 0x00 */ EntityVtable entity;
     /* 0x20 */ VtableEntry touch;
 } ItemVtable;
+
+/* an item class's virtual table as defined in C: its entries, then the zero entry g++ ends a virtual table with */
+typedef struct ItemVtableData {
+    /* 0x00 */ ItemVtable entries;
+    /* 0x28 */ VtableEntry end;
+} ItemVtableData;
+
+extern const ItemVtableData HEAL_ITEM_VTABLE;
+extern const ItemVtableData HIDDEN_ITEM_VTABLE;
+extern const ItemVtableData BOMB_ITEM_VTABLE;
+extern const ItemVtableData D_8006DB20;
+extern const ItemVtableData ITEM_VTABLE;
 
 typedef struct ItemView {
     /* 0x00 */ u8 unk0[0x14];
@@ -108,14 +115,14 @@ typedef struct ItemSlots {
     /* 0x04 */ ItemSlot slots[16];
 } ItemSlots;
 
-extern ItemSlots ITEM_SLOTS;
+ItemSlots ITEM_SLOTS;
 
 /* The stage's item spawner (ItemSpawner_init, virtual table ITEM_SPAWNER_VTABLE): its spawn points, one slot of
  * ITEM_SLOTS each, an item every 90 frames, and a cooldown on the healing items (kinds 11 to 13). */
 typedef struct ItemSpawner {
     /* 0x00 */ Entity entity;
     /* 0x18 */ Fight *scene;
-    /* 0x1C */ ItemSpawnPoint *spawnPoints;
+    /* 0x1C */ const ItemSpawnPoint *spawnPoints;
     /* 0x20 */ s32 maxItems;        /* how many items may be out at once (st04 passes 2) */
     /* 0x24 */ ItemSlots *slots;
     /* 0x28 */ s32 spawnPointCount; /* ItemSpawner_countSpawnPoints */
@@ -132,7 +139,7 @@ ItemSlots *getItemSlots(void) {
 
 /* Creates the stage's item spawner (0x3C bytes) with its spawn points and adds it to the fight's stage entities
  * (the stages call it with a list of their .data). */
-void createItemSpawner(Fight *this, ItemSpawnPoint *spawnPoints, s32 maxItems) {
+void createItemSpawner(Fight *this, const ItemSpawnPoint *spawnPoints, s32 maxItems) {
     Entity *child = allocEntityMemory(0x3C);
 
     if (child != NULL) {
@@ -141,29 +148,39 @@ void createItemSpawner(Fight *this, ItemSpawnPoint *spawnPoints, s32 maxItems) {
     Fight_addStageEntity(this, child);
 }
 
-INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_POOL_ALL);
-INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_POOL_NO_HEAL_OR_BOMB);
-INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_POOL_HEAL_OR_BOMB);
-INCLUDE_RODATA("game/nonmatchings/game_0i", D_8006D7A8);
-INCLUDE_RODATA("game/nonmatchings/game_0i", D_8006D7AC);
-INCLUDE_RODATA("game/nonmatchings/game_0i", D_8006D7B0);
-INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_POOL_HEAL);
-INCLUDE_RODATA("game/nonmatchings/game_0i", D_8006D7B8);
-INCLUDE_RODATA("game/nonmatchings/game_0i", D_8006D7C0);
-INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_KIND_POOLS);
+/* the item kinds of each pool */
+const s8 ITEM_POOL_ALL[15] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 };
+const s8 ITEM_POOL_NO_HEAL_OR_BOMB[11] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+const s8 ITEM_POOL_HEAL_OR_BOMB[4] = { 11, 12, 13, 14 };
+const s8 D_8006D7A8[4] = { 0, 1, 2, 3 };
+const s8 D_8006D7AC[4] = { 4, 5, 6, 7 };
+const s8 D_8006D7B0[3] = { 8, 9, 10 };
+const s8 ITEM_POOL_HEAL[3] = { 11, 12, 13 };
+const s8 D_8006D7B8[8] = { 0, 4, 8, 9, 10, 11, 12, 13 };
+const s8 D_8006D7C0[5] = { 1, 5, 6, 7, 14 };
 
 /* A pool of item kinds to draw one from at random (ITEM_KIND_POOLS, by kind -10 to -2). */
 typedef struct ItemKindPool {
-    /* 0x0 */ s8 *kinds;
+    /* 0x0 */ const s8 *kinds;
     /* 0x4 */ s32 count;
 } ItemKindPool;
 
-extern ItemKindPool ITEM_KIND_POOLS[];
+const ItemKindPool ITEM_KIND_POOLS[9] = {
+    { ITEM_POOL_ALL, 15 },
+    { ITEM_POOL_NO_HEAL_OR_BOMB, 11 },
+    { ITEM_POOL_HEAL_OR_BOMB, 4 },
+    { D_8006D7A8, 4 },
+    { D_8006D7AC, 4 },
+    { D_8006D7B0, 3 },
+    { ITEM_POOL_HEAL, 3 },
+    { D_8006D7B8, 8 },
+    { D_8006D7C0, 5 },
+};
 
 /* Resolves a kind: -10 to -2 draw one at random from the pools of ITEM_KIND_POOLS, any other is returned as it is. */
 s32 resolveItemKind(s32 kind) {
     s32 pool;
-    s8 *kinds;
+    const s8 *kinds;
     s32 count;
 
     switch (kind) {
@@ -389,9 +406,9 @@ typedef struct ItemProjectile {
     /* 0xC8 */ s32 pieceFrame; /* the frame of the pieces it throws, 0 to 3 */
 } ItemProjectile;
 
-extern u32 ITEM_PROJECTILE_ATTACKS[];
-extern VtableEntry ITEM_PROJECTILE_HIT_VTABLE[];
-extern EntityVtable ITEM_PROJECTILE_VTABLE;
+extern const u32 ITEM_PROJECTILE_ATTACKS[];
+extern const VtableEntry ITEM_PROJECTILE_HIT_VTABLE[];
+extern const EntityVtableData ITEM_PROJECTILE_VTABLE;
 
 ItemProjectile *ItemProjectile_init(ItemProjectile *this, Fighter *fighter, Vec3 *position, Vec3 *velocity, s32 index,
                                     s32 angle);
@@ -498,12 +515,12 @@ void ItemSpawner_countSpawnPoints(ItemSpawner *this);
 /* Constructs the item spawner of scene with its spawn points: empties ITEM_SLOTS, then counts the points. The
  * match depends on the table read into a local after the count is cleared and on the slots cleared from the
  * last. */
-ItemSpawner *ItemSpawner_init(ItemSpawner *this, Fight *scene, ItemSpawnPoint *spawnPoints, s32 maxItems) {
+ItemSpawner *ItemSpawner_init(ItemSpawner *this, Fight *scene, const ItemSpawnPoint *spawnPoints, s32 maxItems) {
     ItemSlots *table;
     s32 i;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ITEM_SPAWNER_VTABLE;
+    this->entity.vtable = &ITEM_SPAWNER_VTABLE.entries;
     this->slots = &ITEM_SLOTS;
     this->scene = scene;
     this->spawnPoints = spawnPoints;
@@ -523,7 +540,7 @@ ItemSpawner *ItemSpawner_init(ItemSpawner *this, Fight *scene, ItemSpawnPoint *s
 
 /* The destructor of the entity class of vtable ITEM_SPAWNER_VTABLE, which ItemSpawner_init installs. */
 void ItemSpawner_destroy(Entity *this, s32 flags) {
-    this->vtable = &ITEM_SPAWNER_VTABLE;
+    this->vtable = &ITEM_SPAWNER_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -563,7 +580,7 @@ void ItemSpawner_tick(ItemSpawner *this) {
 
 /* Counts the spawn points, up to the one whose first halfword is -1. */
 void ItemSpawner_countSpawnPoints(ItemSpawner *this) {
-    ItemSpawnPoint *list = this->spawnPoints;
+    const ItemSpawnPoint *list = this->spawnPoints;
 
     this->spawnPointCount = 0;
     if (list != NULL) {
@@ -590,7 +607,7 @@ typedef struct St01FallingView {
 s32 ItemSpawner_canSpawn(ItemSpawner *this, s32 index) {
     s32 flags;
     Fight *scene;
-    ItemSpawnPoint *point;
+    const ItemSpawnPoint *point;
 
     if (this->slots->slots[index].flags != 0) {
         return 0;
@@ -616,7 +633,7 @@ s32 ItemSpawner_canSpawn(ItemSpawner *this, s32 index) {
 /* Spawns an item at the spawn point index when ItemSpawner_canSpawn allows it: an item of the point's kind at its
  * position, a sibling of the spawner. */
 void ItemSpawner_spawnItem(ItemSpawner *this, s32 index) {
-    ItemSpawnPoint *point;
+    const ItemSpawnPoint *point;
     Vec3 position;
 
     if (ItemSpawner_canSpawn(this, index)) {
@@ -691,7 +708,7 @@ Entity *Item_init(Entity *entity, ItemSpawner *spawner, s32 slot, Fight *fight, 
     s32 x, y, z;
 
     entityInit(&this->entity, ENTITY_KIND_ITEM);
-    this->entity.vtable = &ITEM_VTABLE;
+    this->entity.vtable = &ITEM_VTABLE.entries.entity;
     CollisionSphere_init(&this->part, position, 0xA0, &this->listener);
     this->listener.base.vtable = ITEM_HIT_LISTENER_VTABLE;
     this->listener.item = (ItemView *)this;
@@ -745,7 +762,7 @@ Entity *Item_init(Entity *entity, ItemSpawner *spawner, s32 slot, Fight *fight, 
 void Item_destroy(Item *this, s32 flags) {
     ListNode *node;
 
-    this->entity.vtable = &ITEM_VTABLE;
+    this->entity.vtable = &ITEM_VTABLE.entries.entity;
     /* the members' destructors, inlined in reverse order: the one at 0x60 first */
     this->listener.base.vtable = COLLISION_OWNER_VTABLE;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
@@ -1041,14 +1058,29 @@ void Item_draw(Item *this, s32 arg) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_SPRITE_CORNERS);
+const SVECTOR ITEM_SPRITE_CORNERS[4] = {
+    { -0x80, -0x80, -0x1E, 0 },
+    { 0x80, -0x80, -0x1E, 0 },
+    { -0x80, 0x80, -0x1E, 0 },
+    { 0x80, 0x80, -0x1E, 0 },
+};
 
 /* Draws a healing item: one square sprite (ITEM_SPRITE_CORNERS, 0x100 wide) at its position, scaled. */
 INCLUDE_ASM("game/nonmatchings/game_0i", Item_drawSprite);
 
-INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_CARD_AXIS);
-INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_CARD_CORNERS);
-INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_CARD_PICTURE_CORNERS);
+const VECTOR ITEM_CARD_AXIS = { 0x8E0, 0xD50, 0, 0 };
+const SVECTOR ITEM_CARD_CORNERS[4] = {
+    { -0x80, -0xC0, 0, 0 },
+    { 0x80, -0xC0, 0, 0 },
+    { -0x80, 0xC0, 0, 0 },
+    { 0x80, 0xC0, 0, 0 },
+};
+const SVECTOR ITEM_CARD_PICTURE_CORNERS[4] = {
+    { -0x60, -0x78, 0, 0 },
+    { 0x60, -0x78, 0, 0 },
+    { -0x60, 0x48, 0, 0 },
+    { 0x60, 0x48, 0, 0 },
+};
 
 /* Draws a card item: a 0x100 x 0x180 quad (ITEM_CARD_CORNERS) turned by its angle about ITEM_CARD_AXIS and scaled,
  * with its picture (ITEM_CARD_PICTURE_CORNERS) on the front only when the front faces the camera (rotNclip3). */
@@ -1236,7 +1268,7 @@ void updateTypeEffect(Fighter *this) {
 Entity *func_800C9A88(Entity *this, ItemSpawner *spawner, s32 slot, Fight *fight, s32 kind, Vec3 *position,
                       s32 life) {
     Item_init(this, spawner, slot, fight, kind, position, life);
-    this->vtable = &D_8006DB20;
+    this->vtable = &D_8006DB20.entries.entity;
     return this;
 }
 
@@ -1257,7 +1289,7 @@ typedef struct HiddenItem {
 HiddenItem *HiddenItem_init(HiddenItem *this, ItemSpawner *spawner, s32 slot, Fight *fight, s32 kind,
                             Vec3 *position, s32 life) {
     Item_init(&this->base.entity, spawner, slot, fight, kind, position, life);
-    this->base.entity.vtable = &HIDDEN_ITEM_VTABLE;
+    this->base.entity.vtable = &HIDDEN_ITEM_VTABLE.entries.entity;
     this->revealed = 0;
     this->base.angle += 0x800;
     Item_setSlotFlags(&this->base, ITEM_SLOT_HIDDEN);
@@ -1318,7 +1350,7 @@ void HiddenItem_reveal(HiddenItem *this) {
 Entity *HealItem_init(Entity *this, ItemSpawner *spawner, s32 slot, Fight *fight, s32 kind, Vec3 *position,
                       s32 life) {
     Item_init(this, spawner, slot, fight, kind, position, life);
-    this->vtable = &HEAL_ITEM_VTABLE;
+    this->vtable = &HEAL_ITEM_VTABLE.entries.entity;
     return this;
 }
 
@@ -1350,7 +1382,7 @@ BombItem *BombItem_init(BombItem *this, ItemSpawner *spawner, s32 slot, Fight *f
     s32 i;
 
     Item_init(&this->base.entity, spawner, slot, fight, kind, position, life);
-    this->base.entity.vtable = &BOMB_ITEM_VTABLE;
+    this->base.entity.vtable = &BOMB_ITEM_VTABLE.entries.entity;
     this->blastFrames = 0;
     /* The match depends on the loop running from the last record (the game clears 0x134 first). */
     for (i = 3; i >= 0; i--) {
@@ -1359,6 +1391,7 @@ BombItem *BombItem_init(BombItem *this, ItemSpawner *spawner, s32 slot, Fight *f
     return this;
 }
 
+void BombItem_tick(BombItem *this, s32 arg);
 INCLUDE_ASM("game/nonmatchings/game_0i", BombItem_tick);
 
 /* The bomb item's touch (slot 0x20 of BOMB_ITEM_VTABLE). Before it goes off: another item's touch does nothing, an
@@ -1413,6 +1446,7 @@ void BombItem_touch(BombItem *this, CollisionSphere *sphere) {
     this->base.part.flags.bits.disabled = 1;
 }
 
+void BombItem_draw(BombItem *this, s32 arg);
 INCLUDE_ASM("game/nonmatchings/game_0i", BombItem_draw);
 
 /* The HUD popup of an item taken (ItemPopup_init, virtual table ITEM_POPUP_VTABLE): it rises by the fighter's side
@@ -1430,7 +1464,7 @@ ItemPopup *ItemPopup_init(ItemPopup *this, Fighter *fighter, s32 itemKind) {
     s16 x;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ITEM_POPUP_VTABLE;
+    this->entity.vtable = &ITEM_POPUP_VTABLE.entries;
     this->itemKind = itemKind;
     if (Fighter_getSide(fighter) == 0) {
         x = 0x30;
@@ -1445,7 +1479,7 @@ ItemPopup *ItemPopup_init(ItemPopup *this, Fighter *fighter, s32 itemKind) {
 
 /* The destructor of the entity class of vtable ITEM_POPUP_VTABLE, which ItemPopup_init installs. */
 void ItemPopup_destroy(Entity *this, s32 flags) {
-    this->vtable = &ITEM_POPUP_VTABLE;
+    this->vtable = &ITEM_POPUP_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1514,7 +1548,7 @@ ItemEffectIcon *ItemEffectIcon_init(ItemEffectIcon *this, Fighter *fighter, s32 
     s16 x;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ITEM_EFFECT_ICON_VTABLE;
+    this->entity.vtable = &ITEM_EFFECT_ICON_VTABLE.entries;
     this->fighterHandle = entityGetHandle(&fighter->entity);
     this->itemKind = itemKind;
     if (Fighter_getSide(fighter) == 0) {
@@ -1532,7 +1566,7 @@ ItemEffectIcon *ItemEffectIcon_init(ItemEffectIcon *this, Fighter *fighter, s32 
 
 /* The destructor of the entity class of vtable ITEM_EFFECT_ICON_VTABLE, which ItemEffectIcon_init installs. */
 void ItemEffectIcon_destroy(Entity *this, s32 flags) {
-    this->vtable = &ITEM_EFFECT_ICON_VTABLE;
+    this->vtable = &ITEM_EFFECT_ICON_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1544,6 +1578,7 @@ void ItemEffectIcon_destroy(Entity *this, s32 flags) {
  * 0x80 >> 11) + 10) and the frame steps. A draft is 15 differences off (the game keeps this in $s0 and the fighter
  * in $s1). decomp-permuter reaches 0 only with the delete wrapped in two nested do-whiles, the index and the sine in
  * locals, and a redundant this->frame = frame before the sum, which are forms for the codegen alone. */
+void ItemEffectIcon_tick(ItemEffectIcon *this, s32 arg);
 INCLUDE_ASM("game/nonmatchings/game_0i", ItemEffectIcon_tick);
 
 /* Draws the icon while its fighter lives: a square of twice halfSize around (x, y), the item kind's 24x24 cell of
@@ -1611,7 +1646,7 @@ typedef struct ItemEffectAura {
 ItemEffectAura *ItemEffectAura_init(ItemEffectAura *this, Fighter *fighter, s32 shrinking, s32 red, s32 green,
                                     s32 blue) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ITEM_EFFECT_AURA_VTABLE;
+    this->entity.vtable = &ITEM_EFFECT_AURA_VTABLE.entries;
     this->fighterHandle = entityGetHandle(&fighter->entity);
     this->shrinking = shrinking;
     this->red = red;
@@ -1631,7 +1666,7 @@ ItemEffectAura *ItemEffectAura_init(ItemEffectAura *this, Fighter *fighter, s32 
 
 /* The destructor of the entity class of vtable ITEM_EFFECT_AURA_VTABLE, which ItemEffectAura_init installs. */
 void ItemEffectAura_destroy(Entity *this, s32 flags) {
-    this->vtable = &ITEM_EFFECT_AURA_VTABLE;
+    this->vtable = &ITEM_EFFECT_AURA_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1658,13 +1693,14 @@ void ItemEffectAura_tick(ItemEffectAura *this) {
     }
 }
 
+void ItemEffectAura_draw(ItemEffectAura *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/game_0i", ItemEffectAura_draw);
 
 /* Constructs the flare of item effects 4 to 6 (virtual table ITEM_EFFECT_FLARE_VTABLE): a Flare at pos with a life of
  * 8 frames. */
 Flare *ItemEffectFlare_init(Flare *this, Vec3 *pos, s32 size, s32 color) {
     Flare_init(this, pos, size, color);
-    this->entity.vtable = &ITEM_EFFECT_FLARE_VTABLE;
+    this->entity.vtable = &ITEM_EFFECT_FLARE_VTABLE.entries;
     this->life = 8;
     return this;
 }
@@ -1675,7 +1711,7 @@ ItemProjectile *ItemProjectile_init(ItemProjectile *this, Fighter *fighter, Vec3
                                     s32 angle) {
     Projectile_init(&this->base, fighter, position, velocity, 0xC0, ITEM_PROJECTILE_ATTACKS[index], 0xA00, 2);
     this->base.parts.base.vtable = ITEM_PROJECTILE_HIT_VTABLE;
-    this->base.parts.entity.vtable = &ITEM_PROJECTILE_VTABLE;
+    this->base.parts.entity.vtable = &ITEM_PROJECTILE_VTABLE.entries;
     this->index = index;
     this->angle = angle & 0xFFF;
     this->pieceFrame = 0;
@@ -1706,6 +1742,7 @@ void ItemProjectile_hit(Projectile *this, CollisionSphere *sum) {
     entityDelete(&this->parts.entity);
 }
 
+void ItemProjectile_draw(ItemProjectile *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/game_0i", ItemProjectile_draw);
 
 struct ItemProjectilePiece *ItemProjectilePiece_init(struct ItemProjectilePiece *this, VECTOR *position,
@@ -1743,26 +1780,30 @@ typedef struct ItemProjectilePiece {
     /* 0x5C */ s32 angle;
 } ItemProjectilePiece;
 
-extern SpriteAnimRow ITEM_PROJECTILE_PIECE_ANIMS[];
-extern EntityVtable ITEM_PROJECTILE_PIECE_VTABLE;
+extern const EntityVtableData ITEM_PROJECTILE_PIECE_VTABLE;
 
-INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_PROJECTILE_PIECE_ANIMS);
+const SpriteAnimRow ITEM_PROJECTILE_PIECE_ANIMS[3] = {
+    { 0xE0, 0x40, 0x20, 0x20, 0x20, 4, 1, 0x7EA1, 0x38 },
+    { 0xE0, 0x40, 0x20, 0x20, 0x20, 4, 1, 0x7EE1, 0x38 },
+    { 0xE0, 0x40, 0x20, 0x20, 0x20, 4, 1, 0x7F21, 0x38 },
+};
 
 /* Constructs a projectile piece: Particle_init on row index of ITEM_PROJECTILE_PIECE_ANIMS, size 0x80 and color
  * 0x404040. */
 ItemProjectilePiece *ItemProjectilePiece_init(ItemProjectilePiece *this, VECTOR *position, VECTOR *velocity, s32 index,
                                               s32 angle) {
     /* The match depends on the table's address taken into a local first (the game computes it before index * 20). */
-    SpriteAnimRow *frames = ITEM_PROJECTILE_PIECE_ANIMS;
+    const SpriteAnimRow *frames = ITEM_PROJECTILE_PIECE_ANIMS;
 
     Particle_init(&this->base, &frames[index], position, velocity, 0x80, 0x404040, 0);
-    this->base.entity.vtable = &ITEM_PROJECTILE_PIECE_VTABLE;
+    this->base.entity.vtable = &ITEM_PROJECTILE_PIECE_VTABLE.entries;
     this->index = index;
     this->angle = angle;
     return this;
 }
 
 /* The piece's draw: its sprite turned by its angle about z (Particle_buildShape). */
+void ItemProjectilePiece_draw(ItemProjectilePiece *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/game_0i", ItemProjectilePiece_draw);
 
 /* The destructor of the class of virtual table ITEM_HIT_LISTENER_VTABLE: CollisionOwner's, inlined. */
@@ -1826,7 +1867,7 @@ void ItemProjectile_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
     this->base.vtable = PROJECTILE_HIT_VTABLE;
-    this->entity.vtable = &PROJECTILE_VTABLE;
+    this->entity.vtable = &PROJECTILE_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -1844,25 +1885,158 @@ void ItemProjectile_destroy(UnkPartsEntity38 *this, s32 flags) {
 /* A copy of the destructor of the entity class of vtable PARTICLE_VTABLE, which Particle_init,
  * Particle_initById and Particle_initStill install: game has 15 identical ones. */
 void ItemProjectilePiece_destroy(Entity *this, s32 flags) {
-    this->vtable = &PARTICLE_VTABLE;
+    this->vtable = &PARTICLE_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_PROJECTILE_PIECE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_PROJECTILE_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_PROJECTILE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_EFFECT_FLARE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_EFFECT_AURA_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_EFFECT_ICON_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_POPUP_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0i", BOMB_ITEM_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0i", HEAL_ITEM_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0i", HIDDEN_ITEM_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0i", D_8006DB20);
-INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_HIT_LISTENER_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_SPAWNER_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0i", ITEM_PROJECTILE_ATTACKS);
+const EntityVtableData ITEM_PROJECTILE_PIECE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, Particle_tick),
+        VTABLE_ENTRY(0, ItemProjectilePiece_draw),
+        VTABLE_ENTRY(0, ItemProjectilePiece_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry ITEM_PROJECTILE_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, ItemProjectile_hit),
+    VTABLE_ENTRY(-0x18, ItemProjectile_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData ITEM_PROJECTILE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, ItemProjectile_tick),
+        VTABLE_ENTRY(0, ItemProjectile_draw),
+        VTABLE_ENTRY(0, ItemProjectile_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ITEM_EFFECT_FLARE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, Flare_tick),
+        VTABLE_ENTRY(0, Flare_draw),
+        VTABLE_ENTRY(0, ItemEffectFlare_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ITEM_EFFECT_AURA_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, ItemEffectAura_tick),
+        VTABLE_ENTRY(0, ItemEffectAura_draw),
+        VTABLE_ENTRY(0, ItemEffectAura_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ITEM_EFFECT_ICON_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, ItemEffectIcon_tick),
+        VTABLE_ENTRY(0, ItemEffectIcon_draw),
+        VTABLE_ENTRY(0, ItemEffectIcon_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ITEM_POPUP_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, ItemPopup_tick),
+        VTABLE_ENTRY(0, ItemPopup_draw),
+        VTABLE_ENTRY(0, ItemPopup_destroy),
+    },
+    VTABLE_END,
+};
+const ItemVtableData BOMB_ITEM_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, BombItem_tick),
+            VTABLE_ENTRY(0, BombItem_draw),
+            VTABLE_ENTRY(0, BombItem_destroy),
+        },
+        VTABLE_ENTRY(0, BombItem_touch),
+    },
+    VTABLE_END,
+};
+
+const ItemVtableData HEAL_ITEM_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, HealItem_tick),
+            VTABLE_ENTRY(0, Item_draw),
+            VTABLE_ENTRY(0, HealItem_destroy),
+        },
+        VTABLE_ENTRY(0, Item_touch),
+    },
+    VTABLE_END,
+};
+
+const ItemVtableData HIDDEN_ITEM_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, HiddenItem_tick),
+            VTABLE_ENTRY(0, Item_draw),
+            VTABLE_ENTRY(0, HiddenItem_destroy),
+        },
+        VTABLE_ENTRY(0, HiddenItem_touch),
+    },
+    VTABLE_END,
+};
+
+const ItemVtableData D_8006DB20 VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, func_800C9AD4),
+            VTABLE_ENTRY(0, Item_draw),
+            VTABLE_ENTRY(0, func_800CB554),
+        },
+        VTABLE_ENTRY(0, Item_touch),
+    },
+    VTABLE_END,
+};
+
+const ItemVtableData ITEM_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, Item_tick),
+            VTABLE_ENTRY(0, Item_draw),
+            VTABLE_ENTRY(0, Item_destroy),
+        },
+        VTABLE_ENTRY(0, Item_touch),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry ITEM_HIT_LISTENER_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, ItemHitListener_onHit),
+    VTABLE_ENTRY(0, ItemHitListener_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData ITEM_SPAWNER_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, ItemSpawner_tick),
+        VTABLE_ENTRY(0, entityDraw),
+        VTABLE_ENTRY(0, ItemSpawner_destroy),
+    },
+    VTABLE_END,
+};
+const u32 ITEM_PROJECTILE_ATTACKS[3] = { 0x81001000, 0x82001000, 0x83001000 };

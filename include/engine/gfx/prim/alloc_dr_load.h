@@ -8,7 +8,7 @@
 
 EXTERN_C_BEGIN
 
-DR_LOAD *allocDrLoad(RECT *rect);
+DR_LOAD *allocDrLoad(const RECT *rect);
 
 EXTERN_C_END
 

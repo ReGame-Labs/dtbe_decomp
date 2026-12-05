@@ -1,7 +1,17 @@
 // st02.bin's own names (config/jp/st02.yaml)
 
 // the names tools/rename.py gave (tools/renames/), in address order
-ST02_TURN_ANGLES = 0x800D3864;
+ST02_TURN_ANGLES = 0x800D3864; // size:0x10
+// the terminal texts (C arrays in st02.c, which ST02_STR_* point to)
+ST02_TEXT_BOOT = 0x800D3874; // size:0x6E
+ST02_TEXT_READY = 0x800D38E4; // size:0xE
+ST02_TEXT_ROTATE_LEFT_QUARTER = 0x800D38F4; // size:0xB
+ST02_TEXT_ROTATE_RIGHT_QUARTER = 0x800D3900; // size:0xB
+ST02_TEXT_ROTATE_LEFT_HALF = 0x800D390C; // size:0xB
+ST02_TEXT_ROTATE_RIGHT_HALF = 0x800D3918; // size:0xB
+ST02_TEXT_CREATE_BOX = 0x800D3924; // size:0xB
+ST02_TEXT_RELEASE_BOX = 0x800D3930; // size:0xC
+ST02_TEXT_EXIT = 0x800D393C; // size:0xF
 ST02_BOX_PATTERNS = 0x800D394C;
 ST02_BOX_OUTLINE_POINTS = 0x800D3A4C;
 ST02_BOX_OUTLINE_EDGES = 0x800D3B4C;

@@ -12,7 +12,7 @@
  * unit. The GTE squares the components, shifted down to UNIT_LEADING_ZEROS
  * leading zeros at least. shift holds the fewest leading zeros before it
  * becomes the shift: the game keeps both in one register. */
-VECTOR *vecNormalize(VECTOR *unit, VECTOR *v) {
+VECTOR *vecNormalize(VECTOR *unit, const VECTOR *v) {
     s32 x = v->vx;
     s32 y = v->vy;
     s32 z = v->vz;

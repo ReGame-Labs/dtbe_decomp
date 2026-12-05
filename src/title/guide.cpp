@@ -2,10 +2,13 @@
  * g++'s destructor and virtual table, and the destructor deletes the host through g++'s virtual delete (tested
  * for NULL). */
 
+/* writes out the virtual table of its header's class */
+#pragma implementation
 #include "common.h"
 #include <libetc.h>
 #include "engine/cd/file_load.h"
 #include "engine/debug/system_menu.h"
+#include "engine/game/game_state.h"
 #include "engine/gfx/camera.h"
 #include "engine/gfx/display.h"
 #include "engine/gfx/fade.h"
@@ -24,7 +27,6 @@
 #include "title/title_classes.h"
 
 EXTERN_C_BEGIN
-extern u8 *GUIDE_TEXTS[]; /* the guides' texts, by bonus game */
 
 void GuideLogoTask_createModel(GuideLogoTask *task);
 void GuideLogoTask_startText(GuideLogoTask *task);
@@ -36,7 +38,7 @@ void GuideLogoTask_drawTextWindow(GuideLogoTask *task);
 void GuideLogoTask_typeText(GuideLogoTask *task);
 void GuideLogoTask_drawPageMark(GuideLogoTask *task);
 void GuideLogoTask_clearLeaving(GuideLogoTask *task);
-SprtColorWords *guideDrawImage(u_long *ot, s32 x, s32 y, TitleImage *image);
+SprtColorWords *guideDrawImage(u_long *ot, s32 x, s32 y, const TitleImage *image);
 void guideDrawSideStrips(u_long *ot, s32 frame);
 void GuideLogoTask_readPads(GuideLogoTask *task);
 void GuideLogoTask_drawExplanation(GuideLogoTask *task);
@@ -47,11 +49,126 @@ void func_80073200(void);
 void GuideLogoTask_tickLeaving(GuideLogoTask *task);
 EXTERN_C_END
 
-/* The minigames' explanations, which GUIDE_TEXTS points into. */
-INCLUDE_RODATA("title/nonmatchings/guide", STR_GUIDE_TEXTS);
+/* The bonus games' explanations, which GuideLogoTask_typeText types out. */
+#if VERSION_JP
+extern const char GUIDE_TEXT_BASKETBALL[] =
+    "<c3><va>たまいれゲーム<c>のせつめいを\n"
+    "するでクル〜!\n"
+    "\n"
+    "\n"
+    "コントローラの<c0>□ボタン<c>を\n"
+    "おすとゲージがたまるクル。\n"
+    "はなすと、デジモンがボールを\n"
+    "なげるクル〜。<v2>\n"
+    "カゴにボールがはいると、\n"
+    "とくてんゲットでクル！<v5>\n"
+    "\n"
+    "\n"
+    "ボールは、ボタンをながくおすほどとおくへとどくクル〜！<v9>\n"
+    "\n"
+    "\n"
+    "はやくボールを<c0>１０<c>コ\n"
+    "いれたらかちでクル〜！<v8>\n"
+    "\n";
+extern const char GUIDE_TEXT_EVOLUTION_RACE[] =
+    "<c3><va>しんかきょうそう<c>のせつめいを\n"
+    "するでクル〜!\n"
+    "\n"
+    "\n"
+    "コントローラの<c0>□ボタン<c>をおして、デジモンのまえにあるパンチング\n"
+    "ボールをたたくクル〜。<v0>\n"
+    "\n"
+    "いっぱいたたくと、\n"
+    "しんかゲージがたまるクル〜。\n"
+    "\n"
+    "\n"
+    "じかんないに、あいてよりはやく\n"
+    "ゲージをいっぱいにできれば、\n"
+    "かちだクル〜！<v1>";
+extern const char GUIDE_TEXT_TARGET[] =
+    "<c3><va>まとあてゲーム<c>のせつめいを\n"
+    "するでクル〜!\n"
+    "\n"
+    "\n"
+    "コントローラの<c0>□ボタン<c>をおすと\n"
+    "ゲージがたまるクル。\n"
+    "はなすと、デジモンがボールを\n"
+    "なげるクル〜。<v7>\n"
+    "ういているマトに\n"
+    "ボールがあたると\n"
+    "とくてんをゲットできるクル〜！\n"
+    "\n"
+    "ボールは、ボタンをながくおすほどとおくへとどくクル〜！<v9>\n"
+    "\n"
+    "\n"
+    "じかんないに、\n"
+    "なんてんとれるクル〜！？<v4>";
+#else
+extern const char GUIDE_TEXT_BASKETBALL[] =
+    "<va>I'll explain how this <c3>Basketball\n"
+    "Game<c> works!\n"
+    "\n"
+    "\n"
+    "Press the <c0>□  button<c> and a gauge\n"
+    "will appear.\n"
+    "Release the <c0>□  button<c> and your\n"
+    "Digimon will throw a ball.<v2>\n"
+    "If the ball goes into the\n"
+    "basket, you'll get one point!<v5>\n"
+    "\n"
+    "\n"
+    "The longer you hold the \n"
+    "<c0>□  button<c>, the farther the\n"
+    "ball will go!<v9>\n"
+    "\n"
+    "Whoever gets <c0>10 balls<c> in \n"
+    "the basket first wins!<v8>";
+extern const char GUIDE_TEXT_EVOLUTION_RACE[] =
+    "<va>Let me explain how this\n"
+    "<c3>Digivolve Race<c> works!\n"
+    "\n"
+    "\n"
+    "Press the <c0>□  button<c> and\n"
+    "hit the punching ball\n"
+    "in front of your Digimon!<v0>\n"
+    "\n"
+    "Hit the ball and your\n"
+    "Digivolve Point Gauge will\n"
+    "increase.\n"
+    "\n"
+    "Whoever hits the punching ball\n"
+    "the most within the time limit,\n"
+    "wins!<v1>";
+extern const char GUIDE_TEXT_TARGET[] =
+    "<va>I'll explain how this\n"
+    "<c3>Target Game<c> works!\n"
+    "\n"
+    "\n"
+    "Press the <c0>□  button<c> and your\n"
+    "ball will increase in size.\n"
+    "Release the <c0>□  button<c> and your\n"
+    "Digimon will shoot a ball.<v7>\n"
+    "If the ball hits the target,\n"
+    "you'll get some points!\n"
+    "\n"
+    "\n"
+    "The longer you hold the \n"
+    "<c0>□  button<c>, the farther the\n"
+    "ball will go!<v9>\n"
+    "\n"
+    "How many points can you get \n"
+    "within the time limit?<v4>";
+#endif
+
+/* the bonus games' explanations, by bonus game (BONUS_GAME_*) */
+u8 *GUIDE_TEXTS[BONUS_GAME_COUNT] = {
+    (u8 *)GUIDE_TEXT_BASKETBALL,
+    (u8 *)GUIDE_TEXT_EVOLUTION_RACE,
+    (u8 *)GUIDE_TEXT_TARGET,
+};
 
 /* The same as drawImage. */
-SprtColorWords *guideDrawImage(u_long *ot, s32 x, s32 y, TitleImage *image) {
+SprtColorWords *guideDrawImage(u_long *ot, s32 x, s32 y, const TitleImage *image) {
     SprtColorWords *sprt = (SprtColorWords *)allocSprt();
 
     sprt->xy = (y << 16) | (x & 0xFFFF);
@@ -161,9 +278,10 @@ GuideLogoTask::~GuideLogoTask() {
     entityGroupDestroy(&this->entities, DESTROY_BASES);
 }
 
-INCLUDE_RODATA("title/nonmatchings/guide", GUIDE_CAMERA_UP);
-INCLUDE_RODATA("title/nonmatchings/guide", GUIDE_CAMERA_TARGET);
-INCLUDE_RODATA("title/nonmatchings/guide", GUIDE_CAMERA_EYE);
+/* GuideLogoTask_tick's view of the host: from 0xA00 in front of it, upright */
+extern const VECTOR GUIDE_CAMERA_UP = { 0, ONE, 0, ONE };
+extern const VECTOR GUIDE_CAMERA_TARGET = { 0, 0, 0, ONE };
+extern const VECTOR GUIDE_CAMERA_EYE = { 0, 0, -0xA00, ONE };
 
 INCLUDE_ASM("title/nonmatchings/guide", GuideLogoTask_tick);
 
@@ -260,14 +378,31 @@ void GuideLogoTask_drawExplanation(GuideLogoTask *task) {
 void func_80072560(GuideLogoTask *task) {
 }
 
-extern TitleImage GUIDE_IMAGES[];
+/* the guide's pictures in /title/guide.tim */
+static const TitleImage GUIDE_IMAGES[] = {
+    TITLE_IMAGE(0x6, 0, 0, 384, 255, 320, 240),
+    TITLE_IMAGE(0x16, 160, 0, 384, 509, 80, 64),
+    TITLE_IMAGE(0x17, 0, 0, 448, 511, 96, 16),
+    TITLE_IMAGE(0x18, 0, 0, 512, 511, 128, 80),
+    TITLE_IMAGE(0x8, 0, 0, 512, 255, 240, 32),
+    TITLE_IMAGE(0x8, 0, 32, 512, 254, 240, 32),
+    TITLE_IMAGE(0x8, 0, 64, 512, 253, 240, 32),
+    TITLE_IMAGE(0x18, 128, 0, 512, 510, 16, 16),
+    TITLE_IMAGE(0x16, 0, 0, 384, 511, 80, 64),
+    TITLE_IMAGE(0x16, 80, 0, 384, 510, 80, 64),
+    TITLE_IMAGE(0x16, 160, 0, 384, 509, 80, 64),
+    TITLE_IMAGE(0x18, 144, 0, 512, 509, 16, 16),
+    TITLE_IMAGE(0x18, 160, 0, 512, 508, 16, 16),
+    TITLE_IMAGE(0x16, 0, 64, 384, 508, 16, 64),
+    TITLE_IMAGE(0x8, 0, 96, 512, 252, 192, 16),
+};
 
 /* Draws the guide logo screen: guideDrawSideStrips's strips at the frame count, picture 4 + bonusGame (the
  * game's title) and picture 14 of GUIDE_IMAGES, then the 0x140 x 0xF0 picture at (0, 0) of texture pages 6
  * and 7 (RankingTask_draw's shape). */
 void GuideLogoTask_drawScreen(GuideLogoTask *task) {
     u_long *ot = task->camera.ot.head;
-    TitleImage *pictures;
+    const TitleImage *pictures;
     SPRT *sprt;
     DR_TPAGE *tpage;
 
@@ -337,7 +472,21 @@ void GuideLogoTask_drawBonusGamePicture(GuideLogoTask *task) {
 void func_800728D0(void) {
 }
 
-INCLUDE_RODATA("title/nonmatchings/guide", GUIDE_WINDOW_CORNERS);
+/* One corner of the text window: its position and the direction its corner piece faces. */
+typedef struct GuideWindowCorner {
+    s16 x;
+    s16 y;
+    s16 dx;
+    s16 dy;
+} GuideWindowCorner;
+
+/* GuideLogoTask_drawTextWindow's corners: top left, bottom left, top right, bottom right */
+extern const GuideWindowCorner GUIDE_WINDOW_CORNERS[] = {
+    { 0x19, 0x80, -1, -1 },
+    { 0x19, 0xC4, -1, 1 },
+    { 0x11E, 0x80, 1, -1 },
+    { 0x11E, 0xC4, 1, 1 },
+};
 
 INCLUDE_ASM("title/nonmatchings/guide", GuideLogoTask_drawTextWindow);
 
@@ -629,5 +778,3 @@ void GuideLogoTask::update(s32 arg) {
     tick(arg);
 }
 
-INCLUDE_RODATA("title/nonmatchings/guide", _vt.13GuideLogoTask);
-INCLUDE_RODATA("title/nonmatchings/guide", GUIDE_IMAGES);

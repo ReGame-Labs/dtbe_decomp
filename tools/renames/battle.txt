@@ -1274,3 +1274,11 @@ D_8006D788 ITEM_POOL_ALL
 D_8006D798 ITEM_POOL_NO_HEAL_OR_BOMB
 D_8006D7A4 ITEM_POOL_HEAL_OR_BOMB
 D_8006D7B4 ITEM_POOL_HEAL
+# rx3: side_hud.c: the fighter marker arrow (the pool SideHud_drawFighterMarker copies, three VECTORs)
+D_80065098 FIGHTER_MARKER_ARROW
+# rx4: battle_scene.c: the background TIM's CLUT and image rectangles in VRAM (Fight_load)
+D_80064DDC BACKGROUND_CLUT_RECT
+D_80064DE4 BACKGROUND_IMAGE_RECT
+# rx4: hud.c: the score tally panel's texture rectangle (ScoreTally_drawPanel), drawSemiTransRect's red
+D_8006DCB8 SCORE_TALLY_PANEL_UV
+D_8006DCDC SEMI_TRANS_RECT_COLOR

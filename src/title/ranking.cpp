@@ -1,6 +1,8 @@
 /* The ranking (title/ranking.tim). Built as C++: the task has g++'s destructor and virtual table, and
  * RankingTask_drawLines keeps its ZasciiPrinter's address in a stack slot for g++'s cleanup. */
 
+/* writes out the virtual table of its header's class */
+#pragma implementation
 #include "common.h"
 #include <libetc.h>
 #include <stdio.h>
@@ -20,11 +22,10 @@
 #include "title/title_classes.h"
 
 EXTERN_C_BEGIN
-extern TitleImage RANKING_IMAGES[];
 /* full-width "0.%-10s 000000": the rank, the name, and the score at text[0x10] */
-extern char STR_RANKING_LINE_FORMAT[];
+extern const char STR_RANKING_LINE_FORMAT[];
 
-SprtColorWords *drawImage(u_long *ot, s32 x, s32 y, TitleImage *image);
+SprtColorWords *drawImage(u_long *ot, s32 x, s32 y, const TitleImage *image);
 void drawSideStrips(u_long *ot, s32 frame);
 
 /* name_entry.cpp's */
@@ -50,8 +51,18 @@ void func_80073F8C(void);
 void RankingTask_draw(RankingTask *task);
 EXTERN_C_END
 
+/* the ranking's pictures in /title/ranking.tim; RankingTask_draw draws the first, the 0x140 x 0xF0 background,
+ * by hand */
+static const TitleImage RANKING_IMAGES[] = {
+    TITLE_IMAGE(0x7, 0, 0, 448, 255, 320, 240),
+    TITLE_IMAGE(0x17, 0, 24, 448, 511, 248, 32),
+    TITLE_IMAGE(0x17, 0, 0, 576, 251, 288, 24),
+    TITLE_IMAGE(0x17, 0, 56, 448, 510, 128, 16),
+    TITLE_IMAGE(0x17, 0, 72, 448, 509, 16, 64),
+};
+
 /* Draws image at (x, y): a SPRT, then the DR_TPAGE of its texture page, added to ot. Returns the SPRT. */
-SprtColorWords *drawImage(u_long *ot, s32 x, s32 y, TitleImage *image) {
+SprtColorWords *drawImage(u_long *ot, s32 x, s32 y, const TitleImage *image) {
     SprtColorWords *sprt = (SprtColorWords *)allocSprt();
 
     sprt->xy = (y << 16) | (x & 0xFFFF);
@@ -211,7 +222,7 @@ void writeWideNumber(u8 *text, s32 value, s32 digits) {
     }
 }
 
-INCLUDE_RODATA("title/nonmatchings/ranking", STR_RANKING_LINE_FORMAT);
+extern const char STR_RANKING_LINE_FORMAT[] = "０．%-10s　００００００";
 
 /* Prints a line for each record, in the table's order: its rank and score as full-width digits (the score
  * capped at 999999) around its name; even lines start off the right edge, odd ones their width off the left. */
@@ -320,9 +331,9 @@ void RankingTask_draw(RankingTask *task) {
     DR_TPAGE *tpage;
 
     drawSideStrips(ot, task->frame);
-    sprt = (SPRT *)drawImage(ot, 0x2F, 0xD, &RANKING_IMAGES[0]);
+    sprt = (SPRT *)drawImage(ot, 0x2F, 0xD, &RANKING_IMAGES[1]);
     setRGB0(sprt, 0x80, 0x80, 0x80);
-    sprt = (SPRT *)drawImage(ot, 0x5E, 0xD0, &RANKING_IMAGES[2]);
+    sprt = (SPRT *)drawImage(ot, 0x5E, 0xD0, &RANKING_IMAGES[3]);
     setRGB0(sprt, 0x80, 0x80, 0x80);
     tpage = allocDrTpage(7);
     sprt = allocSprt();
@@ -350,5 +361,3 @@ void RankingTask::update(s32 arg) {
     tick(arg);
 }
 
-INCLUDE_RODATA("title/nonmatchings/ranking", _vt.11RankingTask);
-INCLUDE_RODATA("title/nonmatchings/ranking", RANKING_IMAGES);

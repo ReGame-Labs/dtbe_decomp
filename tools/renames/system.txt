@@ -84,3 +84,5 @@ func_80040320 ChangeTh
 # syscall(2)
 func_80040360 EnterCriticalSection
 func_80040370 ExitCriticalSection
+D_80019158 STR_EXEC_PATH_FORMAT
+D_80019164 STR_LOAD_EXEC_LOG

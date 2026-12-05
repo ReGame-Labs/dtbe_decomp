@@ -18,14 +18,12 @@ void SakuyamonSpecial1Trail_drawHead(struct SakuyamonSpecial1Trail *this, Camera
 void SakuyamonSpecial1Trail_drawTail(struct SakuyamonSpecial1Trail *this, Camera *camera);
 void SakuyamonSpecial3Effect_drawDisc(Entity *this, s32 arg);
 void SakuyamonSpecial3Effect_drawCylinders(Entity *this, s32 arg);
-extern VtableEntry SAKUYAMON_SPECIAL2_HITBOX_HIT_VTABLE[];
-extern EntityVtable SAKUYAMON_SPECIAL2_HITBOX_VTABLE;
-extern VtableEntry SAKUYAMON_SPECIAL1_HITBOX_HIT_VTABLE[];
-extern EntityVtable SAKUYAMON_SPECIAL1_HITBOX_VTABLE;
-extern EntityVtable SAKUYAMON_SPECIAL1_COMPUTER_CONTROLLER_VTABLE;
-extern EntityVtable SAKUYAMON_SPECIAL1_CONTROLLER_VTABLE;
-extern EntityVtable SAKUYAMON_SPECIAL1_EFFECT_VTABLE;
-extern EntityVtable SAKUYAMON_SPECIAL1_TRAIL_VTABLE;
+extern const VtableEntry SAKUYAMON_SPECIAL2_HITBOX_HIT_VTABLE[];
+extern const EntityVtableData SAKUYAMON_SPECIAL2_HITBOX_VTABLE;
+extern const VtableEntry SAKUYAMON_SPECIAL1_HITBOX_HIT_VTABLE[];
+extern const EntityVtableData SAKUYAMON_SPECIAL1_HITBOX_VTABLE;
+extern const EntityVtableData SAKUYAMON_SPECIAL1_EFFECT_VTABLE;
+extern const EntityVtableData SAKUYAMON_SPECIAL1_TRAIL_VTABLE;
 
 /* Sakuyamon's class (CHARACTER_SAKUYAMON): special1 keeps the handles of its controller and four hitboxes. */
 typedef struct Sakuyamon {
@@ -54,9 +52,18 @@ typedef struct SakuyamonSpecial1ControllerVtable {
                                           * SakuyamonSpecial1ComputerController_getDirection */
 } SakuyamonSpecial1ControllerVtable;
 
+/* a SakuyamonSpecial1Controller virtual table as defined in C, as EntityVtableData */
+typedef struct SakuyamonSpecial1ControllerVtableData {
+    /* 0x00 */ SakuyamonSpecial1ControllerVtable entries;
+    /* 0x28 */ VtableEntry end;
+} SakuyamonSpecial1ControllerVtableData;
+
+extern const SakuyamonSpecial1ControllerVtableData SAKUYAMON_SPECIAL1_COMPUTER_CONTROLLER_VTABLE;
+extern const SakuyamonSpecial1ControllerVtableData SAKUYAMON_SPECIAL1_CONTROLLER_VTABLE;
+
 SakuyamonSpecial1Controller *SakuyamonSpecial1Controller_init(SakuyamonSpecial1Controller *this, Fighter *fighter);
 
-extern EntityVtable SAKUYAMON_VTABLE;
+extern const FighterVtableData SAKUYAMON_VTABLE;
 
 /* The special move 2's hitbox (SakuyamonSpecial2Hitbox_init): a Hit at 0x18 and a sphere that grows at the hand, then
  * sweeps along the throw. */
@@ -80,13 +87,25 @@ typedef struct SakuyamonSpecial2Hitbox {
 void SakuyamonSpecial2Hitbox_sweep(SakuyamonSpecial2Hitbox *this);
 void SakuyamonSpecial2Hitbox_spawnEffects(SakuyamonSpecial2Hitbox *this, s32 arg);
 
-extern VtableEntry SAKUYAMON_SPECIAL3_HITBOX_HIT_VTABLE[];
-extern EntityVtable SAKUYAMON_SPECIAL3_HITBOX_VTABLE;
+extern const VtableEntry SAKUYAMON_SPECIAL3_HITBOX_HIT_VTABLE[];
+/* the virtual table of the special move 3's hitbox: an Entity's, and its sound */
+typedef struct SakuyamonSpecial3HitboxVtable {
+    /* 0x00 */ EntityVtable entity;
+    /* 0x20 */ VtableEntry playSound; /* SakuyamonSpecial3Hitbox_playSound */
+} SakuyamonSpecial3HitboxVtable;
+
+/* a SakuyamonSpecial3Hitbox virtual table as defined in C, as EntityVtableData */
+typedef struct SakuyamonSpecial3HitboxVtableData {
+    /* 0x00 */ SakuyamonSpecial3HitboxVtable entries;
+    /* 0x28 */ VtableEntry end;
+} SakuyamonSpecial3HitboxVtableData;
+
+extern const SakuyamonSpecial3HitboxVtableData SAKUYAMON_SPECIAL3_HITBOX_VTABLE;
 
 typedef struct SakuyamonSpecial3Effect {
     /* 0x00 */ Entity entity;
     /* 0x18 */ Fighter *fighter;
-    /* 0x1C */ VECTOR position; /* the character's node 19 (offset SAKUYAMON_SPECIAL3_NODE_OFFSET), while state is
+    /* 0x1C */ VECTOR position; /* the character's node 19 (offset SAKUYAMON_SPECIAL3_NODE), while state is
                                  * below 3 */
     /* 0x2C */ s32 radius;
     /* 0x30 */ s32 height;
@@ -98,19 +117,19 @@ typedef struct SakuyamonSpecial3Effect {
     /* 0x48 */ s32 vramY; /* Fighter_getVramY of the character */
 } SakuyamonSpecial3Effect;
 
-extern EntityVtable SAKUYAMON_SPECIAL3_EFFECT_VTABLE;
+extern const EntityVtableData SAKUYAMON_SPECIAL3_EFFECT_VTABLE;
 
 typedef struct Unk800AA04C {
     /* 0x00 */ u8 unk0[0x20];
     /* 0x20 */ Vec3 unk20;
 } Unk800AA04C;
-extern TrailPoint D_8006B1AC[];
+extern const TrailPoint D_8006B1AC[];
 
 /* Builds Sakuyamon: a Fighter with its own vtable, its seven words 0. The game clears the handles last to first: the
  * match depends on the chained assignment. */
 Sakuyamon *Sakuyamon_init(Sakuyamon *this) {
     Fighter_init(&this->base);
-    this->base.entity.vtable = &SAKUYAMON_VTABLE;
+    this->base.entity.vtable = &SAKUYAMON_VTABLE.entries.entity;
     this->special2HitboxHandle = 0;
     this->controllerHandle = 0;
     this->hitboxHandles[0] = this->hitboxHandles[1] = this->hitboxHandles[2] = this->hitboxHandles[3] = 0;
@@ -236,9 +255,9 @@ void Sakuyamon_throw(Fighter *this, s32 frame) {
     }
 }
 
-extern VECTOR D_8006AB8C;
+extern const VECTOR D_8006AB8C;
 
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006AB8C);
+const VECTOR D_8006AB8C = { 0, -0xE4F, 0x727, 0x1000 };
 
 /* Fighter_findOpponentInCone with D_8006AB8C, 0x100000 (0x400 squared: Fighter_getOpponentInReach passes a squared
  * distance) and 0x2AA; Sakuyamon_throw tests it at frame 18. */
@@ -248,15 +267,17 @@ Fighter *Sakuyamon_getOpponentInThrowReach(Fighter *this) {
 
 /* Sakuyamon_special1's four corners (+-0x200, +-0x200), passed in pairs to Sakuyamon_spawnSpecial1Hitbox. One array:
  * the game derives the second address from the first (a1 + 0x10, a1 - 0x30). */
-extern VECTOR SAKUYAMON_SPECIAL1_CORNERS[4];
+extern const VECTOR SAKUYAMON_SPECIAL1_CORNERS[4];
 
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL1_CORNERS);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006ABAC);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006ABBC);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006ABCC);
+const VECTOR SAKUYAMON_SPECIAL1_CORNERS[4] = {
+    { -0x200, -0x200, 0, 0 },
+    { 0x200, -0x200, 0, 0 },
+    { 0x200, 0x200, 0, 0 },
+    { -0x200, 0x200, 0, 0 },
+};
 
 void Sakuyamon_spawnSpecial1Controller(Sakuyamon *this);
-s32 Sakuyamon_spawnSpecial1Hitbox(Sakuyamon *this, VECTOR *from, VECTOR *to);
+s32 Sakuyamon_spawnSpecial1Hitbox(Sakuyamon *this, const VECTOR *from, const VECTOR *to);
 
 /* Special move 1: frame 0 the voice and clip 22, frame 15 the controller (Sakuyamon_spawnSpecial1Controller), frames
  * 16, 21, 26 and 31 keep the handle of a hitbox for a pair of corners (Sakuyamon_spawnSpecial1Hitbox); the force brakes
@@ -316,7 +337,7 @@ void Sakuyamon_special1(Sakuyamon *this, s32 frame) {
 static inline SakuyamonSpecial1Controller *constructComputerController(SakuyamonSpecial1Controller *this,
                                                                        Fighter *fighter) {
     SakuyamonSpecial1Controller_init(this, fighter);
-    this->entity.vtable = &SAKUYAMON_SPECIAL1_COMPUTER_CONTROLLER_VTABLE;
+    this->entity.vtable = &SAKUYAMON_SPECIAL1_COMPUTER_CONTROLLER_VTABLE.entries.entity;
     return this;
 }
 
@@ -336,8 +357,8 @@ void Sakuyamon_spawnSpecial1Controller(Sakuyamon *this) {
     }
 }
 
-UnkPartsEntity38 *SakuyamonSpecial1Hitbox_init(UnkPartsEntity38 *this, Fighter *fighter, s32 handle, VECTOR *from,
-                                               VECTOR to);
+UnkPartsEntity38 *SakuyamonSpecial1Hitbox_init(UnkPartsEntity38 *this, Fighter *fighter, s32 handle,
+                                               const VECTOR *from, VECTOR to);
 /* The entity SakuyamonSpecial1Hitbox_init builds (0xD8 bytes, an UnkPartsEntity38 at its start). */
 typedef struct SakuyamonSpecial1Hitbox {
     /* 0x00 */ UnkPartsEntity38 base;
@@ -397,7 +418,7 @@ SakuyamonSpecial1Effect *SakuyamonSpecial1Effect_init(SakuyamonSpecial1Effect *t
 /* Builds the entities for a pair of corners while the controller is alive: the special move 1's hitbox (0xD8 bytes),
  * its trail (0xC8) and the trail's two effects (0x78, sides 0 and 1), each handed to Fighter_addEntity; plays sound
  * 0xD1. Returns the hitbox's handle, or 0. */
-s32 Sakuyamon_spawnSpecial1Hitbox(Sakuyamon *this, VECTOR *from, VECTOR *to) {
+s32 Sakuyamon_spawnSpecial1Hitbox(Sakuyamon *this, const VECTOR *from, const VECTOR *to) {
     Entity *hitbox;
     s32 handle;
 
@@ -552,19 +573,19 @@ void Sakuyamon_special3(Sakuyamon *this, s32 frame) {
     }
 }
 
-/* the offset from node 19 where Sakuyamon_spawnSpecial3Effect spawns the effect */
-extern VECTOR SAKUYAMON_SPECIAL3_NODE_OFFSET;
+/* the special move 3's point, where Sakuyamon_spawnSpecial3Effect spawns the effect: node 19 moved by an offset, and a color (only the offset is read) */
+extern const TrailPoint SAKUYAMON_SPECIAL3_NODE;
 
 SakuyamonSpecial3Effect *SakuyamonSpecial3Effect_init(SakuyamonSpecial3Effect *this, Fighter *fighter,
                                                       VECTOR *position);
 
-/* Spawns the special move 3's effect at node 19 (offset SAKUYAMON_SPECIAL3_NODE_OFFSET), then
+/* Spawns the special move 3's effect at node 19 (offset SAKUYAMON_SPECIAL3_NODE), then
  * Fighter_addGauge(-0x10000) and its sound. */
 void Sakuyamon_spawnSpecial3Effect(Fighter *this) {
     VECTOR position;
     Entity *child;
 
-    Fighter_getNodePosition(this, &position, 19, &SAKUYAMON_SPECIAL3_NODE_OFFSET);
+    Fighter_getNodePosition(this, &position, 19, &SAKUYAMON_SPECIAL3_NODE.offset);
     child = allocEntityMemory(0x4C);
     if (child != NULL) {
         SakuyamonSpecial3Effect_init(entityOperatorNewAt(0x4C, child), this, &position);
@@ -577,7 +598,7 @@ void Sakuyamon_spawnSpecial3Effect(Fighter *this) {
 /* Constructs an entity that follows the character: its input, its position, and 96 the way it faces. */
 SakuyamonSpecial1Controller *SakuyamonSpecial1Controller_init(SakuyamonSpecial1Controller *this, Fighter *fighter) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &SAKUYAMON_SPECIAL1_CONTROLLER_VTABLE;
+    this->entity.vtable = &SAKUYAMON_SPECIAL1_CONTROLLER_VTABLE.entries.entity;
     this->fighter = fighter;
     this->input = Fighter_getInput(fighter);
     Fighter_getTopPosition(fighter, &this->position);
@@ -713,15 +734,15 @@ VECTOR *SakuyamonSpecial1ComputerController_getDirection(SakuyamonSpecial1Contro
     return out;
 }
 
-UnkPartsEntity38 *SakuyamonSpecial1Hitbox_init(UnkPartsEntity38 *parts, Fighter *fighter, s32 handle, VECTOR *from,
-                                               VECTOR to) {
+UnkPartsEntity38 *SakuyamonSpecial1Hitbox_init(UnkPartsEntity38 *parts, Fighter *fighter, s32 handle,
+                                               const VECTOR *from, VECTOR to) {
     SakuyamonSpecial1Hitbox *this = (SakuyamonSpecial1Hitbox *)parts;
     struct Fight *scene;
 
     entityInit(&this->base.entity, 0x30000);
     Hit_init(&this->base.base, fighter, 0x4A80300, (Vec3 *)&ZERO_VECTOR, 0);
     this->base.base.vtable = SAKUYAMON_SPECIAL1_HITBOX_HIT_VTABLE;
-    this->base.entity.vtable = &SAKUYAMON_SPECIAL1_HITBOX_VTABLE;
+    this->base.entity.vtable = &SAKUYAMON_SPECIAL1_HITBOX_VTABLE.entries;
     CollisionSphere_init(&this->base.part, (Vec3 *)&this->position, 0, &this->base.base);
     this->fighter = fighter;
     this->handle = handle;
@@ -1008,7 +1029,7 @@ SakuyamonSpecial1Trail *SakuyamonSpecial1Trail_init(SakuyamonSpecial1Trail *this
     s32 i;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &SAKUYAMON_SPECIAL1_TRAIL_VTABLE;
+    this->entity.vtable = &SAKUYAMON_SPECIAL1_TRAIL_VTABLE.entries;
     hitbox = (SakuyamonSpecial1Hitbox *)getEntityByHandle(handle);
     this->handle = handle;
     this->brightness = 0x80;
@@ -1260,7 +1281,7 @@ SakuyamonSpecial1Effect *SakuyamonSpecial1Effect_init(SakuyamonSpecial1Effect *t
     SakuyamonSpecial1Trail *parent;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &SAKUYAMON_SPECIAL1_EFFECT_VTABLE;
+    this->entity.vtable = &SAKUYAMON_SPECIAL1_EFFECT_VTABLE.entries;
     parent = (SakuyamonSpecial1Trail *)getEntityByHandle(handle);
     this->handle = handle;
     this->unk1C.words[0] = 0x1000;
@@ -1293,6 +1314,7 @@ SakuyamonSpecial1Effect *SakuyamonSpecial1Effect_init(SakuyamonSpecial1Effect *t
     return this;
 }
 
+void SakuyamonSpecial1Effect_tick(SakuyamonSpecial1Effect *this);
 INCLUDE_ASM("game/nonmatchings/fighters/sakuyamon", SakuyamonSpecial1Effect_tick);
 
 /* Draws two pairs of 32x96 quads, z +-0x30 (+-0x10 on side 1), with each of its matrices. */
@@ -1395,7 +1417,7 @@ SakuyamonSpecial2Hitbox *SakuyamonSpecial2Hitbox_init(SakuyamonSpecial2Hitbox *t
     /* ZERO_VECTOR is a VECTOR; only its first three words are read here */
     Hit_init(&this->hit, fighter, 0x800001, (Vec3 *)&ZERO_VECTOR, 0);
     this->hit.vtable = SAKUYAMON_SPECIAL2_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &SAKUYAMON_SPECIAL2_HITBOX_VTABLE;
+    this->entity.vtable = &SAKUYAMON_SPECIAL2_HITBOX_VTABLE.entries;
     CollisionSphere_init(&this->part, position, 0, &this->hit);
     this->fighterHandle = entityGetHandle(&fighter->entity);
     sx = point->vx;
@@ -1552,9 +1574,14 @@ void SakuyamonSpecial2Hitbox_spawnEffects(SakuyamonSpecial2Hitbox *this, s32 arg
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL2_HITBOX_CORNERS);
+const SVECTOR SAKUYAMON_SPECIAL2_HITBOX_CORNERS[4] = {
+    { -0x1000, -0x2000, 0, 0 },
+    { 0x1000, -0x2000, 0, 0 },
+    { -0x1000, 0, 0, 0 },
+    { 0x1000, 0, 0, 0 },
+};
 
-extern SVECTOR SAKUYAMON_SPECIAL2_HITBOX_CORNERS[4];
+extern const SVECTOR SAKUYAMON_SPECIAL2_HITBOX_CORNERS[4];
 
 /* Draws the special move 2's hitbox's sprite quad at start scaled by size, the 48x48 cell of animFrame. */
 void SakuyamonSpecial2Hitbox_draw(SakuyamonSpecial2Hitbox *this, Camera *camera) {
@@ -1605,7 +1632,7 @@ void SakuyamonSpecial2Hitbox_draw(SakuyamonSpecial2Hitbox *this, Camera *camera)
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
 }
 
-extern EntityVtable SAKUYAMON_SPECIAL2_EFFECT_VTABLE;
+extern const EntityVtableData SAKUYAMON_SPECIAL2_EFFECT_VTABLE;
 
 /* The special move 2's effect (0x60 bytes) that SakuyamonSpecial2Hitbox_spawnEffects spawns: it moves by its velocity,
  * steered toward its steer vector for steerFrames ticks (SakuyamonSpecial2Effect_tick), growing and fading. */
@@ -1631,7 +1658,7 @@ typedef struct SakuyamonSpecial2Effect {
 SakuyamonSpecial2Effect *SakuyamonSpecial2Effect_init(SakuyamonSpecial2Effect *this, Vec3 *position, Vec3 *velocity,
                                                       Vec3 *target, s32 steerFrames, s32 vramY) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &SAKUYAMON_SPECIAL2_EFFECT_VTABLE;
+    this->entity.vtable = &SAKUYAMON_SPECIAL2_EFFECT_VTABLE.entries;
     {
         s32 x = position->vx;
         s32 y = position->vy;
@@ -1771,7 +1798,7 @@ void SakuyamonSpecial2Effect_draw(SakuyamonSpecial2Effect *this, Camera *camera)
 SakuyamonSpecial3Effect *SakuyamonSpecial3Effect_init(SakuyamonSpecial3Effect *this, Fighter *fighter,
                                                       VECTOR *position) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &SAKUYAMON_SPECIAL3_EFFECT_VTABLE;
+    this->entity.vtable = &SAKUYAMON_SPECIAL3_EFFECT_VTABLE.entries;
     this->fighter = fighter;
     this->position.vx = 0;
     this->position.vy = 0;
@@ -1804,7 +1831,7 @@ void SakuyamonSpecial3Effect_tick(SakuyamonSpecial3Effect *this) {
         done = 1;
     }
     if (this->state < 3) {
-        Fighter_getNodePosition(this->fighter, &this->position, 19, &SAKUYAMON_SPECIAL3_NODE_OFFSET);
+        Fighter_getNodePosition(this->fighter, &this->position, 19, &SAKUYAMON_SPECIAL3_NODE.offset);
         if (done != 0) {
             this->state = 3;
         }
@@ -1883,10 +1910,26 @@ void SakuyamonSpecial3Effect_draw(Entity *this, s32 arg) {
     SakuyamonSpecial3Effect_drawCylinders(this, arg);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL3_DISC_GRID);
+const SVECTOR SAKUYAMON_SPECIAL3_DISC_GRID[3][3] = {
+    {
+        { -0x1000, 0, -0x1000, 0 },
+        { -0x800, 0, -0x1000, 0 },
+        { 0, 0, -0x1000, 0 },
+    },
+    {
+        { -0x1000, 0, -0x800, 0 },
+        { -0x800, 0, -0x800, 0 },
+        { 0, 0, -0x800, 0 },
+    },
+    {
+        { -0x1000, 0, 0, 0 },
+        { -0x800, 0, 0, 0 },
+        { 0, 0, 0, 0 },
+    },
+};
 
 /* The 3 by 3 grid of points the four quads of SakuyamonSpecial3Effect_drawDisc span. */
-extern SVECTOR SAKUYAMON_SPECIAL3_DISC_GRID[3][3];
+extern const SVECTOR SAKUYAMON_SPECIAL3_DISC_GRID[3][3];
 
 static inline void setMatrixTranslation(long *t, VECTOR *v) {
     s32 x = v->vx;
@@ -1997,12 +2040,8 @@ void SakuyamonSpecial3Effect_drawDisc(Entity *arg, s32 cameraArg) {
     PRIM_BUFFER_FREE = packet;
 }
 
-
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL3_FRAME_U);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL3_FRAME_V);
-
-extern const u8 SAKUYAMON_SPECIAL3_FRAME_U[];
-extern const u8 SAKUYAMON_SPECIAL3_FRAME_V[];
+const u8 SAKUYAMON_SPECIAL3_FRAME_U[] = { 0x80, 0xA0, 0x80, 0xA0, 0x80, 0xA0 };
+const u8 SAKUYAMON_SPECIAL3_FRAME_V[] = { 0, 0, 0x20, 0x20, 0x20, 0 };
 
 static inline void setIdentityAtSK(MatrixWords *m, VECTOR *pos, s32 one) {
     s32 x = pos->vx;
@@ -2106,7 +2145,71 @@ void SakuyamonSpecial3Effect_drawCylinders(Entity *arg, s32 cameraArg) {
     PRIM_BUFFER_FREE = packet;
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL3_HITBOX_GRID);
+const SVECTOR SAKUYAMON_SPECIAL3_HITBOX_GRID[9][5] = {
+    {
+        { 0, 0x1000, 0, 0 },
+        { 0, 0x1000, 0, 0 },
+        { 0, 0x1000, 0, 0 },
+        { 0, 0x1000, 0, 0 },
+        { 0, 0x1000, 0, 0 },
+    },
+    {
+        { -0x621, 0xEC9, 0, 0 },
+        { -0x456, 0xEC9, -0x456, 0 },
+        { 0, 0xEC9, -0x621, 0 },
+        { 0x456, 0xEC9, -0x456, 0 },
+        { 0x621, 0xEC9, 0, 0 },
+    },
+    {
+        { -0xB50, 0xB50, 0, 0 },
+        { -0x800, 0xB50, -0x800, 0 },
+        { 0, 0xB50, -0xB50, 0 },
+        { 0x800, 0xB50, -0x800, 0 },
+        { 0xB50, 0xB50, 0, 0 },
+    },
+    {
+        { -0xEC9, 0x621, 0, 0 },
+        { -0xA73, 0x621, -0xA73, 0 },
+        { 0, 0x621, -0xEC9, 0 },
+        { 0xA73, 0x621, -0xA73, 0 },
+        { 0xEC9, 0x621, 0, 0 },
+    },
+    {
+        { -0x1000, 0, 0, 0 },
+        { -0xB45, 0, -0xB45, 0 },
+        { 0, 0, -0x1000, 0 },
+        { 0xB45, 0, -0xB45, 0 },
+        { 0x1000, 0, 0, 0 },
+    },
+    {
+        { -0xEC9, -0x621, 0, 0 },
+        { -0xA73, -0x621, -0xA73, 0 },
+        { 0, -0x621, -0xEC9, 0 },
+        { 0xA73, -0x621, -0xA73, 0 },
+        { 0xEC9, -0x621, 0, 0 },
+    },
+    {
+        { -0xB50, -0xB50, 0, 0 },
+        { -0x800, -0xB50, -0x800, 0 },
+        { 0, -0xB50, -0xB50, 0 },
+        { 0x800, -0xB50, -0x800, 0 },
+        { 0xB50, -0xB50, 0, 0 },
+    },
+    {
+        { -0x621, -0xEC9, 0, 0 },
+        { -0x456, -0xEC9, -0x456, 0 },
+        { 0, -0xEC9, -0x621, 0 },
+        { 0x456, -0xEC9, -0x456, 0 },
+        { 0x621, -0xEC9, 0, 0 },
+    },
+    {
+        { 0, -0x1000, 0, 0 },
+        { 0, -0x1000, 0, 0 },
+        { 0, -0x1000, 0, 0 },
+        { 0, -0x1000, 0, 0 },
+        { 0, -0x1000, 0, 0 },
+    },
+};
 
 void SakuyamonSpecial3Hitbox_playSound(SakuyamonSpecial3Hitbox *this);
 
@@ -2124,7 +2227,7 @@ SakuyamonSpecial3Hitbox *SakuyamonSpecial3Hitbox_init(SakuyamonSpecial3Hitbox *t
     hit = &this->unk18;
     Hit_init(hit, fighter, 0, (Vec3 *)&ZERO_VECTOR, 0);
     this->unk18.vtable = SAKUYAMON_SPECIAL3_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &SAKUYAMON_SPECIAL3_HITBOX_VTABLE;
+    this->entity.vtable = &SAKUYAMON_SPECIAL3_HITBOX_VTABLE.entries.entity;
     CollisionSphere_init(&this->unk38, position, 0, hit);
     this->fighter = fighter;
     x = position->vx;
@@ -2180,7 +2283,7 @@ void SakuyamonSpecial3Hitbox_destroy(SakuyamonSpecial3Hitbox *this, s32 flags) {
     ListNode *link;
 
     this->unk18.vtable = SAKUYAMON_SPECIAL3_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &SAKUYAMON_SPECIAL3_HITBOX_VTABLE;
+    this->entity.vtable = &SAKUYAMON_SPECIAL3_HITBOX_VTABLE.entries.entity;
     stopSound(this->unkD4);
     this->unk38.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->unk38.node) written out, as in st03's func_800D8D24 */
@@ -2253,7 +2356,7 @@ void SakuyamonSpecial3Hitbox_tick(SakuyamonSpecial3Hitbox *this) {
         done = 1;
     }
     if (this->state < 2) {
-        Fighter_getNodePosition(this->fighter, (VECTOR *)&this->position, 19, &SAKUYAMON_SPECIAL3_NODE_OFFSET);
+        Fighter_getNodePosition(this->fighter, (VECTOR *)&this->position, 19, &SAKUYAMON_SPECIAL3_NODE.offset);
         if (done != 0) {
             child = allocEntityMemory(0x3C);
             if (child != NULL) {
@@ -2350,7 +2453,7 @@ void SakuyamonSpecial3Hitbox_hit(SakuyamonSpecial3Hitbox *this, void *arg) {
     }
 }
 
-extern SVECTOR SAKUYAMON_SPECIAL3_HITBOX_GRID[9][5];
+extern const SVECTOR SAKUYAMON_SPECIAL3_HITBOX_GRID[9][5];
 
 static inline void setTranslationSK(long *dst, Vec3 *src) {
     s32 x = src->vx;
@@ -2417,7 +2520,7 @@ void SakuyamonSpecial3Hitbox_draw(Entity *arg, s32 cameraArg) {
     PRIM_BUFFER_FREE = packet;
 }
 
-extern EntityVtable SAKUYAMON_SPECIAL3_SPARK_VTABLE;
+extern const EntityVtableData SAKUYAMON_SPECIAL3_SPARK_VTABLE;
 
 /* Constructs the special move 3's spark for fighter at position, with three random words. */
 SakuyamonSpecial3Spark *SakuyamonSpecial3Spark_init(SakuyamonSpecial3Spark *this, Fighter *fighter, Vec3 *position) {
@@ -2425,7 +2528,7 @@ SakuyamonSpecial3Spark *SakuyamonSpecial3Spark_init(SakuyamonSpecial3Spark *this
     s32 random0, random1, random2;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &SAKUYAMON_SPECIAL3_SPARK_VTABLE;
+    this->entity.vtable = &SAKUYAMON_SPECIAL3_SPARK_VTABLE.entries;
     /* The match depends on reading position whole (a struct copy: 26 diffs) and on drawing the three random
      * words before storing any. */
     x = position->vx;
@@ -2455,12 +2558,13 @@ void SakuyamonSpecial3Spark_tick(SakuyamonSpecial3Spark *this) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL3_SPARK_CORNERS);
-
 typedef struct {
     s32 words[8];
 } AlignedSV4;
-extern const AlignedSV4 SAKUYAMON_SPECIAL3_SPARK_CORNERS;
+
+/* the spark's four corners, SVECTORs (-0x1000, -0x1000), (0, -0x1000), (-0x1000, 0) and (0, 0) kept as words: the
+ * draw copies them a word at a time */
+const AlignedSV4 SAKUYAMON_SPECIAL3_SPARK_CORNERS = { { 0xF000F000, 0, 0xF0000000, 0, 0xF000, 0, 0, 0 } };
 
 /* Draws the special move 3's spark as a 4-quad cluster rotated by angleX/angleY/angleZ and scaled by scale. */
 void SakuyamonSpecial3Spark_draw(SakuyamonSpecial3Spark *this, Camera *camera) {
@@ -2574,7 +2678,7 @@ void SakuyamonSpecial1Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
     this->base.vtable = SAKUYAMON_SPECIAL1_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &SAKUYAMON_SPECIAL1_HITBOX_VTABLE;
+    this->entity.vtable = &SAKUYAMON_SPECIAL1_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -2610,7 +2714,7 @@ void SakuyamonSpecial2Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
     this->base.vtable = SAKUYAMON_SPECIAL2_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &SAKUYAMON_SPECIAL2_HITBOX_VTABLE;
+    this->entity.vtable = &SAKUYAMON_SPECIAL2_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -2649,19 +2753,182 @@ void SakuyamonSpecial3Spark_destroy(Entity *this, s32 flags) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL3_SPARK_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL3_HITBOX_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL3_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL3_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL2_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL2_HITBOX_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL2_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL1_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL1_TRAIL_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL1_HITBOX_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL1_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL1_COMPUTER_CONTROLLER_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL1_CONTROLLER_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", SAKUYAMON_SPECIAL3_NODE_OFFSET);
-INCLUDE_RODATA("game/nonmatchings/fighters/sakuyamon", D_8006B1AC);
+const EntityVtableData SAKUYAMON_SPECIAL3_SPARK_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, SakuyamonSpecial3Spark_tick),
+        VTABLE_ENTRY(0, SakuyamonSpecial3Spark_draw),
+        VTABLE_ENTRY(0, SakuyamonSpecial3Spark_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry SAKUYAMON_SPECIAL3_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, SakuyamonSpecial3Hitbox_hit),
+    VTABLE_ENTRY(-0x18, SakuyamonSpecial3Hitbox_destroy),
+    VTABLE_END,
+};
+
+const SakuyamonSpecial3HitboxVtableData SAKUYAMON_SPECIAL3_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, SakuyamonSpecial3Hitbox_tick),
+            VTABLE_ENTRY(0, SakuyamonSpecial3Hitbox_draw),
+            VTABLE_ENTRY(0, SakuyamonSpecial3Hitbox_destroy),
+        },
+        VTABLE_ENTRY(0, SakuyamonSpecial3Hitbox_playSound),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData SAKUYAMON_SPECIAL3_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, SakuyamonSpecial3Effect_tick),
+        VTABLE_ENTRY(0, SakuyamonSpecial3Effect_draw),
+        VTABLE_ENTRY(0, SakuyamonSpecial3Effect_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData SAKUYAMON_SPECIAL2_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, SakuyamonSpecial2Effect_tick),
+        VTABLE_ENTRY(0, SakuyamonSpecial2Effect_draw),
+        VTABLE_ENTRY(0, SakuyamonSpecial2Effect_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry SAKUYAMON_SPECIAL2_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, SakuyamonSpecial2Hitbox_hit),
+    VTABLE_ENTRY(-0x18, SakuyamonSpecial2Hitbox_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData SAKUYAMON_SPECIAL2_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, SakuyamonSpecial2Hitbox_tick),
+        VTABLE_ENTRY(0, SakuyamonSpecial2Hitbox_draw),
+        VTABLE_ENTRY(0, SakuyamonSpecial2Hitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData SAKUYAMON_SPECIAL1_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, SakuyamonSpecial1Effect_tick),
+        VTABLE_ENTRY(0, SakuyamonSpecial1Effect_draw),
+        VTABLE_ENTRY(0, SakuyamonSpecial1Effect_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData SAKUYAMON_SPECIAL1_TRAIL_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, SakuyamonSpecial1Trail_tick),
+        VTABLE_ENTRY(0, SakuyamonSpecial1Trail_draw),
+        VTABLE_ENTRY(0, SakuyamonSpecial1Trail_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry SAKUYAMON_SPECIAL1_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, SakuyamonSpecial1Hitbox_hit),
+    VTABLE_ENTRY(-0x18, SakuyamonSpecial1Hitbox_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData SAKUYAMON_SPECIAL1_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, SakuyamonSpecial1Hitbox_tick),
+        VTABLE_ENTRY(0, SakuyamonSpecial1Hitbox_draw),
+        VTABLE_ENTRY(0, SakuyamonSpecial1Hitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const SakuyamonSpecial1ControllerVtableData SAKUYAMON_SPECIAL1_COMPUTER_CONTROLLER_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, SakuyamonSpecial1Controller_tick),
+            VTABLE_ENTRY(0, entityDraw),
+            VTABLE_ENTRY(0, SakuyamonSpecial1ComputerController_destroy),
+        },
+        VTABLE_ENTRY(0, SakuyamonSpecial1ComputerController_getDirection),
+    },
+    VTABLE_END,
+};
+
+const SakuyamonSpecial1ControllerVtableData SAKUYAMON_SPECIAL1_CONTROLLER_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, SakuyamonSpecial1Controller_tick),
+            VTABLE_ENTRY(0, entityDraw),
+            VTABLE_ENTRY(0, SakuyamonSpecial1Controller_destroy),
+        },
+        VTABLE_ENTRY(0, SakuyamonSpecial1Controller_getDirection),
+    },
+    VTABLE_END,
+};
+
+const FighterVtableData SAKUYAMON_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, Fighter_tick),
+            VTABLE_ENTRY(0, Fighter_draw),
+            VTABLE_ENTRY(0, Sakuyamon_destroy),
+        },
+        VTABLE_ENTRY(0, Sakuyamon_endMove),
+        VTABLE_ENTRY(0, Fighter_hitOpponent),
+        VTABLE_ENTRY(0, Fighter_handleInput),
+        VTABLE_ENTRY(0, Fighter_intro),
+        VTABLE_ENTRY(0, Fighter_getUp),
+        VTABLE_ENTRY(0, Fighter_walkLeft),
+        VTABLE_ENTRY(0, Fighter_walkRight),
+        VTABLE_ENTRY(0, Fighter_dashLeft),
+        VTABLE_ENTRY(0, Fighter_dashRight),
+        VTABLE_ENTRY(0, Fighter_jump),
+        VTABLE_ENTRY(0, Fighter_crouch),
+        VTABLE_ENTRY(0, Fighter_guard),
+        VTABLE_ENTRY(0, Fighter_crouchGuard),
+        VTABLE_ENTRY(0, Fighter_dizzy),
+        VTABLE_ENTRY(0, Fighter_flinch),
+        VTABLE_ENTRY(0, Fighter_airFlinch),
+        VTABLE_ENTRY(0, Sakuyamon_attack1),
+        VTABLE_ENTRY(0, Sakuyamon_attack2),
+        VTABLE_ENTRY(0, Sakuyamon_attack3),
+        VTABLE_ENTRY(0, Sakuyamon_upAttack),
+        VTABLE_ENTRY(0, Sakuyamon_dashAttack),
+        VTABLE_ENTRY(0, Fighter_crouchAttack),
+        VTABLE_ENTRY(0, Sakuyamon_throw),
+        VTABLE_ENTRY(0, Sakuyamon_special1),
+        VTABLE_ENTRY(0, Sakuyamon_special2),
+        VTABLE_ENTRY(0, Sakuyamon_special3),
+        VTABLE_ENTRY(0, Fighter_airSpecial3),
+        VTABLE_ENTRY(0, Fighter_airAttack),
+        VTABLE_ENTRY(0, Sakuyamon_airUpAttack),
+        VTABLE_ENTRY(0, Fighter_airSideAttack),
+        VTABLE_ENTRY(0, Fighter_airSpecial1),
+        VTABLE_ENTRY(0, Sakuyamon_airSpecial2),
+    },
+    VTABLE_END,
+};
+const TrailPoint SAKUYAMON_SPECIAL3_NODE = { 19, { 0, 0, -0x123, 0 }, { 0xC0, 0xA8, 0x18, 0x00 } };
+const TrailPoint D_8006B1AC[] = {
+    { 0x13, { 0, 0, 0xA9, 0 }, { 0x00, 0x00, 0x00, 0x00 } },
+    { 0x13, { 0, 0, 0x131, 0 }, { 0x80, 0x80, 0x80, 0x00 } },
+    { 0x13, { 0, 0, 0x176, 0 }, { 0x80, 0x80, 0x80, 0x00 } },
+};

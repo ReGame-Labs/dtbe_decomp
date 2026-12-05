@@ -100,7 +100,7 @@ extern EntityVtable ST00_GLOW_QUAD_VTABLE;
 extern EntityVtable ST00_PULSE_STRIP_VTABLE;
 extern EntityVtable ST00_BACKDROP_GRID_VTABLE;
 extern EntityVtable ST00_GROUP_DRAWER_VTABLE;
-extern VtableEntry STAGE_HIT_VTABLE[];
+extern const VtableEntry STAGE_HIT_VTABLE[];
 extern VtableEntry STAGE_MACHINE_VTABLE[];
 
 /* An arena collision line as the stage defines it: its ends (the rest of each entry is zero). */
@@ -149,8 +149,16 @@ void StageMachine_destroy(StageMachine *this, s32 flags) {
     Fight_destroy(&this->base, flags);
 }
 
-/* the spawn points of the stage's item spawner (createItemSpawner), in its .data */
-extern ItemSpawnPoint ST00_ITEM_SPAWN_POINTS[];
+/* The items of the stage's item spawner (createItemSpawner), at their spawn points (negative kinds: pools of
+ * ITEM_KIND_POOLS). */
+ItemSpawnPoint ST00_ITEM_SPAWN_POINTS[5] = {
+    /* flags, kind, x, y, z */
+    { 0, -10, -0x8FC, -0x3E8, 0 },
+    { 0, -10, 0x8FC, -0x3E8, 0 },
+    { 0, -3, 0, -0xA28, 0 },
+    { 8, -2, 0, -0x32, 0 },
+    { -1 }, /* the end */
+};
 
 /* Clears the stage's state for a new round (the turn, the four falling objects back at (-0xC80, -0xA40, 0)) and
  * creates its item spawner. */
@@ -337,7 +345,7 @@ static inline void st00_rollThree(Fight *fight, s32 *roll) {
 }
 
 /* The frames the scenery waits before each of the three texture scrolls (scrollDelay picks one). */
-extern s32 ST00_SCROLL_DELAYS[3];
+s32 ST00_SCROLL_DELAYS[3] = { 300, 128, 64 };
 
 /* The scenery's animations, one frame: waits a random one of ST00_SCROLL_DELAYS (none once all four falling objects
  * are released), then runs the texture scroll (func_800D5E30) until it clears scrolling; then the node animations,
@@ -460,6 +468,9 @@ void st00_keepFightersInside(StageMachine *this) {
 
 INCLUDE_ASM("st00/nonmatchings/st00", func_800D508C);
 
+/* By release place (unk1030, the directionOrder entry being released): the x and y func_800D5154 eases node 14 to. */
+s32 ST00_RELEASE_POINTS[4][2] = { { -0x740, -0x800 }, { -0x400, -0x500 }, { 0x400, -0x500 }, { 0x740, -0x800 } };
+
 INCLUDE_ASM("st00/nonmatchings/st00", func_800D5154);
 
 INCLUDE_ASM("st00/nonmatchings/st00", func_800D55B4);
@@ -493,9 +504,23 @@ s32 st00_countReleased(StageMachine *this) {
 
 INCLUDE_ASM("st00/nonmatchings/st00", func_800D5A68);
 
+/* By release place: the x func_800D5E30 slides node 4 to (0x40 a frame) before it releases that falling object. */
+s32 ST00_RELEASE_XS[4] = { -0x740, -0x400, 0x400, 0x740 };
+
+/* By release place: the way its falling object rolls (rollDirection): 1 towards +x, 0 towards -x, so toward the
+ * middle. */
+s16 ST00_ROLL_DIRECTIONS[4] = { 1, 1, 0, 0 };
+
 INCLUDE_ASM("st00/nonmatchings/st00", func_800D5E30);
 
 INCLUDE_RODATA("st00/nonmatchings/st00", D_800D38E4);
+
+/* The four CLUT rows func_800D6534 copies in turn (by frame) to (0x300, 0xFA). */
+VramPoint ST00_CYCLE_CLUTS[4] = { { 0x300, 0xE4 }, { 0x300, 0xE3 }, { 0x300, 0xE2 }, { 0x300, 0xE1 } };
+
+/* The mesh nodes whose area pushes a fighter standing in it (func_800D6534): by 10 toward +x on the first two, -x on
+ * the last two, along the stage's slope. */
+s32 ST00_PUSH_NODES[4] = { 8, 9, 10, 11 };
 
 INCLUDE_ASM("st00/nonmatchings/st00", func_800D6534);
 
@@ -528,6 +553,10 @@ void st00_resetFallingObject(StageMachine *this, s32 index) {
     this->position[index].vz = 0;
     this->position[index].pad = 0;
 }
+
+/* A rolling object's step (func_800D70E4): turned by the stage's slope, then added or taken from its position by its
+ * roll direction, as its rollAngle turns by 0x2A. */
+VECTOR ST00_ROLL_STEP = { 0x2A, 0, 0, 0x1000 };
 
 INCLUDE_ASM("st00/nonmatchings/st00", func_800D70E4);
 
@@ -853,6 +882,9 @@ void St00LandingBurst_tick(St00LandingBurst *this) {
     }
 }
 
+/* The CLUTs of St00LandingBurst's quads, in video memory. */
+VramPoint ST00_LANDING_BURST_CLUTS[3] = { { 0x200, 0xFF }, { 0x200, 0xFD }, { 0x200, 0xFE } };
+
 INCLUDE_ASM("st00/nonmatchings/st00", St00LandingBurst_draw);
 
 /* Two quads side by side at z -0x400 (StageMachine_startRound makes it), teal while the stage's 0x1050 is clear
@@ -954,6 +986,9 @@ void St00ColorQuad_tick(St00ColorQuad *this) {
     this->color = level | (level << 8) | (quarter << 16);
     this->phase += 0x20;
 }
+
+/* The two mesh nodes St00ColorQuad is drawn at. */
+s32 ST00_COLOR_QUAD_NODES[2] = { 0xC, 0xD };
 
 INCLUDE_ASM("st00/nonmatchings/st00", St00ColorQuad_draw);
 
@@ -1249,7 +1284,23 @@ void St00SlidingSprites_tick(St00SlidingSprites *this, s32 arg) {
 }
 
 /* The two squares (across y and z, 0x100 wide) a sliding sprite's four sides join: at x -0x20 and at x 0x20. */
-extern SVECTOR D_800DA27C[2][4];
+SVECTOR ST00_SLIDING_SPRITE_SQUARES[2][4] = {
+    {
+        { -0x20, 0x80, 0x80, 0x1000 },
+        { -0x20, -0x80, 0x80, 0x1000 },
+        { -0x20, -0x80, -0x80, 0x1000 },
+        { -0x20, 0x80, -0x80, 0x1000 },
+    },
+    {
+        { 0x20, 0x80, 0x80, 0x1000 },
+        { 0x20, -0x80, 0x80, 0x1000 },
+        { 0x20, -0x80, -0x80, 0x1000 },
+        { 0x20, 0x80, -0x80, 0x1000 },
+    },
+};
+
+/* The arena's six collision lines, built by StageMachine_init from ST00_TERRAIN_LINE_ENDS. */
+TerrainLine ST00_TERRAIN_LINES[6] = { { 0 } };
 
 /* A sliding sprite's color from its brightness: green and blue at it, red at half of it. */
 static inline u32 st00_slidingSpriteColor(u8 *brightness, s32 i) {
@@ -1257,7 +1308,7 @@ static inline u32 st00_slidingSpriteColor(u8 *brightness, s32 i) {
 }
 
 /* St00SlidingSprites's draw: unless the continue prompt is shown or the stage's unk105C is set, each moving
- * sprite as a box of four sides between two squares (D_800DA27C) at its position, in its color, with the 16 by 16
+ * sprite as a box of four sides between two squares (ST00_SLIDING_SPRITE_SQUARES) at its position, in its color, with the 16 by 16
  * picture at (0x40, 0x20) of the texture page at x 0x200 and the CLUT at (0x200, 0xFB), semi-transparent. The match
  * depends on the color read through st00_slidingSpriteColor (the array and the index: the game adds them after
  * taking the array's address), on the two squares as one table (the second one's address folds into the first's) and
@@ -1301,10 +1352,10 @@ void St00SlidingSprites_draw(St00SlidingSprites *this, s32 arg) {
             st00_setTranslation(m.m.t, &this->position[i]);
             setModelMatrix(&m.m);
             for (side = 0; side < 4; side++) {
-                shape.corners[0] = &D_800DA27C[0][side];
-                shape.corners[1] = &D_800DA27C[0][(side + 1) & 3];
-                shape.corners[2] = &D_800DA27C[1][side];
-                shape.corners[3] = &D_800DA27C[1][(side + 1) & 3];
+                shape.corners[0] = &ST00_SLIDING_SPRITE_SQUARES[0][side];
+                shape.corners[1] = &ST00_SLIDING_SPRITE_SQUARES[0][(side + 1) & 3];
+                shape.corners[2] = &ST00_SLIDING_SPRITE_SQUARES[1][side];
+                shape.corners[3] = &ST00_SLIDING_SPRITE_SQUARES[1][(side + 1) & 3];
                 prim = buildPolyFT4(&shape, prim, ot, zShift);
             }
         }

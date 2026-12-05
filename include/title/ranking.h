@@ -3,7 +3,7 @@
 
 /* The ranking's task and its lines (title/ranking.cpp, C++ only). */
 
-/* RankingTask's virtual table stays in the overlay's assembly (.rodata), so ranking.cpp writes it out nowhere. */
+/* ranking.cpp writes RankingTask's virtual table out (#pragma implementation), after its code. */
 #pragma interface
 
 #include "common.h"

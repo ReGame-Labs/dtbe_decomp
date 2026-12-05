@@ -83,16 +83,14 @@ D_8006663C OPTION_BACKGROUND_CLUT_RECT
 D_80066644 OPTION_BACKGROUND_PIXEL_RECT
 D_8006664C OPTION_BACKGROUND_TIM
 D_8006699C OPTION_MENU_BUTTONS
-D_800669A8 OPTION_HEADER_IMAGES
-D_800669C0 OPTION_ROW_IMAGES
+D_800669A8 OPTION_IMAGES
+# D_800669C0 OPTION_ROW_IMAGES: now a part of OPTION_IMAGES (option.cpp's macro)
 D_80066B34 OPTION_LEVEL_IMAGES
 D_80066B40 OPTION_SOUND_IMAGES
 D_80066B50 OPTION_ON_OFF_IMAGES
 D_80066B58 OPTION_VIBRATION_IMAGES
-D_80066A80 OPTION_IMAGE_ON
-D_80066A8C OPTION_IMAGE_OFF
-D_80066AA4 OPTION_BUTTON_MENU_TITLE
-D_80066AB0 OPTION_BUTTON_MENU_IMAGES
+# D_80066A80 OPTION_IMAGE_ON, D_80066A8C OPTION_IMAGE_OFF, D_80066AA4 OPTION_BUTTON_MENU_TITLE and
+# D_80066AB0 OPTION_BUTTON_MENU_IMAGES: now parts of OPTION_IMAGES (option.cpp's OptionImage)
 
 # shared title types (title_classes.h): the tasks whose update keeps its argument and calls their own
 # per-frame method at 0x20 of the vtable; the image record the title's pictures are tables of
@@ -612,3 +610,5 @@ func_8007AFBC DigifontCache_setCharSize
 func_8007AFE0 DigifontCache_setCharRect
 # the Japanese credits' first picture: it fades in at the top, then scrolls up off the screen from frame 0x5A
 func_80076B0C drawCreditsOpeningPicture
+# rx1: title .data in C. STR_GUIDE_TEXTS held the three explanations; it now names the first one
+STR_GUIDE_TEXTS GUIDE_TEXT_BASKETBALL

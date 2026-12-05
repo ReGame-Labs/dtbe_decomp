@@ -136,9 +136,10 @@ extern VECTOR TITLE_CAMERA_TARGET;
 extern VECTOR TITLE_CAMERA_EYE;
 extern char PATH_TITLE_TIM[]; /* "title/title.tim" */
 
-/* an angle that turns by 4 a frame, and the sum of its sines (at 1/256) */
-extern s32 TITLE_SPIN_PHASE;
-extern s32 TITLE_SPIN;
+/* the sum of an angle's sines (at 1/256), and the angle, which turns by 4 a frame (.bss: statics, which g++ leaves
+ * out of .data) */
+static s32 TITLE_SPIN;
+static s32 TITLE_SPIN_PHASE;
 
 void TitleLogoTask_initTunnel(TitleLogoTask *task);
 #if VERSION_US
@@ -157,6 +158,7 @@ void func_80067B68(void);
 void func_80067B70(void);
 void func_80067B78(void);
 #if VERSION_JP
+void func_800683D0(void);
 TitleLogoPiece *TitleLogoPiece_init(TitleLogoPiece *piece, TitleLogoTask *owner, s16 u, s16 v);
 void TitleLogoPiece_destroy(Entity *entity, s32 flags);
 void TitleLogoPiece_tick(TitleLogoPiece *piece, TitleLogoTask *owner);

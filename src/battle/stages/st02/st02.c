@@ -17,7 +17,7 @@ typedef struct St02Grid {
     /* 0x18 */ s32 scroll; /* + 0x40 a tick */
 } St02Grid;
 
-extern EntityVtable ST02_GRID_VTABLE;
+extern const EntityVtableData ST02_GRID_VTABLE;
 
 /* The text terminal on the stage's mesh 15 (St02Terminal_init, virtual table ST02_TERMINAL_VTABLE, 0x1F8 bytes).
  * Strings go into a ring of 0x100 characters (St02Terminal_print), which St02Terminal_putNextChar moves into a
@@ -62,21 +62,22 @@ typedef enum StageTurnPhase {
     TURN_PHASE_SETTLE,    /* 300 frames before the next wait */
 } StageTurnPhase;
 
-extern VtableEntry ST02_HIT_VTABLE[];
-extern VtableEntry STAGE_TURN_VTABLE[];
+extern const VtableEntry ST02_HIT_VTABLE[];
+extern const VtableEntry STAGE_TURN_VTABLE[];
 
 /* the virtual tables the functions below install, and the data they read */
-extern EntityVtable ST02_MESH_DRAWER_VTABLE;
-extern EntityVtable ST02_MESH_MOVER_VTABLE;
+extern const EntityVtableData ST02_MESH_DRAWER_VTABLE;
+extern const EntityVtableData ST02_MESH_MOVER_VTABLE;
 
-extern VECTOR ST02_ITEM_SPAWN_POSITIONS[7]; /* the spawn points' positions at angle 0 */
-extern ItemSpawnPoint ST02_ITEM_SPAWN_POINTS[];
+extern const VECTOR ST02_ITEM_SPAWN_POSITIONS[7]; /* the spawn points' positions at angle 0 */
+extern const ItemSpawnPoint ST02_ITEM_SPAWN_POINTS[];
 
 /* Turns the seven ST02_ITEM_SPAWN_POSITIONS by matrix (the arena's turn) into the x and y of
  * ST02_ITEM_SPAWN_POINTS. */
 void st02_turnPoints(MATRIX *matrix) {
-    ItemSpawnPoint *row = ST02_ITEM_SPAWN_POINTS;
-    VECTOR *point = ST02_ITEM_SPAWN_POSITIONS;
+    /* the table is const data that the game turns in place */
+    ItemSpawnPoint *row = (ItemSpawnPoint *)ST02_ITEM_SPAWN_POINTS;
+    const VECTOR *point = ST02_ITEM_SPAWN_POSITIONS;
     VECTOR out;
     s32 i;
 
@@ -100,6 +101,7 @@ StageTurn *StageTurn_init(StageTurn *this) {
 /* Not matched yet. A round's start: Fight_startRound, the node entities, the bounds, the St02Terminal on mesh 15
  * (its handle in terminal), its own fields cleared (angle 0, Fight_setMapAngle), six St02SpinningSprite in a ring, the
  * St02Grid and the item spawner (createItemSpawner, ST02_ITEM_SPAWN_POINTS, 3 items). */
+void StageTurn_startRound(StageTurn *this);
 INCLUDE_ASM("st02/nonmatchings/st02", StageTurn_startRound);
 
 /* A block of the scenery (St02Block_init, virtual table ST02_BLOCK_VTABLE, 0x78 bytes), made for a node of the
@@ -205,19 +207,50 @@ Entity *StageTurn_createNodeEntity(StageTurn *this, s32 node, MeshScene *meshSce
     return NULL;
 }
 
-INCLUDE_RODATA("st02/nonmatchings/st02", ST02_TURN_ANGLES);
-INCLUDE_RODATA("st02/nonmatchings/st02", ST02_BOX_PATTERNS);
-/* The terminal's texts (pointers into .rodata, after ST02_TURN_ANGLES's four turn angles). */
-extern u8 *ST02_STR_BOOT;        /* the intro: "kernel ver2.22b", a login and "./start -v" */
-extern u8 *ST02_STR_READY;       /* after the countdown: "Ready Fight!" */
-extern u8 *ST02_STR_ROTATE[4];   /* one per turn: "rotate -lq", "-rq", "-lh", "-rh" */
-extern u8 *ST02_STR_CREATE_BOX;  /* after a turn's text: "create box" */
-extern u8 *ST02_STR_RELEASE_BOX; /* when the turn is done: "release box" */
-extern u8 *ST02_STR_EXIT;        /* when the round is over: "exit battle." */
+const s32 ST02_TURN_ANGLES[4] = { -0x400, 0x400, -0x800, 0x800 };
+/* The terminal's texts, in .rodata after ST02_TURN_ANGLES (St02Terminal prints them). */
+const u8 ST02_TEXT_BOOT[] = "kernel ver2.22b\n"
+                            "\n"
+                            "$ su -l root\n"
+                            "password:\n"
+                            "# cd ~/st3\n"
+                            "# ./start -v\n"
+                            "Battle Evolution" /* the terminal wraps at 16 columns */
+                            "Fighting Program"
+                            "wait for 00\n"
+                            "\n";
+const u8 ST02_TEXT_READY[] = "Ready Fight!\n";
+const u8 ST02_TEXT_ROTATE_LEFT_QUARTER[] = "rotate -lq";
+const u8 ST02_TEXT_ROTATE_RIGHT_QUARTER[] = "rotate -rq";
+const u8 ST02_TEXT_ROTATE_LEFT_HALF[] = "rotate -lh";
+const u8 ST02_TEXT_ROTATE_RIGHT_HALF[] = "rotate -rh";
+const u8 ST02_TEXT_CREATE_BOX[] = "create box";
+const u8 ST02_TEXT_RELEASE_BOX[] = "release box";
+const u8 ST02_TEXT_EXIT[] = "exit battle.\n#";
+
+/* Which text the stage prints when (.data). Named arrays rather than literals: cc1 emits the literals of a table's
+ * initializer last first. */
+const u8 *ST02_STR_BOOT = ST02_TEXT_BOOT;               /* the intro */
+const u8 *ST02_STR_READY = ST02_TEXT_READY;             /* after the countdown */
+const u8 *ST02_STR_ROTATE[4] = {                        /* one per turn */
+    ST02_TEXT_ROTATE_LEFT_QUARTER,
+    ST02_TEXT_ROTATE_RIGHT_QUARTER,
+    ST02_TEXT_ROTATE_LEFT_HALF,
+    ST02_TEXT_ROTATE_RIGHT_HALF,
+};
+
+const u8 *ST02_STR_CREATE_BOX = ST02_TEXT_CREATE_BOX;   /* after a turn's text */
+const u8 *ST02_STR_RELEASE_BOX = ST02_TEXT_RELEASE_BOX; /* when the turn is done */
+const u8 *ST02_STR_EXIT = ST02_TEXT_EXIT;               /* when the round is over */
+
+/* the positions of the four St02Box, per pattern */
+const VECTOR ST02_BOX_PATTERNS[3][4] = {
+    { { -0x400, 0x440, 0, 0 }, { 0x300, 0x380, 0, 0 }, { 0x400, -0x2C0, 0, 0 }, { -0x2C0, -0x300, 0, 0 } },
+    { { 0x100, -0x580, 0, 0 }, { 0x580, 0x100, 0, 0 }, { -0x100, 0x580, 0, 0 }, { -0x580, 0x100, 0, 0 } },
+    { { -0x800, -0x800, 0, 0 }, { 0x800, -0x800, 0, 0 }, { -0x800, 0x800, 0, 0 }, { 0x800, 0x800, 0, 0 } },
+};
 
 /* the angle of each turn: left and right quarter turns, left and right half turns (ST02_STR_ROTATE) */
-extern s32 ST02_TURN_ANGLES[4];
-extern VECTOR ST02_BOX_PATTERNS[3][4]; /* the positions of the four St02Box, per pattern */
 
 /* The sounds of the turns. */
 enum {
@@ -227,8 +260,8 @@ enum {
 };
 
 void st02_startCameraSwing(StageTurn *this);
-void st02_printText(StageTurn *this, u8 *text);
-void st02_printTextAt(StageTurn *this, u8 *text, s32 column, s32 row);
+void st02_printText(StageTurn *this, const u8 *text);
+void st02_printTextAt(StageTurn *this, const u8 *text, s32 column, s32 row);
 void st02_closeTerminal(StageTurn *this);
 void st02_saveFighterPoints(StageTurn *this);
 void st02_placeFighters(StageTurn *this);
@@ -237,7 +270,7 @@ struct St02TurnSign *St02TurnSign_init(struct St02TurnSign *this, Mesh *mesh, s3
 
 /* The four box positions of a pattern. The match depends on the table passing through this parameter: its address is
  * then made before the index is read, which leaves the scheduler a free slot for the loop counter before the call. */
-static inline VECTOR *st02_getBoxPattern(VECTOR (*patterns)[4], s32 pattern) {
+static inline const VECTOR *st02_getBoxPattern(const VECTOR (*patterns)[4], s32 pattern) {
     return patterns[pattern];
 }
 
@@ -281,7 +314,7 @@ void StageTurn_tickScenery(StageTurn *this) {
             break;
         case TURN_PHASE_WAIT: {
             Mesh *screen;
-            VECTOR *position;
+            const VECTOR *position;
 
             if (Fight_isPlayHeld(&this->base) != 0) {
                 break;
@@ -375,6 +408,7 @@ void StageTurn_tickScenery(StageTurn *this) {
  * (Fighter_getPosition, Fighter_setPosition when y is lower). A draft written so is 11 differences off: the game
  * keeps 0x900 in a register ($s4) set before the loop, where GCC subtracts it as an addiu. A constant in a local
  * (before the loop or in it) and the expression twice with one Fighter_getParams call did not change that. */
+void StageTurn_tick(StageTurn *this);
 INCLUDE_ASM("st02/nonmatchings/st02", StageTurn_tick);
 
 /* The stage's override of Fight_isFallen: whether a
@@ -385,6 +419,7 @@ s32 StageTurn_isFallen(StageTurn *this, Vec3 *position) {
 
 INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3A2C);
 INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3A3C);
+void StageTurn_updateCamera(StageTurn *this);
 INCLUDE_ASM("st02/nonmatchings/st02", StageTurn_updateCamera);
 
 /* Starts the camera's state 3 (StageTurn_updateCamera) with its weight at 0x1000, unless it is in it already. */
@@ -395,11 +430,11 @@ void st02_startCameraSwing(StageTurn *this) {
     }
 }
 
-void St02Terminal_print(St02Terminal *this, u8 *text);
-void St02Terminal_printAt(St02Terminal *this, u8 *text, s32 startColumn, s32 row);
+void St02Terminal_print(St02Terminal *this, const u8 *text);
+void St02Terminal_printAt(St02Terminal *this, const u8 *text, s32 startColumn, s32 row);
 
 /* Adds text to the St02Terminal entity's queue (St02Terminal_print), or forgets its handle once it is gone. */
-void st02_printText(StageTurn *this, u8 *text) {
+void st02_printText(StageTurn *this, const u8 *text) {
     St02Terminal *terminal = (St02Terminal *)getEntityByHandle(this->terminal);
 
     if (terminal != NULL) {
@@ -411,7 +446,7 @@ void st02_printText(StageTurn *this, u8 *text) {
 
 /* Writes text into the St02Terminal entity's grid at column, row (St02Terminal_printAt), or forgets its handle once
  * it is gone. */
-void st02_printTextAt(StageTurn *this, u8 *text, s32 column, s32 row) {
+void st02_printTextAt(StageTurn *this, const u8 *text, s32 column, s32 row) {
     St02Terminal *terminal = (St02Terminal *)getEntityByHandle(this->terminal);
 
     if (terminal != NULL) {
@@ -487,7 +522,7 @@ void st02_placeFighters(StageTurn *this) {
 /* Constructs a St02Grid, not scrolled. */
 St02Grid *St02Grid_init(St02Grid *this) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST02_GRID_VTABLE;
+    this->entity.vtable = &ST02_GRID_VTABLE.entries;
     this->scroll = 0;
     return this;
 }
@@ -499,6 +534,7 @@ void St02Grid_tick(St02Grid *this) {
 
 /* Not matched yet (BLOCKED.md): St02Grid's draw, a green floor grid of lines that scrolls with scroll (LINE_G3s
  * across in steps of z, clipped LINE_G2s along it), each point the greener the nearer it is to x 0 and z 0. */
+void St02Grid_draw(St02Grid *this, Camera *camera);
 INCLUDE_ASM("st02/nonmatchings/st02", St02Grid_draw);
 
 /* A hit of the stage (St02Hit_init): game.bin's Hit without its owner, derived from CollisionOwner. */
@@ -564,8 +600,8 @@ typedef enum St02BoxState {
     BOX_LANDED,
 } St02BoxState;
 
-extern VtableEntry ST02_BOX_HIT_VTABLE[];
-extern EntityVtable ST02_BOX_VTABLE;
+extern const VtableEntry ST02_BOX_HIT_VTABLE[];
+extern const EntityVtableData ST02_BOX_VTABLE;
 
 void St02Box_placeMesh(St02Box *this);
 void St02Box_attachMesh(St02Box *this);
@@ -594,7 +630,7 @@ St02Box *St02Box_init(St02Box *this, MeshScene *scene, Vec3 *position) {
         this->hit.knockback.vz = vz;
     }
     this->hit.base.vtable = ST02_BOX_HIT_VTABLE;
-    this->entity.vtable = &ST02_BOX_VTABLE;
+    this->entity.vtable = &ST02_BOX_VTABLE.entries;
     CollisionSphere_init(&this->part, position, 0x80, &this->hit);
     this->part.flags.bits.disabled = 1;
     this->part.entity = &this->entity;
@@ -634,7 +670,7 @@ void St02Box_destroy(St02Box *this, s32 flags) {
     ListNode *link;
 
     this->hit.base.vtable = ST02_BOX_HIT_VTABLE;
-    this->entity.vtable = &ST02_BOX_VTABLE;
+    this->entity.vtable = &ST02_BOX_VTABLE.entries;
     listRemove(&this->mesh->object.link);
     sceneObjectDelete(&this->mesh->object);
     this->part.vtable = COLLISION_SHAPE_VTABLE;
@@ -815,12 +851,12 @@ INCLUDE_RODATA("st02/nonmatchings/st02", ST02_BOX_OUTLINE_EDGES);
  * (buildLineF4), each four indices of ST02_BOX_OUTLINE_EDGES into ST02_BOX_OUTLINE_POINTS. */
 INCLUDE_ASM("st02/nonmatchings/st02", St02Box_drawOutline);
 
-extern EntityVtable ST02_BLOCK_VTABLE;
+extern const EntityVtableData ST02_BLOCK_VTABLE;
 
 /* Constructs a St02Block for node of scene, with bit 0 of shape, and writes its two texts. */
 St02Block *St02Block_init(St02Block *this, MeshScene *scene, s32 node, s32 shape) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST02_BLOCK_VTABLE;
+    this->entity.vtable = &ST02_BLOCK_VTABLE.entries;
     this->scene = scene;
     this->mesh = meshSceneGetMesh(scene, node);
     this->node = node;
@@ -896,6 +932,7 @@ INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3C8C);
 INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3CCC);
 INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3D2C);
 INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3D7C);
+void St02Block_draw(St02Block *this, Camera *camera);
 INCLUDE_ASM("st02/nonmatchings/st02", St02Block_draw);
 
 /* Constructs a St02MeshMover for a mesh of the stage and where it is (StageTurn_createNodeEntity). */
@@ -903,7 +940,7 @@ StageMeshMover *St02MeshMover_init(StageMeshMover *this, Mesh *mesh, Vec3 *pos) 
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST02_MESH_MOVER_VTABLE;
+    this->entity.vtable = &ST02_MESH_MOVER_VTABLE.entries;
     this->mesh = mesh;
     /* The match depends on reading the whole position before writing it (as vecCopy). */
     x = pos->vx;
@@ -919,7 +956,7 @@ StageMeshMover *St02MeshMover_init(StageMeshMover *this, Mesh *mesh, Vec3 *pos) 
 
 /* St02MeshMover's destructor. */
 void St02MeshMover_destroy(Entity *this, s32 flags) {
-    this->vtable = &ST02_MESH_MOVER_VTABLE;
+    this->vtable = &ST02_MESH_MOVER_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -948,7 +985,7 @@ typedef struct St02SpinningSprite {
     /* 0x30 */ s32 look;  /* 0 or 1: the texture's v and CLUT */
 } St02SpinningSprite;
 
-extern EntityVtable ST02_SPINNING_SPRITE_VTABLE;
+extern const EntityVtableData ST02_SPINNING_SPRITE_VTABLE;
 
 /* Constructs a St02SpinningSprite at position, turned by angle, with bit 0 of look.
  * The match depends on reading the three words before storing any, as vecCopy does. */
@@ -956,7 +993,7 @@ St02SpinningSprite *St02SpinningSprite_init(St02SpinningSprite *this, Vec3 *posi
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST02_SPINNING_SPRITE_VTABLE;
+    this->entity.vtable = &ST02_SPINNING_SPRITE_VTABLE.entries;
     x = position->vx;
     y = position->vy;
     z = position->vz;
@@ -980,9 +1017,10 @@ INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3E1C);
 INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3E20);
 /* Not matched yet. Draws the sprite in view: a 0x600 quad (D_800D3DFC) turned by angle at its position, the texture
  * cell of frame and look (buildPolyFT4). */
+void St02SpinningSprite_draw(St02SpinningSprite *this, Camera *camera);
 INCLUDE_ASM("st02/nonmatchings/st02", St02SpinningSprite_draw);
 
-extern EntityVtable ST02_TERMINAL_VTABLE;
+extern const EntityVtableData ST02_TERMINAL_VTABLE;
 
 void St02Terminal_clearQueue(St02Terminal *this);
 void St02Terminal_clearGrid(St02Terminal *this);
@@ -990,7 +1028,7 @@ void St02Terminal_clearGrid(St02Terminal *this);
 /* Constructs the terminal for mesh, then clears its queue and its grid. */
 St02Terminal *St02Terminal_init(St02Terminal *this, Mesh *mesh) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST02_TERMINAL_VTABLE;
+    this->entity.vtable = &ST02_TERMINAL_VTABLE.entries;
     this->mesh = mesh;
     this->closed = 0;
     this->frames = 0;
@@ -1127,7 +1165,7 @@ void St02Terminal_moveCursor(St02Terminal *this, s32 column, s32 row) {
 }
 
 /* Adds text, with its terminating 0, to the queue (unless the terminal is closed). */
-void St02Terminal_print(St02Terminal *this, u8 *text) {
+void St02Terminal_print(St02Terminal *this, const u8 *text) {
     if (this->closed == 0) {
         s32 i = this->writeIndex;
 
@@ -1147,7 +1185,7 @@ void St02Terminal_print(St02Terminal *this, u8 *text) {
  * test. The match depends on the character read into c (one more insn in the loop when stmt.c's expand_end_loop
  * looks for the exit test: it stops 30 insns in and moves the row test to the top, the game's layout) and on the
  * column cursor copied inside the if (the game copies the param after the topRow load). */
-void St02Terminal_printAt(St02Terminal *this, u8 *text, s32 startColumn, s32 row) {
+void St02Terminal_printAt(St02Terminal *this, const u8 *text, s32 startColumn, s32 row) {
     if (this->closed == 0) {
         s32 topRow = this->topRow;
         s32 column = startColumn;
@@ -1167,6 +1205,7 @@ void St02Terminal_printAt(St02Terminal *this, u8 *text, s32 startColumn, s32 row
     }
 }
 
+void St02Terminal_draw(St02Terminal *this, Camera *camera);
 INCLUDE_ASM("st02/nonmatchings/st02", St02Terminal_draw);
 
 /* The sign of a turn (St02TurnSign_init, virtual table ST02_TURN_SIGN_VTABLE, 0x34 bytes), made on the screen mesh
@@ -1189,12 +1228,12 @@ typedef enum St02TurnSignState {
     SIGN_GOING, /* grows and fades, then deletes itself */
 } St02TurnSignState;
 
-extern EntityVtable ST02_TURN_SIGN_VTABLE;
+extern const EntityVtableData ST02_TURN_SIGN_VTABLE;
 
 /* Constructs a St02TurnSign of a turn for mesh; a half turn's (bit 1) waits 0x7C frames instead of 0x5C. */
 St02TurnSign *St02TurnSign_init(St02TurnSign *this, Mesh *mesh, s32 turn) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST02_TURN_SIGN_VTABLE;
+    this->entity.vtable = &ST02_TURN_SIGN_VTABLE.entries;
     this->mesh = mesh;
     this->turn = turn & 3;
     this->halfWidth = 0x990;
@@ -1238,9 +1277,10 @@ INCLUDE_RODATA("st02/nonmatchings/st02", ST02_TURN_SIGN_UVS);
 /* Not matched yet. Draws the sign on its mesh (z 0x100): a quad of halfWidth by halfHeight, grey at brightness, the
  * texture's u left, u right and v from the turn's row of ST02_TURN_SIGN_UVS (left and right turns mirrored, quarter
  * turns at v 0 and half turns at v 0x40). */
+void St02TurnSign_draw(St02TurnSign *this, Camera *camera);
 INCLUDE_ASM("st02/nonmatchings/st02", St02TurnSign_draw);
 
-extern EntityVtable ST02_SCREEN_VTABLE;
+extern const EntityVtableData ST02_SCREEN_VTABLE;
 
 /* Constructs an St02Screen for mesh: unk20[i] = i up to 8, the rest of unk20 -1. */
 St02Screen *St02Screen_init(St02Screen *this, Mesh *mesh) {
@@ -1248,7 +1288,7 @@ St02Screen *St02Screen_init(St02Screen *this, Mesh *mesh) {
     s32 i;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST02_SCREEN_VTABLE;
+    this->entity.vtable = &ST02_SCREEN_VTABLE.entries;
     this->mesh = mesh;
     this->scroll = 0x1000;
     /* The match depends on taking the table's address before the two loops. */
@@ -1319,13 +1359,14 @@ s32 st02_clipQuad(SVECTOR *corners, u8 *left, u8 *right) {
 /* Constructs a St02MeshDrawer for a mesh and the Fight whose entity group will hold it (StageTurn_createNodeEntity). */
 St02MeshDrawer *St02MeshDrawer_init(St02MeshDrawer *this, Mesh *mesh, Fight *owner) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST02_MESH_DRAWER_VTABLE;
+    this->entity.vtable = &ST02_MESH_DRAWER_VTABLE.entries;
     this->mesh = mesh;
     this->owner = owner;
     return this;
 }
 
 INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3E54);
+void St02MeshDrawer_draw(St02MeshDrawer *this, Camera *camera);
 INCLUDE_ASM("st02/nonmatchings/st02", St02MeshDrawer_draw);
 
 /* The stage's destructor: Fight's. */
@@ -1432,17 +1473,144 @@ void St02MeshDrawer_destroy(Entity *this, s32 flags) {
 
 /* The overlay is one object: its .rodata is the functions' data in their order (included above each function that
  * reads it, the C's strings and jump tables among it), then the virtual tables and the tables read through them */
-INCLUDE_RODATA("st02/nonmatchings/st02", ST02_MESH_DRAWER_VTABLE);
-INCLUDE_RODATA("st02/nonmatchings/st02", ST02_SCREEN_VTABLE);
-INCLUDE_RODATA("st02/nonmatchings/st02", ST02_TURN_SIGN_VTABLE);
-INCLUDE_RODATA("st02/nonmatchings/st02", ST02_TERMINAL_VTABLE);
-INCLUDE_RODATA("st02/nonmatchings/st02", ST02_SPINNING_SPRITE_VTABLE);
-INCLUDE_RODATA("st02/nonmatchings/st02", ST02_MESH_MOVER_VTABLE);
-INCLUDE_RODATA("st02/nonmatchings/st02", ST02_BLOCK_VTABLE);
-INCLUDE_RODATA("st02/nonmatchings/st02", ST02_BOX_HIT_VTABLE);
-INCLUDE_RODATA("st02/nonmatchings/st02", ST02_BOX_VTABLE);
-INCLUDE_RODATA("st02/nonmatchings/st02", ST02_HIT_VTABLE);
-INCLUDE_RODATA("st02/nonmatchings/st02", ST02_GRID_VTABLE);
-INCLUDE_RODATA("st02/nonmatchings/st02", STAGE_TURN_VTABLE);
-INCLUDE_RODATA("st02/nonmatchings/st02", ST02_ITEM_SPAWN_POSITIONS);
-INCLUDE_RODATA("st02/nonmatchings/st02", ST02_ITEM_SPAWN_POINTS);
+const EntityVtableData ST02_MESH_DRAWER_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, entityTick),
+        VTABLE_ENTRY(0, St02MeshDrawer_draw),
+        VTABLE_ENTRY(0, St02MeshDrawer_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST02_SCREEN_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St02Screen_tick),
+        VTABLE_ENTRY(0, St02Screen_draw),
+        VTABLE_ENTRY(0, St02Screen_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST02_TURN_SIGN_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St02TurnSign_tick),
+        VTABLE_ENTRY(0, St02TurnSign_draw),
+        VTABLE_ENTRY(0, St02TurnSign_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST02_TERMINAL_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St02Terminal_tick),
+        VTABLE_ENTRY(0, St02Terminal_draw),
+        VTABLE_ENTRY(0, St02Terminal_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST02_SPINNING_SPRITE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St02SpinningSprite_tick),
+        VTABLE_ENTRY(0, St02SpinningSprite_draw),
+        VTABLE_ENTRY(0, St02SpinningSprite_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST02_MESH_MOVER_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St02MeshMover_tick),
+        VTABLE_ENTRY(0, entityDraw),
+        VTABLE_ENTRY(0, St02MeshMover_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST02_BLOCK_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St02Block_tick),
+        VTABLE_ENTRY(0, St02Block_draw),
+        VTABLE_ENTRY(0, St02Block_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry ST02_BOX_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, St02Box_hit),
+    VTABLE_ENTRY(-0x18, St02Box_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData ST02_BOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St02Box_tick),
+        VTABLE_ENTRY(0, St02Box_draw),
+        VTABLE_ENTRY(0, St02Box_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry ST02_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, St02Hit_apply),
+    VTABLE_ENTRY(0, St02Hit_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData ST02_GRID_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St02Grid_tick),
+        VTABLE_ENTRY(0, St02Grid_draw),
+        VTABLE_ENTRY(0, St02Grid_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry STAGE_TURN_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, StageTurn_startRound),
+    VTABLE_ENTRY(0, StageTurn_tick),
+    VTABLE_ENTRY(0, Fight_createController),
+    VTABLE_ENTRY(0, StageTurn_tickScenery),
+    VTABLE_ENTRY(0, Fight_lightFighter),
+    VTABLE_ENTRY(0, Fight_endRound),
+    VTABLE_ENTRY(0, Fight_prepareNextRound),
+    VTABLE_ENTRY(0, Fight_drawWorld),
+    VTABLE_ENTRY(0, Fight_drawPauseMenu),
+    VTABLE_ENTRY(0, StageTurn_createNodeEntity),
+    VTABLE_ENTRY(0, StageTurn_isFallen),
+    VTABLE_ENTRY(0, StageTurn_updateCamera),
+    VTABLE_ENTRY(0, StageTurn_destroy),
+    VTABLE_END,
+};
+const VECTOR ST02_ITEM_SPAWN_POSITIONS[7] = {
+    { 0, 0, 0, 0 },
+    { -0x540, -0x3C0, 0, 0 },
+    { 0x540, 0x500, 0, 0 },
+    { 0x100, -0x480, 0, 0 },
+    { -0x100, 0x480, 0, 0 },
+    { 0x480, 0x100, 0, 0 },
+    { -0x480, 0x100, 0, 0 },
+};
+const ItemSpawnPoint ST02_ITEM_SPAWN_POINTS[8] = {
+    /* flags, kind, x, y, z */
+    { 0, -7, 0, 0, 0 },
+    { 0, -0xA, -0x540, -0x3C0, 0 },
+    { 0, -0xA, 0x540, 0x500, 0 },
+    { 0, -4, 0x100, -0x480, 0 },
+    { 0, -4, -0x100, 0x480, 0 },
+    { 0, -5, 0x480, 0x100, 0 },
+    { 0, -5, -0x480, 0x100, 0 },
+    { -1, 0, 0, 0, 0 },
+};

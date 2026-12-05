@@ -14,7 +14,7 @@
 #include "engine/system/memory.h"
 #include "gte.h"
 
-extern VtableEntry TRACKED_HIT_VTABLE[];
+extern const VtableEntry TRACKED_HIT_VTABLE[];
 s32 Fighter_getPartMask(Fighter *this, s32 parts);
 FighterState *Fighter_getAttackState(Fighter *this);
 
@@ -134,7 +134,7 @@ Fighter *Fighter_init(Fighter *this) {
     s32 left;
 
     entityInit(&this->entity, 0x10000);
-    this->entity.vtable = &FIGHTER_VTABLE.entity;
+    this->entity.vtable = &FIGHTER_VTABLE.entries.entity;
     TerrainProbe_init(&this->floorProbe);
     this->collider.link.next = &this->collider.link;
     this->collider.link.prev = &this->collider.link;
@@ -199,8 +199,8 @@ Fighter *Fighter_init(Fighter *this) {
  * hidden until shown) and its VRAM row (0x100 for side 1). The match depends on the table taken into a local first (the
  * game computes its address before the index) and the radius stored first. */
 void Fighter_setUp(Fighter *this, s32 character, s32 side, Chara *chara, s32 computer, s32 singleForm) {
-    FighterParams *params;
-    FighterParams *table = FIGHTER_PARAMS;
+    const FighterParams *params;
+    const FighterParams *table = FIGHTER_PARAMS;
     TmdHeader *tmd;
     Model *model;
     AnimData *anim;
@@ -238,6 +238,14 @@ void Fighter_setUp(Fighter *this, s32 character, s32 side, Chara *chara, s32 com
         this->vramY = 0;
     }
 }
+
+/* By arena (the fights', then the bonus games'): its friction and grip (16.16), which Fighter_prepare copies into
+ * ARENA_FRICTION and ARENA_GRIP. */
+s32 ARENA_FRICTIONS[10] = { 0x4000, 0x3851, 0x2666, 0x428F, 0x666, 0x3851, 0x170A, 0x8000, 0x8000, 0x8000 };
+s32 ARENA_GRIPS[10] = { 0x10000, 0x10000, 0x10000, 0x10000, 0x1999, 0x10000, 0xE666, 0x10000, 0x10000, 0x10000 };
+/* the round's arena's friction and grip */
+s32 ARENA_FRICTION;
+s32 ARENA_GRIP;
 
 /* Readies the fighter for a round: the arena's friction and grip, its intro body state and idle attack state, its
  * clips, hits and flags cleared, and the camera's lights copied to it for its model. It copies the 0x40 bytes of
@@ -390,16 +398,14 @@ s32 Fighter_getVramY(Fighter *this) {
 }
 
 /* The fighter's params (FIGHTER_PARAMS' row of its character). */
-FighterParams *Fighter_getParams(Fighter *this) {
+const FighterParams *Fighter_getParams(Fighter *this) {
     return this->params;
 }
 
-extern s8 FIGHTER_PART_MAPS[][10];
-
 /* The character's row of FIGHTER_PART_MAPS: which model part each attack bit is (Fighter_getPartMask reads it). */
-s8 *Fighter_getPartMap(Fighter *this) {
+const s8 *Fighter_getPartMap(Fighter *this) {
     /* The match depends on the table taken into a local first (the game computes its address before the load). */
-    s8 (*rows)[10] = FIGHTER_PART_MAPS;
+    const s8 (*rows)[10] = FIGHTER_PART_MAPS;
 
     return rows[this->character];
 }
@@ -422,7 +428,7 @@ void Fighter_destroy(Entity *entity, s32 flags) {
     Fighter *this = (Fighter *)entity; /* the fighters' destructors pass their Entity */
     ListNode *node;
 
-    this->entity.vtable = &FIGHTER_VTABLE.entity;
+    this->entity.vtable = &FIGHTER_VTABLE.entries.entity;
     if (this->bodyBoxes != 0) {
         operatorVecDelete((void *)this->bodyBoxes); /* a Box[], typed s32 as its getter returns it */
     }
@@ -670,7 +676,7 @@ void Fighter_updateFace(Fighter *this) {
  * an idle one starts the end pose (FighterStatePose_initEndPose) or the win pose (FighterStatePose_initWinPose) and
  * turns as its params say. */
 void Fighter_applyPose(Fighter *this) {
-    FighterParams *params;
+    const FighterParams *params;
 
     if (this->pendingPose == -1) {
         return;
@@ -960,8 +966,6 @@ s32 Fighter_landOnFloor(Fighter *this) {
     return 1;
 }
 
-extern s32 ARENA_GRIP;
-
 /* Accelerates the fighter towards speed along x: takes the arena's friction (Fighter_getFriction) off the force, then
  * adds (speed - velocity.vx) scaled by the mass and by ARENA_GRIP (both 16.16) to force.vx. The match depends on the
  * friction taken off through locals (all three read before any write), before the grip's scale. */
@@ -985,8 +989,6 @@ void Fighter_accelerateTo(Fighter *this, s32 speed) {
     accel = ((s64)accel * ARENA_GRIP) >> 16;
     this->force.vx += accel;
 }
-
-extern s32 ARENA_FRICTION;
 
 /* The arena's friction on the fighter: -velocity.vx scaled by the mass, then by ARENA_FRICTION (both 16.16),
  * along x only; returns out. */
@@ -1335,9 +1337,12 @@ u32 Fighter_scaleDamage(Fighter *this, u32 hit) {
 }
 
 /* percentages (-5, 0 or 5) by two indexes of 0 to 3 */
-extern s8 TYPE_MATCHUP_PERCENTS[4][4];
-
-INCLUDE_RODATA("game/nonmatchings/fighter", TYPE_MATCHUP_PERCENTS);
+const s8 TYPE_MATCHUP_PERCENTS[4][4] = {
+    { 0, 0, 0, 0 },
+    { 0, 0, -5, 5 },
+    { 0, 5, 0, -5 },
+    { 0, -5, 5, 0 },
+};
 
 /* value with the percentage of hitType against fighterType added (TYPE_MATCHUP_PERCENTS). */
 s32 applyTypeMatchup(s32 hitType, s32 fighterType, s32 value) {
@@ -1359,7 +1364,7 @@ void Fighter_takeHit(Fighter *this, u32 hit, Vec3 *velocity, s32 stun) {
     Fighter *opponent = Fighter_getOpponent(this);
     u32 flags;
     s32 type;
-    FighterParams *params;
+    const FighterParams *params;
     MoveReward *reward;
 
     Fighter_detach(opponent);
@@ -1763,7 +1768,7 @@ void Fighter_setSpecial3Cooldown(Fighter *this, s32 frames) {
 }
 
 /* Gives the fighter its faces. */
-void Fighter_setFaceTable(Fighter *this, FaceEntry *table) {
+void Fighter_setFaceTable(Fighter *this, const FaceEntry *table) {
     this->faceTable = table;
 }
 
@@ -1836,9 +1841,9 @@ void integrateForce(Vec3 *move, Vec3 *velocity, Vec3 *force, s32 mass) {
     move->vy = y / 2;
     move->vz = z / 2;
 }
-extern s16 REACH_DISTANCES[]; /* distances added by Fighter_getOpponentInReach, by its index */
+/* distances added by Fighter_getOpponentInReach, by its index */
+const s16 REACH_DISTANCES[] = { 0x28, 0x60, 0x80 };
 
-INCLUDE_RODATA("game/nonmatchings/fighter", REACH_DISTANCES);
 
 /* NULL unless the other character (Fight_getOpponent) passes Fighter_isThrowable; else Fighter_findOpponentInCone with
  * AXIS_Z, the square of both characters' Fighter_getRadius plus REACH_DISTANCES[index], and 0x155. */
@@ -1887,7 +1892,7 @@ INCLUDE_ASM("game/nonmatchings/fighter", Fighter_findOpponentInCone);
 
 /* The model part of the highest of attack bits `parts`, or -1 when there is none. */
 s32 Fighter_getPart(Fighter *this, s32 parts) {
-    s8 *map = Fighter_getPartMap(this);
+    const s8 *map = Fighter_getPartMap(this);
     s32 zeros;
 
     if (parts == 0) {
@@ -1899,7 +1904,7 @@ s32 Fighter_getPart(Fighter *this, s32 parts) {
 
 /* The model part bits of attack bits `parts`: one bit per part, through the part map. */
 s32 Fighter_getPartMask(Fighter *this, s32 parts) {
-    s8 *map = Fighter_getPartMap(this);
+    const s8 *map = Fighter_getPartMap(this);
     s32 mask = 0;
     s32 zeros;
     s32 bit;
@@ -2152,7 +2157,7 @@ void Fighter_spawnGuardFlash(Fighter *this, s32 size) {
         entity = entityOperatorNewAt(0x58, child);
         Particle_initById((Particle *)entity, 8, (VECTOR *)Fighter_getContactPoint(this, &position), &ZERO_VECTOR,
                       size, 0xA0A0A0, 0);
-        entity->vtable = &GUARD_FLASH_VTABLE;
+        entity->vtable = &GUARD_FLASH_VTABLE.entries;
     }
     Fighter_addEntity(this, child);
 }
@@ -2178,21 +2183,14 @@ void Fighter_spawnContactEffect(Fighter *this) {
     }
 }
 
-/* A move of a face (FaceEntry.moves, count of them): a rectangle of the frame buffer and where Fighter_draw
- * copies it. */
-typedef struct FaceMove {
-    /* 0x0 */ DVECTOR *position;
-    /* 0x4 */ RECT *rect;
-} FaceMove;
-
 /* Draws the fighter's face once it changes (then marks it drawn by complementing it): a frame buffer copy
  * (DR_MOVE) for each of its moves, 0x100 lower in both rectangle and position for side 1's VRAM half. */
 void Fighter_draw(Fighter *this, Camera *camera) {
     s32 *face = &this->face;
-    FaceEntry *table = this->faceTable;
-    FaceEntry *entry;
-    FaceMove *item;
-    FaceMove *end;
+    const FaceEntry *table = this->faceTable;
+    const FaceEntry *entry;
+    const FaceMove *item;
+    const FaceMove *end;
     s32 index;
     s16 dy; /* The match depends on its type: a frame buffer coordinate, as RECT's (s32 swaps the add) */
     u_long *ot;
@@ -2212,12 +2210,12 @@ void Fighter_draw(Fighter *this, Camera *camera) {
     ot = camera->ot.firstDrawn;
     while (item != end) {
         RECT rect = *item->rect;
-        DVECTOR *position;
+        const RECT *position;
 
         rect.y += dy;
         position = item->position;
         item++;
-        AddPrim(ot, allocDrMove(&rect, position->vx, position->vy + dy));
+        AddPrim(ot, allocDrMove(&rect, position->x, position->y + dy));
     }
 }
 
@@ -2483,18 +2481,22 @@ void Fighter_airFlinch(Fighter *this) {
     Fighter_setClip(this, FIGHTER_CLIP_AIR_FLINCH, 1, 0);
 }
 
-extern s16 FIGHTER_ATTACK_VOICES[]; /* the first of the two voices of a character's attacks, by CHARACTER_* */
+/* the first of the two voices of a character's attacks, by CHARACTER_* */
+const s16 FIGHTER_ATTACK_VOICES[] = {
+    0x75, 0x7D, 0x83, 0x89, 0x90, 0x98, 0xA1, 0xAA,
+    0xB1, 0xB9, 0xC1, 0xC7, 0xCD, 0xD6, 0xDD, 0xE5,
+    0xED, 0xF3, 0xF9, 0xFD, 0x103, 0x10B, 0x114, 0x11D,
+};
 
-INCLUDE_RODATA("game/nonmatchings/fighter", FIGHTER_ATTACK_VOICES);
 
 /* Runs attack's frame: at frame 0 one of the character's two attack voices, the hit the attack lands, the lunge (scaled
  * by the mass, x by the facing) added to the force, the knockback (x by the facing) and, on the ground, dust for a
  * strong lunge; after it, the drag (velocity.vx * drag >> 12) added to the force. The parts hit in the active frames,
  * and after the cancel frame the next attack may chain (Fighter_setCancelable). The match depends on the voice summed
  * in a local, the lunge's x product kept in an s64, the knockback's x stored last and the drag taken into a local. */
-void Fighter_runAttack(Fighter *this, s32 frame, Attack *attack, s32 kind) {
+void Fighter_runAttack(Fighter *this, s32 frame, const Attack *attack, s32 kind) {
     s32 damage = attack->hitDamage;
-    s32 *lunge = &attack->lungeX;
+    const s32 *lunge = &attack->lungeX;
     Vec3 *force;
     s64 lungeX;
     s32 voice;
@@ -2694,7 +2696,7 @@ static inline Entity *newGuardFlash(MATRIX *contact) {
         Particle *flash = entityOperatorNewAt(0x58, child);
 
         Particle_initById(flash, 8, (VECTOR *)contact->t, &ZERO_VECTOR, 0x60, 0xA0A0A0, 0);
-        flash->entity.vtable = &GUARD_FLASH_VTABLE;
+        flash->entity.vtable = &GUARD_FLASH_VTABLE.entries;
     }
     return child;
 }
@@ -2866,7 +2868,12 @@ void MoveReward_giveGauge(MoveReward *this, Fighter *fighter) {
     this->gauge = 0;
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighter", CONTROLLER_VTABLE);
+const VtableEntry CONTROLLER_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, func_8003DF08),
+    VTABLE_ENTRY(0, func_8003DF08),
+    VTABLE_END,
+};
 
 /* Constructs the controller of side (its side object). */
 Controller *Controller_init(Controller *this, BattleSide *side) {
@@ -2913,6 +2920,60 @@ void TrackedHit_destroy(CollisionOwner *this, s32 flags) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighter", TRACKED_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighter", HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighter", FIGHTER_VTABLE);
+const VtableEntry TRACKED_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, TrackedHit_apply),
+    VTABLE_ENTRY(0, TrackedHit_destroy),
+    VTABLE_END,
+};
+
+const VtableEntry HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, Hit_apply),
+    VTABLE_ENTRY(0, Hit_destroy),
+    VTABLE_END,
+};
+
+const FighterVtableData FIGHTER_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, Fighter_tick),
+            VTABLE_ENTRY(0, Fighter_draw),
+            VTABLE_ENTRY(0, Fighter_destroy),
+        },
+        VTABLE_ENTRY(0, Fighter_endMove),
+        VTABLE_ENTRY(0, Fighter_hitOpponent),
+        VTABLE_ENTRY(0, Fighter_handleInput),
+        VTABLE_ENTRY(0, Fighter_intro),
+        VTABLE_ENTRY(0, Fighter_getUp),
+        VTABLE_ENTRY(0, Fighter_walkLeft),
+        VTABLE_ENTRY(0, Fighter_walkRight),
+        VTABLE_ENTRY(0, Fighter_dashLeft),
+        VTABLE_ENTRY(0, Fighter_dashRight),
+        VTABLE_ENTRY(0, Fighter_jump),
+        VTABLE_ENTRY(0, Fighter_crouch),
+        VTABLE_ENTRY(0, Fighter_guard),
+        VTABLE_ENTRY(0, Fighter_crouchGuard),
+        VTABLE_ENTRY(0, Fighter_dizzy),
+        VTABLE_ENTRY(0, Fighter_flinch),
+        VTABLE_ENTRY(0, Fighter_airFlinch),
+        VTABLE_ENTRY(0, Fighter_attack1),
+        VTABLE_ENTRY(0, Fighter_attack2),
+        VTABLE_ENTRY(0, Fighter_attack3),
+        VTABLE_ENTRY(0, Fighter_upAttack),
+        VTABLE_ENTRY(0, Fighter_dashAttack),
+        VTABLE_ENTRY(0, Fighter_crouchAttack),
+        VTABLE_ENTRY(0, Fighter_throw),
+        VTABLE_ENTRY(0, Fighter_special1),
+        VTABLE_ENTRY(0, Fighter_special2),
+        VTABLE_ENTRY(0, Fighter_special3),
+        VTABLE_ENTRY(0, Fighter_airSpecial3),
+        VTABLE_ENTRY(0, Fighter_airAttack),
+        VTABLE_ENTRY(0, Fighter_airUpAttack),
+        VTABLE_ENTRY(0, Fighter_airSideAttack),
+        VTABLE_ENTRY(0, Fighter_airSpecial1),
+        VTABLE_ENTRY(0, Fighter_airSpecial2),
+    },
+    VTABLE_END,
+};

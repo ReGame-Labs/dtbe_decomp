@@ -1,4 +1,5 @@
 #include "common.h"
+#include <libetc.h>
 #include "engine/game/save_data.h"
 #include "engine/cd/xa_player.h"
 #include "engine/gfx/display.h"
@@ -100,4 +101,11 @@ void saveDataSetButtonSlot(SaveData *this, s32 player, s32 slot, s32 index) {
     }
 }
 
-INCLUDE_RODATA("main/nonmatchings/game/save_data", BUTTON_SLOTS);
+const ButtonSlot BUTTON_SLOTS[BUTTON_SLOT_COUNT] = {
+    { PADRleft, PADRright, 3 },
+    { PADRright, PADRdown, 0 },
+    { PADRup, PADRup, 2 },
+    { PADR1, PADRleft, 5 },
+    { PADL1, PADL1, 4 },
+    { PADRdown, PADR1, 1 },
+};

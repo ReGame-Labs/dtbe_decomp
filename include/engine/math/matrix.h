@@ -17,7 +17,7 @@ typedef union {
 
 void swapFourWords(u32 *a, u32 *b);
 void swapTwoWords(u32 *a, u32 *b);
-void matrixTransformVec(MATRIX *m, VECTOR *out, VECTOR *in);
+void matrixTransformVec(MATRIX *m, VECTOR *out, const VECTOR *in);
 /* transforms count vectors from in into out by m, translation included */
 void matrixTransformVecs(MATRIX *m, VECTOR *out, VECTOR *in, u32 count);
 void matrixTransformSvec(MATRIX *m, VECTOR *out, SVECTOR *in);

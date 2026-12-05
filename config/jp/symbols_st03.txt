@@ -115,4 +115,5 @@ St03JitterLine_init = 0x800D8C6C; // type:func
 St03Strike_destroy = 0x800D8C74; // type:func
 St03Pillar_destroy = 0x800D8D24; // type:func
 St03HitEffect_destroy = 0x800D8DAC; // type:func
+ST03_CYCLE_COLORS = 0x800D8E3C;
 ST03_TERRAIN_LINES = 0x800D8E54;

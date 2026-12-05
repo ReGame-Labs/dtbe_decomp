@@ -21,25 +21,25 @@ struct DukemonSpecial2Effect *DukemonSpecial2Effect_init(struct DukemonSpecial2E
                                                          Vec3 *position, Fight *fight);
 struct DukemonSpecial3Hitbox *DukemonSpecial3Hitbox_init(struct DukemonSpecial3Hitbox *this, Fighter *fighter,
                                                          Vec3 *position, VECTOR *velocity, Fight *fight);
-extern VtableEntry DUKEMON_SPECIAL3_HITBOX_HIT_VTABLE[];
-extern EntityVtable DUKEMON_SPECIAL3_HITBOX_VTABLE;
-extern EntityVtable DUKEMON_SPECIAL3_EFFECT_VTABLE;
-extern EntityVtable DUKEMON_SPECIAL3_BEAM_VTABLE;
-extern EntityVtable DUKEMON_SPECIAL2_EFFECT_VTABLE;
-extern EntityVtable DUKEMON_SPECIAL1_EFFECT_VTABLE;
-extern EntityVtable DUKEMON_VTABLE;
+extern const VtableEntry DUKEMON_SPECIAL3_HITBOX_HIT_VTABLE[];
+extern const EntityVtableData DUKEMON_SPECIAL3_HITBOX_VTABLE;
+extern const EntityVtableData DUKEMON_SPECIAL3_EFFECT_VTABLE;
+extern const EntityVtableData DUKEMON_SPECIAL3_BEAM_VTABLE;
+extern const EntityVtableData DUKEMON_SPECIAL2_EFFECT_VTABLE;
+extern const EntityVtableData DUKEMON_SPECIAL1_EFFECT_VTABLE;
+extern const FighterVtableData DUKEMON_VTABLE;
 
 typedef struct Dukemon {
     /* 0x000 */ Fighter base;
     /* 0x4A4 */ u16 special3Landed; /* special3 clears it, its hitbox sets it on the first fighter it knocks back */
     /* 0x4A6 */ u16 special3Active; /* set every frame of special3, cleared by endMove; its effects end with it */
 } Dukemon;
-extern VECTOR D_80068654;
+extern const VECTOR D_80068654;
 
 /* Builds Dukemon: a Fighter with its own vtable. */
 Dukemon *Dukemon_init(Dukemon *this) {
     Fighter_init(&this->base);
-    this->base.entity.vtable = &DUKEMON_VTABLE;
+    this->base.entity.vtable = &DUKEMON_VTABLE.entries.entity;
     this->special3Landed = 0;
     this->special3Active = 0;
     return this;
@@ -47,7 +47,7 @@ Dukemon *Dukemon_init(Dukemon *this) {
 
 /* Dukemon's destructor. */
 void Dukemon_destroy(Entity *this, s32 flags) {
-    this->vtable = &DUKEMON_VTABLE;
+    this->vtable = &DUKEMON_VTABLE.entries.entity;
     Fighter_destroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -84,8 +84,8 @@ void Dukemon_spawnAttack3Trails(Fighter *this);
 /* Attack 3, a lunge: at frame 0 its clip, trails and hit (knockback forward and up), the lunge of the params' attack 3
  * and parts 8; parts 4 from frame 5; dust before frame 5; out of the attack's active frames no part hits. */
 void Dukemon_attack3(Fighter *this, s32 frame) {
-    FighterParams *params;
-    Attack *attack;
+    const FighterParams *params;
+    const Attack *attack;
     s32 push;
 
     Fighter_lockSteering(this);
@@ -245,9 +245,9 @@ void Dukemon_special2(Fighter *this, s32 frame) {
 
 void Dukemon_airUpAttack(Fighter *this, s32 frame) {
     Fighter *opponent = Fighter_getOpponent(this);
-    FighterParams *params = Fighter_getParams(this);
-    Attack *attack = &params->attacks[6];
-    s32 *lunge = &attack->lungeX;
+    const FighterParams *params = Fighter_getParams(this);
+    const Attack *attack = &params->attacks[6];
+    const s32 *lunge = &attack->lungeX;
 
     switch (frame) {
     case 0:
@@ -451,7 +451,7 @@ void Dukemon_spawnSpecial3Effect(Fighter *this) {
     Fighter_addEntity(this, child);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/dukemon", D_80068654);
+const VECTOR D_80068654 = { 0x64, 0, 0, 0x1000 };
 
 /* Spawns the special move 3's hitbox at the fighter's node 18 (moved by D_80068654 and 256 forward), standing still
  * with arg in its velocity's pad. */
@@ -502,7 +502,7 @@ INCLUDE_ASM("game/nonmatchings/fighters/dukemon", DukemonSpecial1Effect_init);
 
 /* The special move 1 effect's destructor. */
 void DukemonSpecial1Effect_destroy(Entity *this, s32 flags) {
-    this->vtable = &DUKEMON_SPECIAL1_EFFECT_VTABLE;
+    this->vtable = &DUKEMON_SPECIAL1_EFFECT_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -520,6 +520,8 @@ typedef struct DukemonSpecial1Effect {
     /* 0x42 */ s16 unk42;
     /* 0x44 */ u16 vramY;
 } DukemonSpecial1Effect;
+
+void DukemonSpecial1Effect_tick(DukemonSpecial1Effect *this);
 
 /* Draws the special move 1's effect as a 9-quad cone of PolyFT4 primitives around the X axis. */
 void DukemonSpecial1Effect_draw(DukemonSpecial1Effect *this, Camera *camera) {
@@ -598,7 +600,7 @@ DukemonSpecial2Effect *DukemonSpecial2Effect_init(DukemonSpecial2Effect *this, F
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &DUKEMON_SPECIAL2_EFFECT_VTABLE;
+    this->entity.vtable = &DUKEMON_SPECIAL2_EFFECT_VTABLE.entries;
     this->vramY = Fighter_getVramY(fighter);
     this->fighter = fighter;
     this->age = 0;
@@ -616,7 +618,7 @@ DukemonSpecial2Effect *DukemonSpecial2Effect_init(DukemonSpecial2Effect *this, F
 
 /* The special move 2 effect's destructor. */
 void DukemonSpecial2Effect_destroy(Entity *this, s32 flags) {
-    this->vtable = &DUKEMON_SPECIAL2_EFFECT_VTABLE;
+    this->vtable = &DUKEMON_SPECIAL2_EFFECT_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -636,9 +638,10 @@ void DukemonSpecial2Effect_tick(DukemonSpecial2Effect *this) {
     }
 }
 
+void DukemonSpecial2Effect_draw(DukemonSpecial2Effect *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/dukemon", DukemonSpecial2Effect_draw);
 
-INCLUDE_RODATA("game/nonmatchings/fighters/dukemon", D_80068664);
+const VECTOR D_80068664 = { 0x64, 0, 0, 0x1000 };
 
 /* The special move 3's beam (0xDC bytes): 16 points in a line toward the facing from the owner's node 18 (where the
  * special move 3's hitbox starts), widened, held and thinned out in steps. */
@@ -661,8 +664,6 @@ typedef struct DukemonSpecial3Beam {
     /* 0x5C */ SVECTOR points[16]; /* 192 apart toward side, from DukemonSpecial3Beam_init */
 } DukemonSpecial3Beam; /* size 0xDC */
 
-extern VECTOR D_80068664;
-
 /* Constructs the special move 3's beam for arg, places it at node 18 with D_80068664, initializes the
  * 16 points 192 apart toward side, and plays sound 0x7B. */
 Entity *DukemonSpecial3Beam_init(Entity *entity, Fighter *arg, Vec3 *vec) {
@@ -671,7 +672,7 @@ Entity *DukemonSpecial3Beam_init(Entity *entity, Fighter *arg, Vec3 *vec) {
     s32 i;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &DUKEMON_SPECIAL3_BEAM_VTABLE;
+    this->entity.vtable = &DUKEMON_SPECIAL3_BEAM_VTABLE.entries;
     this->vramY = Fighter_getVramY(arg);
     this->unk1C = 0x80;
     this->owner = (Dukemon *)arg;
@@ -701,16 +702,16 @@ Entity *DukemonSpecial3Beam_init(Entity *entity, Fighter *arg, Vec3 *vec) {
 
 /* The special move 3's beam's destructor. */
 void DukemonSpecial3Beam_destroy(Entity *this, s32 flags) {
-    this->vtable = &DUKEMON_SPECIAL3_BEAM_VTABLE;
+    this->vtable = &DUKEMON_SPECIAL3_BEAM_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-extern VECTOR D_80068674;
+extern const VECTOR D_80068674;
 
-INCLUDE_RODATA("game/nonmatchings/fighters/dukemon", D_80068674);
+const VECTOR D_80068674 = { 0x64, 0, 0, 0x1000 };
 
 /* The special move 3's beam's tick: follows the owner's point 18 moved by D_80068674 and eases unk1C and unk1D; then by
  * state: grows unk54 toward 0x3400 while bobbing up and down, waits 20 frames, shrinks unk58 below 5 and deletes
@@ -761,6 +762,7 @@ void DukemonSpecial3Beam_tick(DukemonSpecial3Beam *this) {
     this->timer++;
 }
 
+void DukemonSpecial3Beam_draw(DukemonSpecial3Beam *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/dukemon", DukemonSpecial3Beam_draw);
 
 /* The special move 3's effect (0x54 bytes): eight parts with a scale each. */
@@ -782,7 +784,7 @@ DukemonSpecial3Effect *DukemonSpecial3Effect_init(DukemonSpecial3Effect *this, F
     s32 i;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &DUKEMON_SPECIAL3_EFFECT_VTABLE;
+    this->entity.vtable = &DUKEMON_SPECIAL3_EFFECT_VTABLE.entries;
     this->vramY = Fighter_getVramY(fighter);
     this->fighter = (Dukemon *)fighter;
     this->frames = 0;
@@ -797,7 +799,7 @@ DukemonSpecial3Effect *DukemonSpecial3Effect_init(DukemonSpecial3Effect *this, F
 
 /* The special move 3's effect's destructor. */
 void DukemonSpecial3Effect_destroy(Entity *this, s32 flags) {
-    this->vtable = &DUKEMON_SPECIAL3_EFFECT_VTABLE;
+    this->vtable = &DUKEMON_SPECIAL3_EFFECT_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -848,6 +850,7 @@ void DukemonSpecial3Effect_tick(DukemonSpecial3Effect *this) {
     this->frames++;
 }
 
+void DukemonSpecial3Effect_draw(DukemonSpecial3Effect *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/dukemon", DukemonSpecial3Effect_draw);
 
 /* The special move 3's hitbox (DukemonSpecial3Hitbox_init, 0xB8 bytes): flies from the fighter's node 18 by
@@ -886,7 +889,7 @@ DukemonSpecial3Hitbox *DukemonSpecial3Hitbox_init(DukemonSpecial3Hitbox *this, F
     entityInit(&this->parts.entity, ENTITY_KIND_FIGHTER_OBJECT);
     Hit_init(&this->parts.base, fighter, 0x5000300, (Vec3 *)velocity, 0);
     this->parts.base.vtable = DUKEMON_SPECIAL3_HITBOX_HIT_VTABLE;
-    this->parts.entity.vtable = &DUKEMON_SPECIAL3_HITBOX_VTABLE;
+    this->parts.entity.vtable = &DUKEMON_SPECIAL3_HITBOX_VTABLE.entries;
     CollisionSphere_init(&this->parts.part, position, 0xFF, &this->parts.base);
     offset = D_80068674;
     this->vramY = Fighter_getVramY(fighter);
@@ -920,7 +923,7 @@ void DukemonSpecial3Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
     this->base.vtable = DUKEMON_SPECIAL3_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &DUKEMON_SPECIAL3_HITBOX_VTABLE;
+    this->entity.vtable = &DUKEMON_SPECIAL3_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -1027,12 +1030,108 @@ void DukemonSpecial3Hitbox_hit(DukemonSpecial3Hitbox *this, CollisionSphere *sum
     this->parts.part.flags.bits.touched = 0;
 }
 
+void DukemonSpecial3Hitbox_draw(DukemonSpecial3Hitbox *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/dukemon", DukemonSpecial3Hitbox_draw);
 
-INCLUDE_RODATA_ALIGN8("game/nonmatchings/fighters/dukemon", DUKEMON_SPECIAL3_HITBOX_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/dukemon", DUKEMON_SPECIAL3_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/dukemon", DUKEMON_SPECIAL3_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/dukemon", DUKEMON_SPECIAL3_BEAM_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/dukemon", DUKEMON_SPECIAL2_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/dukemon", DUKEMON_SPECIAL1_EFFECT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/dukemon", DUKEMON_VTABLE);
+const VtableEntry DUKEMON_SPECIAL3_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, DukemonSpecial3Hitbox_hit),
+    VTABLE_ENTRY(-0x18, DukemonSpecial3Hitbox_destroy),
+    VTABLE_END,
+};
+/* the methods of other classes these virtual tables keep */
+void SeraphimonSpecial1Hitbox_tick(Entity *this);
+
+const EntityVtableData DUKEMON_SPECIAL3_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, DukemonSpecial3Hitbox_tick),
+        VTABLE_ENTRY(0, DukemonSpecial3Hitbox_draw),
+        VTABLE_ENTRY(0, DukemonSpecial3Hitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData DUKEMON_SPECIAL3_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, DukemonSpecial3Effect_tick),
+        VTABLE_ENTRY(0, DukemonSpecial3Effect_draw),
+        VTABLE_ENTRY(0, DukemonSpecial3Effect_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData DUKEMON_SPECIAL3_BEAM_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, DukemonSpecial3Beam_tick),
+        VTABLE_ENTRY(0, DukemonSpecial3Beam_draw),
+        VTABLE_ENTRY(0, DukemonSpecial3Beam_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData DUKEMON_SPECIAL2_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, DukemonSpecial2Effect_tick),
+        VTABLE_ENTRY(0, DukemonSpecial2Effect_draw),
+        VTABLE_ENTRY(0, DukemonSpecial2Effect_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData DUKEMON_SPECIAL1_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, DukemonSpecial1Effect_tick),
+        VTABLE_ENTRY(0, DukemonSpecial1Effect_draw),
+        VTABLE_ENTRY(0, DukemonSpecial1Effect_destroy),
+    },
+    VTABLE_END,
+};
+
+const FighterVtableData DUKEMON_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, Fighter_tick),
+            VTABLE_ENTRY(0, Fighter_draw),
+            VTABLE_ENTRY(0, Dukemon_destroy),
+        },
+        VTABLE_ENTRY(0, Dukemon_endMove),
+        VTABLE_ENTRY(0, Fighter_hitOpponent),
+        VTABLE_ENTRY(0, Fighter_handleInput),
+        VTABLE_ENTRY(0, Fighter_intro),
+        VTABLE_ENTRY(0, Fighter_getUp),
+        VTABLE_ENTRY(0, Fighter_walkLeft),
+        VTABLE_ENTRY(0, Fighter_walkRight),
+        VTABLE_ENTRY(0, Dukemon_dashLeft),
+        VTABLE_ENTRY(0, Dukemon_dashRight),
+        VTABLE_ENTRY(0, Fighter_jump),
+        VTABLE_ENTRY(0, Fighter_crouch),
+        VTABLE_ENTRY(0, Fighter_guard),
+        VTABLE_ENTRY(0, Fighter_crouchGuard),
+        VTABLE_ENTRY(0, Fighter_dizzy),
+        VTABLE_ENTRY(0, Fighter_flinch),
+        VTABLE_ENTRY(0, Fighter_airFlinch),
+        VTABLE_ENTRY(0, Fighter_attack1),
+        VTABLE_ENTRY(0, Fighter_attack2),
+        VTABLE_ENTRY(0, Dukemon_attack3),
+        VTABLE_ENTRY(0, Fighter_upAttack),
+        VTABLE_ENTRY(0, Dukemon_dashAttack),
+        VTABLE_ENTRY(0, Fighter_crouchAttack),
+        VTABLE_ENTRY(0, Dukemon_throw),
+        VTABLE_ENTRY(0, Dukemon_special1),
+        VTABLE_ENTRY(0, Dukemon_special2),
+        VTABLE_ENTRY(0, Dukemon_special3),
+        VTABLE_ENTRY(0, Fighter_airSpecial3),
+        VTABLE_ENTRY(0, Fighter_airAttack),
+        VTABLE_ENTRY(0, Dukemon_airUpAttack),
+        VTABLE_ENTRY(0, Fighter_airSideAttack),
+        VTABLE_ENTRY(0, Fighter_airSpecial1),
+        VTABLE_ENTRY(0, Dukemon_airSpecial2),
+    },
+    VTABLE_END,
+};

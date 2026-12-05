@@ -35,12 +35,12 @@ void BonusThrower_place(BonusThrower *this);
 void BonusThrower_throw(BonusThrower *this);
 
 /* the virtual tables the functions below install, and the data they read */
-extern EntityVtable BONUS_LANDING_MARK_VTABLE;
-extern EntityVtable BONUS_THROWER_VTABLE;
-extern EntityVtable ST09_THROW_VTABLE;
-extern EntityVtable ST09_RINGS_VTABLE;
+extern const EntityVtableData BONUS_LANDING_MARK_VTABLE;
+extern const EntityVtableData BONUS_THROWER_VTABLE;
+extern const EntityVtableData ST09_THROW_VTABLE;
+extern const EntityVtableData ST09_RINGS_VTABLE;
 
-extern VtableEntry JEWEL_HUNT_CONTROLLER_VTABLE[];
+extern const VtableEntry JEWEL_HUNT_CONTROLLER_VTABLE[];
 
 /* Constructs the stage's computer player for side (StageJewelHunt_createController): Controller's, its own fields 0. */
 JewelHuntController *JewelHuntController_init(JewelHuntController *this, BattleSide *side) {
@@ -89,17 +89,18 @@ void st09_endOnTimeUp(StageJewelHunt *this);
 
 s32 st09_getFullestColumnX(StageJewelHunt *this);
 
-INCLUDE_RODATA("st09/nonmatchings/st09", ST09_KIND_NODES);
-INCLUDE_RODATA("st09/nonmatchings/st09", ST09_LIGHT_DIRECTION0);
-INCLUDE_RODATA("st09/nonmatchings/st09", ST09_LIGHT_DIRECTION1);
-INCLUDE_RODATA("st09/nonmatchings/st09", ST09_LIGHT_DIRECTION2);
-INCLUDE_RODATA("st09/nonmatchings/st09", ST09_LIGHT_COLOR0);
-INCLUDE_RODATA("st09/nonmatchings/st09", ST09_LIGHT_COLOR1);
-INCLUDE_RODATA("st09/nonmatchings/st09", ST09_LIGHT_COLOR2);
-INCLUDE_RODATA("st09/nonmatchings/st09", ST09_BACK_COLOR0);
-INCLUDE_RODATA("st09/nonmatchings/st09", ST09_BACK_COLOR1);
-INCLUDE_RODATA("st09/nonmatchings/st09", ST09_BACK_COLOR2);
-INCLUDE_RODATA("st09/nonmatchings/st09", ST09_TERRAIN_LINE_ENDS);
+/* the scene node of each kind of St09Jewel */
+const s32 ST09_KIND_NODES[3] = { 9, 11, 10 };
+/* the cameras' lights: the same directions and colours for the three, a back colour each */
+const VECTOR ST09_LIGHT_DIRECTION0 = { 0x1000, 0x1000, 0, 0 };
+const VECTOR ST09_LIGHT_DIRECTION1 = { 0x1000, 0x1000, 0, 0 };
+const VECTOR ST09_LIGHT_DIRECTION2 = { 0x1000, 0x1000, 0, 0 };
+const VECTOR ST09_LIGHT_COLOR0 = { 0xC00, 0xC00, 0xC00, 0 };
+const VECTOR ST09_LIGHT_COLOR1 = { 0xC00, 0xC00, 0xC00, 0 };
+const VECTOR ST09_LIGHT_COLOR2 = { 0xC00, 0xC00, 0xC00, 0 };
+const VECTOR ST09_BACK_COLOR0 = { 0x1000, 0, 0, 0 };
+const VECTOR ST09_BACK_COLOR1 = { 0x1000, 0x1000, 0x400, 0 };
+const VECTOR ST09_BACK_COLOR2 = { 0x400, 0x1000, 0x400, 0 };
 
 /* JewelHuntController's getButtons: in spells of random length, charges a throw (15 to 31 frames) after a walk or a
  * wait, else walks toward the column with the most jewels (when more than 0x200 away) or waits (15 to 46 frames on
@@ -193,30 +194,22 @@ s32 JewelHuntController_getButtons(JewelHuntController *this, Fighter *fighter) 
     return buttons;
 }
 
-extern VtableEntry STAGE_JEWEL_HUNT_VTABLE[];
-
-/* the cameras' lights: the same directions and colours for the three, a back colour each */
-extern VECTOR ST09_LIGHT_DIRECTION0;
-extern VECTOR ST09_LIGHT_DIRECTION1;
-extern VECTOR ST09_LIGHT_DIRECTION2;
-extern VECTOR ST09_LIGHT_COLOR0;
-extern VECTOR ST09_LIGHT_COLOR1;
-extern VECTOR ST09_LIGHT_COLOR2;
-extern VECTOR ST09_BACK_COLOR0;
-extern VECTOR ST09_BACK_COLOR1;
-extern VECTOR ST09_BACK_COLOR2;
+extern const VtableEntry STAGE_JEWEL_HUNT_VTABLE[];
 
 typedef struct St09LineEnds {
     /* 0x0 */ DVECTOR from;
     /* 0x4 */ DVECTOR to;
 } St09LineEnds;
 
-extern St09LineEnds ST09_TERRAIN_LINE_ENDS[2];
+const St09LineEnds ST09_TERRAIN_LINE_ENDS[2] = {
+    { { -0x500, 0 }, { -0x500, -0x800 } },
+    { { 0x500, -0x800 }, { 0x500, 0 } },
+};
 extern TerrainLine ST09_TERRAIN_LINES[2];
 
 /* Sets a group's camera up like the fight's: its field of view (kept an int until cameraSetFov narrows it), far
  * 0x3C00, the stage's lights and a back colour. */
-static inline void setUpCamera(Camera *camera, s32 fov, VECTOR *backColor) {
+static inline void setUpCamera(Camera *camera, s32 fov, const VECTOR *backColor) {
     cameraReset(camera);
     cameraSetFov(camera, fov);
     cameraSetFar(camera, 0x3C00);
@@ -356,8 +349,9 @@ void StageJewelHunt_tickScenery(StageJewelHunt *this) {
     this->frames++;
 }
 
-INCLUDE_RODATA("st09/nonmatchings/st09", ST09_VIEW_TARGET);
-INCLUDE_RODATA("st09/nonmatchings/st09", ST09_VIEW_EYE);
+/* where the stage's view looks at, and from (their fourth word is 0x1000, unused) */
+const VECTOR ST09_VIEW_TARGET = { 0, -0x200, 0, 0x1000 };
+const VECTOR ST09_VIEW_EYE = { 0, -0x200, -0xC00, 0x1000 };
 
 /* Keeps both fighters inside the arena: x within 0x500 less the character's height on either side. */
 void st09_keepFightersInside(StageJewelHunt *this) {
@@ -379,13 +373,9 @@ void st09_keepFightersInside(StageJewelHunt *this) {
     }
 }
 
-/* where the stage's view looks at, and from */
-extern Vec3 ST09_VIEW_TARGET;
-extern Vec3 ST09_VIEW_EYE;
-
 /* look_at.c's lookAtSetTarget and lookAtSetEye, which the game inlined here (the second dirty store is merged
  * into the first) */
-static inline void setTarget(LookAt *this, Vec3 *target) {
+static inline void setTarget(LookAt *this, const VECTOR *target) {
     s32 x, y, z;
 
     this->dirty = 1;
@@ -397,7 +387,7 @@ static inline void setTarget(LookAt *this, Vec3 *target) {
     this->target.vz = z;
 }
 
-static inline void setEye(LookAt *this, Vec3 *eye) {
+static inline void setEye(LookAt *this, const VECTOR *eye) {
     s32 x, y, z;
 
     this->dirty = 1;
@@ -505,7 +495,6 @@ void st09_createThrowers(Fight *this) {
     }
 }
 
-extern const s32 ST09_KIND_NODES[3]; /* the scene node of each kind of St09Jewel (in .rodata) */
 
 /* vector_ops.c's vecClear, inlined: the match depends on clearing through a pointer. */
 static inline VECTOR *clearVector(VECTOR *v) {
@@ -649,7 +638,7 @@ static inline void copyThrowPosition(VECTOR *dst, Vec3 *position) {
  * direction (as in St07Ball_init). */
 St09Throw *St09Throw_init(St09Throw *this, StageJewelHunt *stage, Vec3 *position, VECTOR *launch, s32 slot) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST09_THROW_VTABLE;
+    this->entity.vtable = &ST09_THROW_VTABLE.entries;
     this->stage = stage;
     this->scale = launch->vz;
     {
@@ -694,21 +683,23 @@ St09Throw *St09Throw_init(St09Throw *this, StageJewelHunt *stage, Vec3 *position
 
 /* St09Throw's destructor. */
 void St09Throw_destroy(Entity *this, s32 flags) {
-    this->vtable = &ST09_THROW_VTABLE;
+    this->vtable = &ST09_THROW_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
+void St09Throw_tick(St09Throw *this);
 INCLUDE_ASM("st09/nonmatchings/st09", St09Throw_tick);
 
+void St09Throw_draw(St09Throw *this, Camera *camera);
 INCLUDE_ASM("st09/nonmatchings/st09", St09Throw_draw);
 
 /* Constructs the BonusThrower of side for owner: the corners of a 128 by 128 square, then BonusThrower_place. */
 BonusThrower *BonusThrower_init(BonusThrower *this, Fight *owner, s32 side) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &BONUS_THROWER_VTABLE;
+    this->entity.vtable = &BONUS_THROWER_VTABLE.entries;
     this->owner = owner;
     this->side = side;
     /* The match depends on these chained assignments: the left and right sides, the top and bottom. */
@@ -724,7 +715,7 @@ BonusThrower *BonusThrower_init(BonusThrower *this, Fight *owner, s32 side) {
 
 /* BonusThrower's destructor. */
 void BonusThrower_destroy(Entity *this, s32 flags) {
-    this->vtable = &BONUS_THROWER_VTABLE;
+    this->vtable = &BONUS_THROWER_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -784,8 +775,8 @@ void BonusThrower_throw(BonusThrower *this) {
     }
 }
 
-
-INCLUDE_RODATA("st09/nonmatchings/st09", D_800D38F0);
+/* read by BonusThrower_place (fourth word 0x1000) */
+const VECTOR D_800D38F0 = { 0, -0x40, 0xC8, 0x1000 };
 
 INCLUDE_ASM("st09/nonmatchings/st09", BonusThrower_place);
 
@@ -815,7 +806,7 @@ St09Rings *St09Rings_init(St09Rings *this) {
     s32 i;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST09_RINGS_VTABLE;
+    this->entity.vtable = &ST09_RINGS_VTABLE.entries;
     for (i = 0; i < 24; i++) {
         /* The match depends on a whole setVector in each arm (the stores before the join). */
         if (isEven(i)) {
@@ -834,7 +825,7 @@ St09Rings *St09Rings_init(St09Rings *this) {
 
 /* St09Rings's destructor. */
 void St09Rings_destroy(Entity *this, s32 flags) {
-    this->vtable = &ST09_RINGS_VTABLE;
+    this->vtable = &ST09_RINGS_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -886,8 +877,35 @@ void St09Rings_tick(St09Rings *this, s32 arg) {
     this->frame++;
 }
 
+/* The octagons each ring is drawn between (St09Rings_draw): eight points around it, at y -0x20 and 0x20 (pad
+ * 0x1000). */
+SVECTOR ST09_RING_TOP_POINTS[8] = {
+    { 0x66, -0x20, 0xCD, 0x1000 },
+    { 0xCC, -0x20, 0x66, 0x1000 },
+    { 0xCC, -0x20, -0x66, 0x1000 },
+    { 0x66, -0x20, -0xCD, 0x1000 },
+    { -0x66, -0x20, -0xCD, 0x1000 },
+    { -0xCC, -0x20, -0x66, 0x1000 },
+    { -0xCC, -0x20, 0x66, 0x1000 },
+    { -0x66, -0x20, 0xCD, 0x1000 },
+};
+SVECTOR ST09_RING_BOTTOM_POINTS[8] = {
+    { 0x66, 0x20, 0xCD, 0x1000 },
+    { 0xCC, 0x20, 0x66, 0x1000 },
+    { 0xCC, 0x20, -0x66, 0x1000 },
+    { 0x66, 0x20, -0xCD, 0x1000 },
+    { -0x66, 0x20, -0xCD, 0x1000 },
+    { -0xCC, 0x20, -0x66, 0x1000 },
+    { -0xCC, 0x20, 0x66, 0x1000 },
+    { -0x66, 0x20, 0xCD, 0x1000 },
+};
+
+/* The arena's two collision lines, built by StageJewelHunt_init from ST09_TERRAIN_LINE_ENDS. */
+TerrainLine ST09_TERRAIN_LINES[2] = { { 0 } };
+
 /* Not matched yet. Draws each moving ring at its position, grey at its brightness: eight textured quads
  * (buildPolyFT4) between the octagons of ST09_RING_TOP_POINTS and ST09_RING_BOTTOM_POINTS. */
+void St09Rings_draw(St09Rings *this, Camera *camera);
 INCLUDE_ASM("st09/nonmatchings/st09", St09Rings_draw);
 
 INCLUDE_ASM("st09/nonmatchings/st09", St09Jewel_init);
@@ -921,7 +939,7 @@ typedef enum St09JewelState {
     JEWEL_GONE,  /* liveJewels counts it out and it deletes itself */
 } St09JewelState;
 
-extern EntityVtable ST09_JEWEL_VTABLE;
+extern const EntityVtableData ST09_JEWEL_VTABLE;
 
 /* Deletes a scene object through its virtual destructor (engine scene_graph.c's inline). */
 static inline void sceneObjectDelete(SceneObject *object) {
@@ -933,7 +951,7 @@ static inline void sceneObjectDelete(SceneObject *object) {
 /* St09Jewel's destructor: its cell of jewelCounts emptied (kinds other than 1), the mesh out of the scene and
  * deleted, then entityDestroy. */
 void St09Jewel_destroy(St09Jewel *this, s32 flags) {
-    this->entity.vtable = &ST09_JEWEL_VTABLE;
+    this->entity.vtable = &ST09_JEWEL_VTABLE.entries;
     if (this->kind != 1) {
         this->stage->jewelCounts[this->column][this->row] = 0;
     }
@@ -948,6 +966,7 @@ void St09Jewel_destroy(St09Jewel *this, s32 flags) {
 /* Not matched yet. St09Jewel's tick: kind 1 moves by its speed; JEWEL_SHOWN eases scale to 0x1000 and goes once
  * hit (St09Jewel_testHit) or, kind 1, past x 0x500; JEWEL_GOING shrinks it; JEWEL_GONE takes it out of liveJewels and
  * deletes it; then its mesh's matrix is scale and angle about y (matrixRotateY, St09Jewel_setLocalMatrix). */
+void St09Jewel_tick(St09Jewel *this);
 INCLUDE_ASM("st09/nonmatchings/st09", St09Jewel_tick);
 
 /* Not matched yet. Once grown (scale 0xD00), whether a throw of either side (throwPositions) is within 0x80: then a
@@ -970,7 +989,7 @@ BonusLandingMark *BonusLandingMark_init(BonusLandingMark *this, Fight *owner, Ve
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &BONUS_LANDING_MARK_VTABLE;
+    this->entity.vtable = &BONUS_LANDING_MARK_VTABLE.entries;
     this->owner = owner;
     /* The match depends on reading pos into x, y and z here and storing them last. */
     x = pos->vx;
@@ -991,7 +1010,7 @@ BonusLandingMark *BonusLandingMark_init(BonusLandingMark *this, Fight *owner, Ve
 
 /* BonusLandingMark's destructor. */
 void BonusLandingMark_destroy(Entity *this, s32 flags) {
-    this->vtable = &BONUS_LANDING_MARK_VTABLE;
+    this->vtable = &BONUS_LANDING_MARK_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1024,10 +1043,81 @@ void JewelHuntController_destroy(Controller *this, s32 flags) {
 }
 
 /* the virtual tables and the data after them, in the object's order */
-INCLUDE_RODATA("st09/nonmatchings/st09", JEWEL_HUNT_CONTROLLER_VTABLE);
-INCLUDE_RODATA("st09/nonmatchings/st09", BONUS_LANDING_MARK_VTABLE);
-INCLUDE_RODATA("st09/nonmatchings/st09", BONUS_THROWER_VTABLE);
-INCLUDE_RODATA("st09/nonmatchings/st09", ST09_THROW_VTABLE);
-INCLUDE_RODATA("st09/nonmatchings/st09", ST09_JEWEL_VTABLE);
-INCLUDE_RODATA("st09/nonmatchings/st09", ST09_RINGS_VTABLE);
-INCLUDE_RODATA("st09/nonmatchings/st09", STAGE_JEWEL_HUNT_VTABLE);
+/* the methods of other classes these virtual tables keep */
+void BonusLandingMark_draw(BonusLandingMark *this, Camera *camera);
+void BonusThrower_draw(BonusThrower *this, Camera *camera);
+
+const VtableEntry JEWEL_HUNT_CONTROLLER_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, JewelHuntController_getButtons),
+    VTABLE_ENTRY(0, JewelHuntController_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData BONUS_LANDING_MARK_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, BonusLandingMark_tick),
+        VTABLE_ENTRY(0, BonusLandingMark_draw),
+        VTABLE_ENTRY(0, BonusLandingMark_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData BONUS_THROWER_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, BonusThrower_tick),
+        VTABLE_ENTRY(0, BonusThrower_draw),
+        VTABLE_ENTRY(0, BonusThrower_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST09_THROW_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St09Throw_tick),
+        VTABLE_ENTRY(0, St09Throw_draw),
+        VTABLE_ENTRY(0, St09Throw_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST09_JEWEL_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St09Jewel_tick),
+        VTABLE_ENTRY(0, entityDraw),
+        VTABLE_ENTRY(0, St09Jewel_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST09_RINGS_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St09Rings_tick),
+        VTABLE_ENTRY(0, St09Rings_draw),
+        VTABLE_ENTRY(0, St09Rings_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry STAGE_JEWEL_HUNT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, StageJewelHunt_startRound),
+    VTABLE_ENTRY(0, StageJewelHunt_tick),
+    VTABLE_ENTRY(0, StageJewelHunt_createController),
+    VTABLE_ENTRY(0, StageJewelHunt_tickScenery),
+    VTABLE_ENTRY(0, Fight_lightFighter),
+    VTABLE_ENTRY(0, Fight_endRound),
+    VTABLE_ENTRY(0, BonusFight_prepareNextRound),
+    VTABLE_ENTRY(0, StageJewelHunt_drawWorld),
+    VTABLE_ENTRY(0, Fight_drawPauseMenu),
+    VTABLE_ENTRY(0, Fight_createNodeEntity),
+    VTABLE_ENTRY(0, Fight_isFallen),
+    VTABLE_ENTRY(0, Fight_updateCamera),
+    VTABLE_ENTRY(0, StageJewelHunt_destroy),
+    VTABLE_END,
+};

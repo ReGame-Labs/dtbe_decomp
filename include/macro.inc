@@ -35,9 +35,12 @@
 .endm
 
 
-# A label referenced by a jumptable.
+# A label referenced by a jumptable. In objdiff's targets (LOCAL_JTBL_LABELS, see the Makefile) it stays local, as
+# cc1's are: a jump table word then holds the label's offset in .text, the same bytes as the C's.
 .macro jlabel label, visibility=global
+    .ifndef LOCAL_JTBL_LABELS
     .\visibility \label
+    .endif
     \label:
 .endm
 

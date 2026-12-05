@@ -7,6 +7,10 @@
 
 EXTERN_C_BEGIN
 
+/* runExecutable's path format and log */
+extern const char STR_EXEC_PATH_FORMAT[];
+extern const char STR_LOAD_EXEC_LOG[];
+
 void runExecutable(char *path);
 
 EXTERN_C_END

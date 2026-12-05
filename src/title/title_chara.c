@@ -1,6 +1,5 @@
-/* The title's character model (TitleChara) that the character select and the guide show. The file's
- * boundary is unproven: no string or constructor call marks it, only a cut consistent with the order of
- * .rodata and .data. */
+/* The title's character model (TitleChara) that the character select and the guide show. The file starts
+ * where the RECTs its .data points at start, after the previous file's last table. */
 
 #include "common.h"
 #include "engine/gfx/prim/alloc_dr_move.h"
@@ -12,10 +11,47 @@
 #include "engine/system/memory.h"
 #include "title/title_classes.h"
 
-extern RECT *TITLE_CHARA_EYES[][2];
-extern RECT *TITLE_CHARA_MOUTHS[][2];
+/* The eye pictures (8x32 texels) and their 16-color CLUT rows, in VRAM. */
+const RECT TITLE_CHARA_EYES_PICTURE_0 = {376, 0, 8, 32};
+const RECT TITLE_CHARA_EYES_PICTURE_1 = {352, 32, 8, 32};
+const RECT TITLE_CHARA_EYES_PICTURE_2 = {360, 32, 8, 32};
+const RECT TITLE_CHARA_EYES_PICTURE_3 = {368, 32, 8, 32};
+const RECT TITLE_CHARA_EYES_CLUT_0 = {320, 250, 16, 1};
+const RECT TITLE_CHARA_EYES_CLUT_1 = {320, 249, 16, 1};
+const RECT TITLE_CHARA_EYES_CLUT_2 = {320, 248, 16, 1};
+const RECT TITLE_CHARA_EYES_CLUT_3 = {320, 247, 16, 1};
+/* The mouth pictures (8x32 texels) and their 16-color CLUT rows, in VRAM. */
+const RECT TITLE_CHARA_MOUTH_PICTURE_0 = {376, 32, 8, 32};
+const RECT TITLE_CHARA_MOUTH_PICTURE_1 = {336, 64, 8, 32};
+const RECT TITLE_CHARA_MOUTH_PICTURE_2 = {344, 64, 8, 32};
+const RECT TITLE_CHARA_MOUTH_PICTURE_3 = {352, 64, 8, 32};
+const RECT TITLE_CHARA_MOUTH_PICTURE_4 = {360, 64, 8, 32};
+const RECT TITLE_CHARA_MOUTH_PICTURE_5 = {328, 64, 8, 32};
+const RECT TITLE_CHARA_MOUTH_CLUT_0 = {320, 246, 16, 1};
+const RECT TITLE_CHARA_MOUTH_CLUT_1 = {320, 243, 16, 1};
+const RECT TITLE_CHARA_MOUTH_CLUT_2 = {320, 242, 16, 1};
+const RECT TITLE_CHARA_MOUTH_CLUT_3 = {320, 241, 16, 1};
+const RECT TITLE_CHARA_MOUTH_CLUT_4 = {320, 240, 16, 1};
+const RECT TITLE_CHARA_MOUTH_CLUT_5 = {320, 244, 16, 1};
 
-extern EntityVtable TITLE_CHARA_VTABLE;
+/* each eye picture: its texels, copied to (360, 0), and its CLUT, copied to (320, 254) (TitleChara_setEyes) */
+const RECT *TITLE_CHARA_EYES[4][2] = {
+    {&TITLE_CHARA_EYES_PICTURE_0, &TITLE_CHARA_EYES_CLUT_0},
+    {&TITLE_CHARA_EYES_PICTURE_1, &TITLE_CHARA_EYES_CLUT_1},
+    {&TITLE_CHARA_EYES_PICTURE_2, &TITLE_CHARA_EYES_CLUT_2},
+    {&TITLE_CHARA_EYES_PICTURE_3, &TITLE_CHARA_EYES_CLUT_3},
+};
+/* each mouth picture: its texels, copied to (368, 0), and its CLUT, copied to (320, 253) (TitleChara_setMouth) */
+const RECT *TITLE_CHARA_MOUTHS[6][2] = {
+    {&TITLE_CHARA_MOUTH_PICTURE_0, &TITLE_CHARA_MOUTH_CLUT_0},
+    {&TITLE_CHARA_MOUTH_PICTURE_1, &TITLE_CHARA_MOUTH_CLUT_1},
+    {&TITLE_CHARA_MOUTH_PICTURE_2, &TITLE_CHARA_MOUTH_CLUT_2},
+    {&TITLE_CHARA_MOUTH_PICTURE_3, &TITLE_CHARA_MOUTH_CLUT_3},
+    {&TITLE_CHARA_MOUTH_PICTURE_4, &TITLE_CHARA_MOUTH_CLUT_4},
+    {&TITLE_CHARA_MOUTH_PICTURE_5, &TITLE_CHARA_MOUTH_CLUT_5},
+};
+
+extern const EntityVtableData TITLE_CHARA_VTABLE;
 
 void TitleChara_startClip(TitleChara *this, s32 clip, s32 blendFrames, s32 plays);
 void TitleChara_setEyes(TitleChara *this, s32 index);
@@ -26,7 +62,7 @@ void TitleChara_tickBlink(TitleChara *this);
  * position, turned by rotation about x, y and z, to be drawn in camera. */
 TitleChara *TitleChara_init(TitleChara *this, Camera *camera, Vec3 *position, Vec3 *rotation) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &TITLE_CHARA_VTABLE;
+    this->entity.vtable = &TITLE_CHARA_VTABLE.entries;
     this->camera = camera;
     this->chara = charaInit(operatorNew(sizeof(Chara)), 0x18);
     charaLoad(this->chara);
@@ -59,7 +95,7 @@ static inline void sceneObjectDelete(SceneObject *object) {
 
 /* The title character's destructor: deletes the model and the character. */
 void TitleChara_destroy(TitleChara *this, s32 flags) {
-    this->entity.vtable = &TITLE_CHARA_VTABLE;
+    this->entity.vtable = &TITLE_CHARA_VTABLE.entries;
     sceneObjectDelete(&this->model->group.object);
     if (this->chara != NULL) {
         charaDestroy(this->chara, DESTROY_DELETE);
@@ -253,4 +289,12 @@ s32 TitleChara_setInterruptible(TitleChara *this) {
     return 1;
 }
 
-INCLUDE_RODATA("title/nonmatchings/title_chara", TITLE_CHARA_VTABLE);
+const EntityVtableData TITLE_CHARA_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        { 0, 0, TitleChara_tick },
+        { 0, 0, TitleChara_draw },
+        { 0, 0, TitleChara_destroy },
+    },
+    VTABLE_END,
+};

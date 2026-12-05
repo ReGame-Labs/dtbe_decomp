@@ -17,10 +17,16 @@ EXTERN_C_BEGIN
  * kind; its slot 0x08 (StageHit_apply) adds its damage and knockback into the sphere it touches, as Hit_apply does
  * (st01's adds nothing). st05's class has this layout too (St05Hit). */
 typedef struct StageHit {
-    /* 0x0 */ VtableEntry *vtable;
+    /* 0x0 */ const VtableEntry *vtable;
     /* 0x4 */ s32 damage; /* HIT_DAMAGE_MASK, with flags above it */
     /* 0x8 */ Vec3 knockback;
 } StageHit;
+
+/* A place in video memory, a word per coordinate (the stages' tables of pictures and CLUTs). */
+typedef struct VramPoint {
+    /* 0x0 */ s32 x;
+    /* 0x4 */ s32 y;
+} VramPoint;
 
 /* st02's entity that draws one mesh node of the scenery (St02MeshDrawer_init), kept with the Fight whose entity
  * group holds it. */

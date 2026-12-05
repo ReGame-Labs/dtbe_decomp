@@ -70,14 +70,14 @@ typedef struct St03BoltSource {
     /* 0x58 */ s32 strikeDelay; /* 0x20-frame steps left before the next St03Strike */
 } St03BoltSource;
 
-extern EntityVtable ST03_GROUP_DRAWER_VTABLE;
+extern const EntityVtableData ST03_GROUP_DRAWER_VTABLE;
 
 void st03_drawScenery(StageShrine *this);
 
 /* the virtual tables the functions below install, and the data they read */
-extern EntityVtable ST03_MESH_MOVER_VTABLE;
+extern const EntityVtableData ST03_MESH_MOVER_VTABLE;
 
-extern VtableEntry STAGE_SHRINE_VTABLE[];
+extern const VtableEntry STAGE_SHRINE_VTABLE[];
 
 /* An arena collision line as the stage defines it: its ends. */
 typedef struct St03LineEnds {
@@ -87,14 +87,14 @@ typedef struct St03LineEnds {
 
 extern St03LineEnds ST03_TERRAIN_LINE_ENDS[2];
 extern TerrainLine ST03_TERRAIN_LINES[2];
-extern RECT ST03_SPRITE_CLUT_RECT; /* the sprite's CLUT: 256 by 1 at (0, 0x1E0) */
-extern RECT ST03_SPRITE_IMAGE_RECT; /* its pixels: 0xA0 by 0xAE at (0x240, 0) */
+extern const RECT ST03_SPRITE_CLUT_RECT; /* the sprite's CLUT: 256 by 1 at (0, 0x1E0) */
+extern const RECT ST03_SPRITE_IMAGE_RECT; /* its pixels: 0xA0 by 0xAE at (0x240, 0) */
 
 /* The overlay is one object: its .rodata is the functions' data in their order (the C's jump tables among it), then
  * the virtual tables (at the end of the file) */
 INCLUDE_RODATA("st03/nonmatchings/st03", ST03_TERRAIN_LINE_ENDS);
-INCLUDE_RODATA("st03/nonmatchings/st03", ST03_SPRITE_CLUT_RECT);
-INCLUDE_RODATA("st03/nonmatchings/st03", ST03_SPRITE_IMAGE_RECT);
+const RECT ST03_SPRITE_CLUT_RECT = { 0, 0x1E0, 0x100, 1 };
+const RECT ST03_SPRITE_IMAGE_RECT = { 0x240, 0, 0xA0, 0xAE };
 
 /* Constructs the stage: Fight, with virtual table STAGE_SHRINE_VTABLE, its sprite, its group, its two collision
  * lines (the walls at x -0x504 and 0x3FC), built from ST03_TERRAIN_LINE_ENDS and linked into COLLISION_LINKS, and the
@@ -115,8 +115,8 @@ StageShrine *StageShrine_init(StageShrine *this) {
     /* MeshSceneLink.lines is typed by the engine's own lines; the stage's are TerrainLines */
     addCollisionLink(&this->collisionLink, (s32 *)ST03_TERRAIN_LINES, 2);
     tim.mode = 9; /* 8-bit, with a CLUT */
-    tim.crect = &ST03_SPRITE_CLUT_RECT;
-    tim.prect = &ST03_SPRITE_IMAGE_RECT;
+    tim.crect = (RECT *)&ST03_SPRITE_CLUT_RECT; /* TIM_IMAGE takes its rects as non-const */
+    tim.prect = (RECT *)&ST03_SPRITE_IMAGE_RECT;
     spriteSetTim(&this->sprite, &tim, 0);
     this->sprite.flags |= SPRITE_DITHER;
     return this;
@@ -144,9 +144,9 @@ typedef struct St03Scroller {
     /* 0x30 */ u8 brightness; /* the stage's, each tick: the quad's grey */
 } St03Scroller;
 
-extern EntityVtable ST03_SCROLLER_VTABLE;
+extern const EntityVtableData ST03_SCROLLER_VTABLE;
 
-extern EntityVtable ST03_FAST_SCROLLER_VTABLE;
+extern const EntityVtableData ST03_FAST_SCROLLER_VTABLE;
 
 St03Scroller *St03Scroller_init(St03Scroller *this, Vec3 *pos);
 St03PaletteLoad *St03PaletteLoad_init(St03PaletteLoad *this);
@@ -161,12 +161,12 @@ static inline St03Scroller *st03_initScroller(St03Scroller *this, Vec3 *pos) {
  * fast; the body of St03FastScroller_init, which StageShrine_startRound inlines. */
 static inline St03Scroller *st03_initFastScroller(St03Scroller *this, Vec3 *pos) {
     St03Scroller_init(this, pos);
-    this->entity.vtable = &ST03_FAST_SCROLLER_VTABLE;
+    this->entity.vtable = &ST03_FAST_SCROLLER_VTABLE.entries;
     this->speed *= 2;
     return this;
 }
 
-extern ItemSpawnPoint ST03_ITEM_SPAWN_POINTS[];
+extern const ItemSpawnPoint ST03_ITEM_SPAWN_POINTS[];
 
 /* Starts a round: the base's start and node entities, no background, the arena's bounds, the animated palette, the
  * lifts lowered and the scenery at full brightness, three scrolling entities (one in front, two behind) and two
@@ -545,7 +545,8 @@ void StageShrine_tickScenery(StageShrine *this) {
     this->ticks++;
 }
 
-INCLUDE_RODATA("st03/nonmatchings/st03", ST03_SCENERY_POINT);
+/* projected for the scenery's screen height */
+const SVECTOR ST03_SCENERY_POINT = { 0x80, 0x100, 0x1180, 0 };
 INCLUDE_RODATA("st03/nonmatchings/st03", D_800D38DC);
 INCLUDE_RODATA("st03/nonmatchings/st03", D_800D38E4);
 INCLUDE_RODATA("st03/nonmatchings/st03", D_800D38EC);
@@ -558,10 +559,29 @@ INCLUDE_RODATA("st03/nonmatchings/st03", D_800D3950);
 INCLUDE_RODATA("st03/nonmatchings/st03", D_800D3954);
 INCLUDE_RODATA("st03/nonmatchings/st03", ST03_PALETTE_LOADS);
 INCLUDE_RODATA("st03/nonmatchings/st03", ST03_SCREEN_CORNERS);
-INCLUDE_RODATA("st03/nonmatchings/st03", ST03_BOLT_POINTS);
-INCLUDE_RODATA("st03/nonmatchings/st03", ST03_FAST_SCROLLER_CORNERS);
+const VECTOR ST03_BOLT_POINTS[8] = {
+    { -0xB00, -0xB00, 0, 0 },
+    { -0xB00, -0x700, 0, 0 },
+    { -0x8C0, -0x3C0, 0, 0 },
+    { -0x600, -0x1C0, 0, 0 },
+    { 0x440, -0x300, 0, 0 },
+    { 0x800, -0x800, 0, 0 },
+    { 0x380, -0xB00, 0, 0 },
+    { -0x740, -0x800, 0, 0 },
+};
+const SVECTOR ST03_FAST_SCROLLER_CORNERS[4] = {
+    { -0x369, -0x11A, 0, 0 },
+    { 0x442, -0x11A, 0, 0 },
+    { -0x369, 0x15C, 0, 0 },
+    { 0x442, 0x15C, 0, 0 },
+};
 INCLUDE_RODATA("st03/nonmatchings/st03", D_800D3A6C);
-INCLUDE_RODATA("st03/nonmatchings/st03", ST03_HIT_EFFECT_CORNERS);
+const SVECTOR ST03_HIT_EFFECT_CORNERS[4] = {
+    { -0x1000, -0x1000, 0, 0 },
+    { 0x1000, -0x1000, 0, 0 },
+    { -0x1000, 0x1000, 0, 0 },
+    { 0x1000, 0x1000, 0, 0 },
+};
 INCLUDE_RODATA("st03/nonmatchings/st03", D_800D3AA8);
 
 /* The base's Fight_drawWorld, then the stage's own part (st03_drawScenery). */
@@ -570,7 +590,6 @@ void StageShrine_drawWorld(void *this) {
     st03_drawScenery(this);
 }
 
-extern SVECTOR ST03_SCENERY_POINT; /* projected for the scenery's screen height */
 
 /* The smaller of a and b. */
 static inline s32 min(s32 a, s32 b) {
@@ -605,7 +624,7 @@ void st03_drawScenery(StageShrine *this) {
     camera = Fight_getCamera(&this->base);
     ot = camera->ot.firstDrawn;
     gte_loadRotTrans(SCRATCH_VIEW_MATRIX);
-    RotTransPers(&ST03_SCENERY_POINT, &screen, &depth, &flag);
+    RotTransPers((SVECTOR *)&ST03_SCENERY_POINT, &screen, &depth, &flag); /* PsyQ takes it as non-const */
     grey = this->brightness;
     this->sprite.color = grey | (grey << 8) | (grey << 16);
     top = ((DVECTOR *)&screen)->vy - 0x58;
@@ -641,14 +660,14 @@ void st03_drawGroup(StageShrine *this, Camera *camera) {
     groupInvalidate(&this->group);
 }
 
-extern EntityVtable ST03_PALETTE_LOAD_VTABLE;
+extern const EntityVtableData ST03_PALETTE_LOAD_VTABLE;
 
 /* Constructs an St03PaletteLoad with everything cleared, the twenty words last first. */
 St03PaletteLoad *St03PaletteLoad_init(St03PaletteLoad *this) {
     s32 i;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST03_PALETTE_LOAD_VTABLE;
+    this->entity.vtable = &ST03_PALETTE_LOAD_VTABLE.entries;
     for (i = 19; i >= 0; i--) {
         this->palette.words[i] = 0;
     }
@@ -656,9 +675,23 @@ St03PaletteLoad *St03PaletteLoad_init(St03PaletteLoad *this) {
     return this;
 }
 
+/* The five HSV colours St03PaletteLoad_tick cycles through colours 0-4, and a cleared sixth. */
+HsvColor ST03_CYCLE_COLORS[6] = {
+    { 0x2C0, 0xFF, 0x61 },
+    { 0x2B7, 0xFF, 0x70 },
+    { 0x2B3, 0xFF, 0x87 },
+    { 0x2DA, 0xFF, 0xA8 },
+    { 0x2D5, 0xFF, 0xB8 },
+    { 0, 0, 0 },
+};
+
+/* The arena's two collision lines, built by StageShrine_init from ST03_TERRAIN_LINE_ENDS. */
+TerrainLine ST03_TERRAIN_LINES[2] = { { 0 } };
+
 /* Not matched yet (BLOCKED.md): St03PaletteLoad's tick. Works out the 15-bit colours each frame in the four runs the
  * loads upload (ST03_PALETTE_LOADS): 0-4 cycle five HSV colours, 6-8 turn their hue with frames, 10-23 pulse their
  * value on a sine, 24-39 fade fixed colours by the stage's brightness. */
+void St03PaletteLoad_tick(St03PaletteLoad *this, s32 arg);
 INCLUDE_ASM("st03/nonmatchings/st03", St03PaletteLoad_tick);
 
 /* One VRAM upload of St03PaletteLoad_draw: the rectangle, the first halfword of the entity's colours (0x18) and
@@ -697,7 +730,7 @@ void St03PaletteLoad_draw(St03PaletteLoad *this, Camera *camera) {
 /* Constructs a St03GroupDrawer for the stage. */
 St03GroupDrawer *St03GroupDrawer_init(St03GroupDrawer *this, StageShrine *stage) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST03_GROUP_DRAWER_VTABLE;
+    this->entity.vtable = &ST03_GROUP_DRAWER_VTABLE.entries;
     this->stage = stage;
     return this;
 }
@@ -709,7 +742,7 @@ void St03GroupDrawer_draw(St03GroupDrawer *this, Camera *camera) {
     }
 }
 
-extern VtableEntry ST03_HIT_VTABLE[];
+extern const VtableEntry ST03_HIT_VTABLE[];
 
 struct St03HitEffect *St03HitEffect_init(struct St03HitEffect *this, Fighter *fighter);
 
@@ -762,7 +795,7 @@ typedef struct St03LiftVtable {
 
 extern St03LiftVtable ST03_LIFT_VTABLE;
 
-extern VtableEntry ST03_LIFT_PART_HIT_VTABLE[];
+extern const VtableEntry ST03_LIFT_PART_HIT_VTABLE[];
 extern St03LiftVtable ST03_LIFT_PART_VTABLE;
 
 /* Constructs an St03Lift for a node of a mesh scene and where it is, with no offset. */
@@ -946,7 +979,7 @@ StageMeshMover *St03MeshMover_init(StageMeshMover *this, Mesh *mesh, Vec3 *pos) 
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST03_MESH_MOVER_VTABLE;
+    this->entity.vtable = &ST03_MESH_MOVER_VTABLE.entries;
     this->mesh = mesh;
     /* The match depends on reading the whole position before writing it (as vecCopy). */
     x = pos->vx;
@@ -979,14 +1012,14 @@ void St03MeshMover_tick(StageMeshMover *this) {
     this->frame++;
 }
 
-extern EntityVtable ST03_SCREEN_VTABLE;
+extern const EntityVtableData ST03_SCREEN_VTABLE;
 
 /* Constructs a St03Screen for a mesh of the stage and where it is (StageShrine_createNodeEntity). */
 St03Screen *St03Screen_init(St03Screen *this, Mesh *mesh, Vec3 *pos) {
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST03_SCREEN_VTABLE;
+    this->entity.vtable = &ST03_SCREEN_VTABLE.entries;
     this->mesh = mesh;
     this->hue = 0x2C0;
     this->saturation = 0x40;
@@ -1019,16 +1052,17 @@ void St03Screen_tick(St03Screen *this) {
 /* Not matched yet. St03Screen's draw: at the mesh's world matrix, a quad (ST03_SCREEN_CORNERS) textured with 0xC0 of
  * the shown frame buffer (getShownBufferRect), tinted by convertHsvToRgb of hue, saturation and value, over a black
  * one (buildPolyF4). */
+void St03Screen_draw(St03Screen *this, Camera *camera);
 INCLUDE_ASM("st03/nonmatchings/st03", St03Screen_draw);
 
-extern EntityVtable ST03_SPINNER_VTABLE;
+extern const EntityVtableData ST03_SPINNER_VTABLE;
 
 /* Constructs a St03Spinner for a mesh of the stage and where it is (StageShrine_createNodeEntity). */
 St03Spinner *St03Spinner_init(St03Spinner *this, Mesh *mesh, Vec3 *pos) {
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST03_SPINNER_VTABLE;
+    this->entity.vtable = &ST03_SPINNER_VTABLE.entries;
     this->mesh = mesh;
     /* The match depends on reading the whole position before writing it (as vecCopy). */
     x = pos->vx;
@@ -1078,20 +1112,19 @@ void St03Spinner_tick(St03Spinner *this, StageShrine *stage) {
     }
 }
 
-extern EntityVtable ST03_BOLT_SOURCE_VTABLE;
+extern const EntityVtableData ST03_BOLT_SOURCE_VTABLE;
 
 /* the eight points the St03BoltSources hop between */
-extern VECTOR ST03_BOLT_POINTS[8];
 
 /* Constructs a St03BoltSource for a node of a mesh scene (hidden) and where it is: nodes 5 and 6 start at points 2
  * and 4 of ST03_BOLT_POINTS (strikeDelay 1 and 2), the others at point 0. */
 St03BoltSource *St03BoltSource_init(St03BoltSource *this, MeshScene *meshScene, s32 node, Mesh *mesh, Vec3 *pos) {
     s32 x, y, z;
     s32 tx, ty, tz;
-    VECTOR *point;
+    const VECTOR *point;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST03_BOLT_SOURCE_VTABLE;
+    this->entity.vtable = &ST03_BOLT_SOURCE_VTABLE.entries;
     this->meshScene = meshScene;
     this->node = node;
     this->mesh = mesh;
@@ -1137,7 +1170,7 @@ void St03BoltSource_hide(St03BoltSource *this);
 struct St03Strike *St03Strike_init(struct St03Strike *this, VECTOR *position);
 
 /* Aims the source at a point: its target, the point read whole before any of it is stored. */
-static inline void setTarget(St03BoltSource *this, VECTOR *point) {
+static inline void setTarget(St03BoltSource *this, const VECTOR *point) {
     s32 x = point->vx;
     s32 y = point->vy;
     s32 z = point->vz;
@@ -1285,7 +1318,7 @@ void St03BoltSource_hide(St03BoltSource *this) {
     meshSceneHideNode(this->meshScene, this->node);
 }
 
-extern EntityVtable ST03_DROP_BLOCK_VTABLE;
+extern const EntityVtableData ST03_DROP_BLOCK_VTABLE;
 
 /* Constructs an St03DropBlock for a node of a mesh scene, its mesh and where it is (the node's world translation),
  * in state 0. */
@@ -1294,7 +1327,7 @@ St03DropBlock *St03DropBlock_init(St03DropBlock *this, MeshScene *meshScene, s32
     s32 x, y;
 
     entityInit(&this->entity, 0x40000);
-    this->entity.vtable = &ST03_DROP_BLOCK_VTABLE;
+    this->entity.vtable = &ST03_DROP_BLOCK_VTABLE.entries;
     /* St03Hit_init(&this->hit, 0x80001000, &ZERO_VECTOR, 6, 0), inline (the vector read before any store) */
     this->hit.base.vtable = ST03_HIT_VTABLE;
     this->hit.damage = 0x80001000;
@@ -1362,7 +1395,7 @@ static inline void meshSetPosition256(Mesh *mesh, VECTOR *pos) {
 /* The destructor of St03DropBlock: puts the mesh back at home (no rotation), then destroys the part, the
  * St03Hit and the entity. */
 void St03DropBlock_destroy(St03DropBlock *this, s32 flags) {
-    this->entity.vtable = &ST03_DROP_BLOCK_VTABLE;
+    this->entity.vtable = &ST03_DROP_BLOCK_VTABLE.entries;
     meshSetPosition256(this->mesh, &this->home);
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     unk800D5F58PartRemove(this);
@@ -1601,7 +1634,7 @@ St03Scroller *St03Scroller_init(St03Scroller *this, Vec3 *pos) {
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST03_SCROLLER_VTABLE;
+    this->entity.vtable = &ST03_SCROLLER_VTABLE.entries;
     /* The match depends on reading the whole position before writing it (as vecCopy). */
     x = pos->vx;
     y = pos->vy;
@@ -1719,7 +1752,6 @@ void St03FastScroller_tick(St03Scroller *this, StageShrine *stage) {
     }
 }
 
-extern SVECTOR ST03_FAST_SCROLLER_CORNERS[4];
 
 /* St03FastScroller's draw: one quad (ST03_FAST_SCROLLER_CORNERS) at the position (u 0x80 to 0x9F, texture page
  * 0xB), grey by the brightness, when the camera sees a sphere of 0x400 there. */
@@ -1950,7 +1982,7 @@ typedef struct St03Strike {
     /* 0x618 */ s32 frames;
 } St03Strike; /* size 0x61C */
 
-extern EntityVtable ST03_STRIKE_VTABLE;
+extern const EntityVtableData ST03_STRIKE_VTABLE;
 
 /* St03JitterLine's empty constructor (St03JitterLine_init), inlined. */
 static inline St03JitterLine *St03JitterLine_initInline(St03JitterLine *this) {
@@ -1990,7 +2022,7 @@ St03Strike *St03Strike_init(St03Strike *this, VECTOR *position) {
     s32 i;
 
     entityInit(&this->entity, 0x40000);
-    this->entity.vtable = &ST03_STRIKE_VTABLE;
+    this->entity.vtable = &ST03_STRIKE_VTABLE.entries;
     for (line = this->lines, left = 3; left != -1; left--, line++) {
         St03JitterLine_initInline(line);
     }
@@ -2163,9 +2195,10 @@ void St03Strike_tick(St03Strike *this, StageShrine *stage) {
  * registers of the eight loads: the game has the matrix address in $a3 and the temporaries in $a2, $a1, $v1 and
  * $v0, GCC puts it in $v0. It matches with the address in a register variable pinned to $a3, which the project
  * does not allow (tools/hacks.py); the temporaries' declaration order does not give it. */
+void St03Strike_draw(St03Strike *this, Camera *camera);
 INCLUDE_ASM("st03/nonmatchings/st03", St03Strike_draw);
 
-extern EntityVtable ST03_PILLAR_VTABLE;
+extern const EntityVtableData ST03_PILLAR_VTABLE;
 
 /* Constructs an St03Pillar at position (the stage's tickScenery passes the stage too, unused): its St03Hit (damage
  * 0x40000400, kind 1, with effect) and its sphere (radius 0x60) for it; the point starts at position and drifts toward
@@ -2184,7 +2217,7 @@ St03Pillar *St03Pillar_init(St03Pillar *this, StageShrine *stage, VECTOR *positi
     s32 offsetX, offsetZ;
 
     entityInit(&this->entity, 0x40000);
-    this->entity.vtable = &ST03_PILLAR_VTABLE;
+    this->entity.vtable = &ST03_PILLAR_VTABLE.entries;
     /* St03Hit_init(&this->hit, 0x40000400, &ZERO_VECTOR, 1, 1), inline (the vector read before any store) */
     this->hit.base.vtable = ST03_HIT_VTABLE;
     this->hit.damage = 0x40000400;
@@ -2289,9 +2322,10 @@ void St03Pillar_tick(St03Pillar *this, StageShrine *stage) {
     }
 }
 
+void St03Pillar_draw(St03Pillar *this, Camera *camera);
 INCLUDE_ASM("st03/nonmatchings/st03", St03Pillar_draw);
 
-extern EntityVtable ST03_HIT_EFFECT_VTABLE;
+extern const EntityVtableData ST03_HIT_EFFECT_VTABLE;
 
 /* The effect St03Hit_apply gives a fighter its withEffect hit (St03HitEffect_init, virtual table
  * ST03_HIT_EFFECT_VTABLE): a flickering square that follows the fighter by its handle and fades. */
@@ -2309,7 +2343,7 @@ typedef struct St03HitEffect {
 /* Constructs a St03HitEffect for a character: its handle, its position and its height. */
 St03HitEffect *St03HitEffect_init(St03HitEffect *this, Fighter *fighter) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST03_HIT_EFFECT_VTABLE;
+    this->entity.vtable = &ST03_HIT_EFFECT_VTABLE.entries;
     this->fighterHandle = entityGetHandle(&fighter->entity);
     Fighter_getTopPosition(fighter, &this->position);
     this->scale = Fighter_getParams(fighter)->height;
@@ -2340,7 +2374,6 @@ void St03HitEffect_tick(St03HitEffect *this) {
     }
 }
 
-extern SVECTOR ST03_HIT_EFFECT_CORNERS[4];
 
 /* St03HitEffect's draw: the square of ST03_HIT_EFFECT_CORNERS turned about z by angle and scaled by scale at the
  * character's position, with frame's 32-pixel row of the 32 by 32 picture at (0xA0, 0) of the texture page at
@@ -2660,21 +2693,164 @@ void func_800D8DF4(Entity *this, s32 flags) {
 
 /* the virtual tables, then the item spawner's points */
 INCLUDE_RODATA("st03/nonmatchings/st03", D_800D3ABC);
-INCLUDE_RODATA("st03/nonmatchings/st03", ST03_HIT_EFFECT_VTABLE);
-INCLUDE_RODATA("st03/nonmatchings/st03", ST03_PILLAR_VTABLE);
-INCLUDE_RODATA("st03/nonmatchings/st03", ST03_STRIKE_VTABLE);
-INCLUDE_RODATA("st03/nonmatchings/st03", ST03_FAST_SCROLLER_VTABLE);
-INCLUDE_RODATA("st03/nonmatchings/st03", ST03_SCROLLER_VTABLE);
-INCLUDE_RODATA("st03/nonmatchings/st03", ST03_DROP_BLOCK_VTABLE);
-INCLUDE_RODATA("st03/nonmatchings/st03", ST03_BOLT_SOURCE_VTABLE);
-INCLUDE_RODATA("st03/nonmatchings/st03", ST03_SPINNER_VTABLE);
-INCLUDE_RODATA("st03/nonmatchings/st03", ST03_SCREEN_VTABLE);
-INCLUDE_RODATA("st03/nonmatchings/st03", ST03_MESH_MOVER_VTABLE);
-INCLUDE_RODATA("st03/nonmatchings/st03", ST03_LIFT_PART_HIT_VTABLE);
+const EntityVtableData ST03_HIT_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St03HitEffect_tick),
+        VTABLE_ENTRY(0, St03HitEffect_draw),
+        VTABLE_ENTRY(0, St03HitEffect_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST03_PILLAR_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St03Pillar_tick),
+        VTABLE_ENTRY(0, St03Pillar_draw),
+        VTABLE_ENTRY(0, St03Pillar_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST03_STRIKE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St03Strike_tick),
+        VTABLE_ENTRY(0, St03Strike_draw),
+        VTABLE_ENTRY(0, St03Strike_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST03_FAST_SCROLLER_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St03FastScroller_tick),
+        VTABLE_ENTRY(0, St03FastScroller_draw),
+        VTABLE_ENTRY(0, St03FastScroller_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST03_SCROLLER_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St03Scroller_tick),
+        VTABLE_ENTRY(0, St03Scroller_draw),
+        VTABLE_ENTRY(0, St03Scroller_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST03_DROP_BLOCK_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St03DropBlock_tick),
+        VTABLE_ENTRY(0, entityDraw),
+        VTABLE_ENTRY(0, St03DropBlock_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST03_BOLT_SOURCE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St03BoltSource_tick),
+        VTABLE_ENTRY(0, entityDraw),
+        VTABLE_ENTRY(0, St03BoltSource_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST03_SPINNER_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St03Spinner_tick),
+        VTABLE_ENTRY(0, entityDraw),
+        VTABLE_ENTRY(0, St03Spinner_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST03_SCREEN_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St03Screen_tick),
+        VTABLE_ENTRY(0, St03Screen_draw),
+        VTABLE_ENTRY(0, St03Screen_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST03_MESH_MOVER_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St03MeshMover_tick),
+        VTABLE_ENTRY(0, entityDraw),
+        VTABLE_ENTRY(0, St03MeshMover_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry ST03_LIFT_PART_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x40),
+    VTABLE_ENTRY(0, St03Hit_apply),
+    VTABLE_ENTRY(-0x40, St03LiftPart_destroy),
+    VTABLE_END,
+};
 INCLUDE_RODATA("st03/nonmatchings/st03", ST03_LIFT_PART_VTABLE);
 INCLUDE_RODATA("st03/nonmatchings/st03", ST03_LIFT_VTABLE);
-INCLUDE_RODATA("st03/nonmatchings/st03", ST03_HIT_VTABLE);
-INCLUDE_RODATA("st03/nonmatchings/st03", ST03_GROUP_DRAWER_VTABLE);
-INCLUDE_RODATA("st03/nonmatchings/st03", ST03_PALETTE_LOAD_VTABLE);
-INCLUDE_RODATA("st03/nonmatchings/st03", STAGE_SHRINE_VTABLE);
-INCLUDE_RODATA("st03/nonmatchings/st03", ST03_ITEM_SPAWN_POINTS);
+const VtableEntry ST03_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, St03Hit_apply),
+    VTABLE_ENTRY(0, St03Hit_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData ST03_GROUP_DRAWER_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, entityTick),
+        VTABLE_ENTRY(0, St03GroupDrawer_draw),
+        VTABLE_ENTRY(0, St03GroupDrawer_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST03_PALETTE_LOAD_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St03PaletteLoad_tick),
+        VTABLE_ENTRY(0, St03PaletteLoad_draw),
+        VTABLE_ENTRY(0, St03PaletteLoad_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry STAGE_SHRINE_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, StageShrine_startRound),
+    VTABLE_ENTRY(0, Fight_tick),
+    VTABLE_ENTRY(0, Fight_createController),
+    VTABLE_ENTRY(0, StageShrine_tickScenery),
+    VTABLE_ENTRY(0, Fight_lightFighter),
+    VTABLE_ENTRY(0, Fight_endRound),
+    VTABLE_ENTRY(0, Fight_prepareNextRound),
+    VTABLE_ENTRY(0, StageShrine_drawWorld),
+    VTABLE_ENTRY(0, Fight_drawPauseMenu),
+    VTABLE_ENTRY(0, StageShrine_createNodeEntity),
+    VTABLE_ENTRY(0, Fight_isFallen),
+    VTABLE_ENTRY(0, Fight_updateCamera),
+    VTABLE_ENTRY(0, StageShrine_destroy),
+    VTABLE_END,
+};
+const ItemSpawnPoint ST03_ITEM_SPAWN_POINTS[6] = {
+    /* flags, kind, x, y, z */
+    { 0, -7, -0x980, -0x700, 0 },
+    { 0, -7, 0x780, -0x700, 0 },
+    { 0, -4, -0x800, -0x300, 0 },
+    { 0, -4, 0x780, -0x400, 0 },
+    { 0, -0xA, -0x80, -0xB00, 0 },
+    { -1, 0, 0, 0, 0 },
+};

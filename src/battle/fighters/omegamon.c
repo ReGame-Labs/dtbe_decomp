@@ -22,18 +22,18 @@ struct OmegamonSpecial3SecondHitbox *OmegamonSpecial3SecondHitbox_init(struct Om
                                                                        Vec3 *vel, s32 index);
 OmegamonSpecial1Flash *OmegamonSpecial1Flash_init(OmegamonSpecial1Flash *this, Fighter *owner);
 OmegamonSpecial1Flash *OmegamonSpecial1GrowingFlash_init(OmegamonSpecial1Flash *this, Fighter *owner);
-extern VECTOR OMEGAMON_SPECIAL1_PROJECTILE_OFFSET;
-extern VECTOR OMEGAMON_SPECIAL1_FLASH_MOTION[2];
-extern VECTOR OMEGAMON_SPECIAL1_GROWING_FLASH_MOTION[2];
-extern EntityVtable OMEGAMON_SPECIAL3_SECOND_HITBOX_VTABLE;
-extern EntityVtable OMEGAMON_SPECIAL3_FIRST_HITBOX_VTABLE;
-extern EntityVtable OMEGAMON_SPECIAL2_HITBOX_VTABLE;
-extern EntityVtable OMEGAMON_SPECIAL1_GROWING_FLASH_VTABLE;
-extern EntityVtable OMEGAMON_SPECIAL1_FLASH_VTABLE;
-extern EntityVtable OMEGAMON_SPECIAL1_TRAIL_PARTICLE_VTABLE;
-extern EntityVtable OMEGAMON_VTABLE;
-extern SpriteAnimRow OMEGAMON_SPECIAL1_FLASH_SPRITE;
-extern SpriteAnimRow OMEGAMON_SPECIAL1_GROWING_FLASH_SPRITE;
+extern const VECTOR OMEGAMON_SPECIAL1_PROJECTILE_OFFSET;
+extern const VECTOR OMEGAMON_SPECIAL1_FLASH_MOTION[2];
+extern const VECTOR OMEGAMON_SPECIAL1_GROWING_FLASH_MOTION[2];
+extern const EntityVtableData OMEGAMON_SPECIAL3_SECOND_HITBOX_VTABLE;
+extern const EntityVtableData OMEGAMON_SPECIAL3_FIRST_HITBOX_VTABLE;
+extern const EntityVtableData OMEGAMON_SPECIAL2_HITBOX_VTABLE;
+extern const EntityVtableData OMEGAMON_SPECIAL1_GROWING_FLASH_VTABLE;
+extern const EntityVtableData OMEGAMON_SPECIAL1_FLASH_VTABLE;
+extern const EntityVtableData OMEGAMON_SPECIAL1_TRAIL_PARTICLE_VTABLE;
+extern const FighterVtableData OMEGAMON_VTABLE;
+extern const SpriteAnimRow OMEGAMON_SPECIAL1_FLASH_SPRITE;
+extern const SpriteAnimRow OMEGAMON_SPECIAL1_GROWING_FLASH_SPRITE;
 
 /* Omegamon's class (CHARACTER_OMEGAMON). */
 typedef struct Omegamon {
@@ -46,13 +46,13 @@ typedef struct Omegamon {
 /* Builds Omegamon: a Fighter with its own vtable. */
 Fighter *Omegamon_init(Fighter *this) {
     Fighter_init(this);
-    this->entity.vtable = &OMEGAMON_VTABLE;
+    this->entity.vtable = &OMEGAMON_VTABLE.entries.entity;
     return this;
 }
 
 /* Omegamon's destructor. */
 void Omegamon_destroy(Entity *this, s32 flags) {
-    this->vtable = &OMEGAMON_VTABLE;
+    this->vtable = &OMEGAMON_VTABLE.entries.entity;
     Fighter_destroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -65,8 +65,8 @@ void Omegamon_endMove(Fighter *this) {
 }
 
 void Omegamon_attack2(Fighter *this, s32 frame) {
-    FighterParams *params = Fighter_getParams(this);
-    s32 *lunge = &params->attacks[1].lungeX;
+    const FighterParams *params = Fighter_getParams(this);
+    const s32 *lunge = &params->attacks[1].lungeX;
     s64 lungeX;
     s32 drag;
 
@@ -93,16 +93,17 @@ void Omegamon_attack2(Fighter *this, s32 frame) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_ATTACK3_TRAIL_POINTS);
-
 /* Two trail nodes used by Omegamon_attack3. */
-extern TrailPoint OMEGAMON_ATTACK3_TRAIL_POINTS[];
+const TrailPoint OMEGAMON_ATTACK3_TRAIL_POINTS[] = {
+    { 5, { -0x60, 0x180, 0, 0 }, { 0x00, 0x00, 0x00, 0x00 } },
+    { 5, { -0xA8, 0x2A0, 0, 0 }, { 0xFF, 0x40, 0x40, 0x00 } },
+};
 
 /* Third attack: lunges on frame 0, lands two hits on frames 3 and 14 (halving the base damage from attacks[1], with
  * knockback flag 0x40000000 on the second hit), and spawns a 2-node Trail on frame 10. */
 void Omegamon_attack3(Fighter *this, s32 frame) {
-    FighterParams *params = Fighter_getParams(this);
-    s32 *lunge = &params->attacks[1].lungeX;
+    const FighterParams *params = Fighter_getParams(this);
+    const s32 *lunge = &params->attacks[1].lungeX;
     s32 damageBase = params->attacks[1].hitDamage & 0x3FFFF;
     s32 damageFlags = params->attacks[1].hitDamage & 0xFFFC0000;
     s64 lungeX;
@@ -253,7 +254,7 @@ void Omegamon_airSpecial1(Fighter *this, s32 frame) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_SPECIAL1_PROJECTILE_OFFSET);
+const VECTOR OMEGAMON_SPECIAL1_PROJECTILE_OFFSET = { 0, 0, 0, 0 };
 
 /* Fires the special move 1's projectile from node 4 moved by OMEGAMON_SPECIAL1_PROJECTILE_OFFSET, 192 a frame forward,
  * with its sound. */
@@ -416,8 +417,8 @@ void Omegamon_spawnSpecial3SecondHitbox(Omegamon *this) {
     Fighter_playSound(&this->base, 0xC0);
 }
 
-extern EntityVtable OMEGAMON_SPECIAL1_PROJECTILE_VTABLE;
-extern VtableEntry OMEGAMON_SPECIAL1_PROJECTILE_HIT_VTABLE[];
+extern const EntityVtableData OMEGAMON_SPECIAL1_PROJECTILE_VTABLE;
+extern const VtableEntry OMEGAMON_SPECIAL1_PROJECTILE_HIT_VTABLE[];
 
 /* The special move 1's projectile (0xE4 bytes, a Projectile): it keeps its owner, the fight and a tail, drawn as a
  * trail from the tail to its position. */
@@ -440,7 +441,7 @@ OmegamonSpecial1Projectile *OmegamonSpecial1Projectile_init(OmegamonSpecial1Proj
 
     Projectile_init(&this->base, owner, (Vec3 *)pos, (Vec3 *)vel, 0x80, 0x6A82400, 0x1000, 3);
     this->base.parts.base.vtable = OMEGAMON_SPECIAL1_PROJECTILE_HIT_VTABLE;
-    this->base.parts.entity.vtable = &OMEGAMON_SPECIAL1_PROJECTILE_VTABLE;
+    this->base.parts.entity.vtable = &OMEGAMON_SPECIAL1_PROJECTILE_VTABLE.entries;
     this->owner = owner;
     this->fight = fight;
     x = pos->vx;
@@ -507,6 +508,12 @@ void OmegamonSpecial1Projectile_hit(OmegamonSpecial1Projectile *this, CollisionS
     Projectile_spawnBurst(&this->base, 4);
 }
 
+/* OmegamonSpecial1Projectile_draw's tables, both read at the index of its inner loop, 0 to 7 (the last two entries
+ * of the first are never read). */
+s16 D_800D3368[10] = { 4, 7, 6, 5, 4, 3, 2, 1, 0, 0 };
+s16 D_800D337C[8] = { 0x30, 0x60, 0x70, 0x80, 0x90, 0xA0, 0xB0, 0xC0 };
+
+void OmegamonSpecial1Projectile_draw(OmegamonSpecial1Projectile *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/omegamon", OmegamonSpecial1Projectile_draw);
 
 Entity *OmegamonSpecial1TrailParticle_init(Entity *this, s32 owner, VECTOR *pos, VECTOR *vel);
@@ -537,7 +544,7 @@ void OmegamonSpecial1Projectile_spawnTrailParticle(OmegamonSpecial1Projectile *t
  */
 Entity *OmegamonSpecial1TrailParticle_init(Entity *this, s32 owner, VECTOR *pos, VECTOR *vel) {
     Particle_initById((Particle *)this, 9, pos, vel, 0x19, 0x802020, 0);
-    this->vtable = &OMEGAMON_SPECIAL1_TRAIL_PARTICLE_VTABLE;
+    this->vtable = &OMEGAMON_SPECIAL1_TRAIL_PARTICLE_VTABLE.entries;
     return this;
 }
 
@@ -599,19 +606,22 @@ void OmegamonSpecial1TrailParticle_draw(Particle *this, s32 arg) {
     } while (0);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_SPECIAL1_FLASH_MOTION);
+const VECTOR OMEGAMON_SPECIAL1_FLASH_MOTION[2] = {
+    { 0, 0, 0, 0 },
+    { 0, 0x66, 0, 0 },
+};
 
 /* Constructs the special move 1's flash of owner with the sprite frame OMEGAMON_SPECIAL1_FLASH_SPRITE, at the owner's
  * point 4 moved by OMEGAMON_SPECIAL1_FLASH_MOTION[1] and moving by OMEGAMON_SPECIAL1_FLASH_MOTION[0]. */
 OmegamonSpecial1Flash *OmegamonSpecial1Flash_init(OmegamonSpecial1Flash *this, Fighter *owner) {
     s32 flags = Fighter_getVramY(owner);
     /* The match depends on frame, read into a local before entityInit. */
-    SpriteAnimRow *frame = &OMEGAMON_SPECIAL1_FLASH_SPRITE;
+    const SpriteAnimRow *frame = &OMEGAMON_SPECIAL1_FLASH_SPRITE;
     VECTOR pos;
 
     entityInit(&this->base.entity, 0);
     spriteAnimInit(&this->base.sprite, frame, flags);
-    this->base.entity.vtable = &OMEGAMON_SPECIAL1_FLASH_VTABLE;
+    this->base.entity.vtable = &OMEGAMON_SPECIAL1_FLASH_VTABLE.entries;
     this->owner = owner;
     Fighter_getNodePosition(owner, &pos, 4, &OMEGAMON_SPECIAL1_FLASH_MOTION[1]);
     Particle_setMotion(&this->base, &pos, &OMEGAMON_SPECIAL1_FLASH_MOTION[0], 0x133, 0x808080);
@@ -658,7 +668,10 @@ void OmegamonSpecial1Flash_draw(OmegamonSpecial1Flash *this, Camera *camera) {
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, ot, camera->zShift + 1);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_SPECIAL1_GROWING_FLASH_MOTION);
+const VECTOR OMEGAMON_SPECIAL1_GROWING_FLASH_MOTION[2] = {
+    { 0, 0, 0, 0 },
+    { 0, 0x40, 0, 0 },
+};
 
 /* Constructs the special move 1's growing flash (an OmegamonSpecial1Flash) of owner with the sprite frame
  * OMEGAMON_SPECIAL1_GROWING_FLASH_SPRITE, at the owner's point 4 moved by OMEGAMON_SPECIAL1_GROWING_FLASH_MOTION[1] and
@@ -666,12 +679,12 @@ INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_SPECIAL1_GROWING_
 OmegamonSpecial1Flash *OmegamonSpecial1GrowingFlash_init(OmegamonSpecial1Flash *this, Fighter *owner) {
     s32 flags = Fighter_getVramY(owner);
     /* The match depends on frame, read into a local before entityInit. */
-    SpriteAnimRow *frame = &OMEGAMON_SPECIAL1_GROWING_FLASH_SPRITE;
+    const SpriteAnimRow *frame = &OMEGAMON_SPECIAL1_GROWING_FLASH_SPRITE;
     VECTOR pos;
 
     entityInit(&this->base.entity, 0);
     spriteAnimInit(&this->base.sprite, frame, flags);
-    this->base.entity.vtable = &OMEGAMON_SPECIAL1_GROWING_FLASH_VTABLE;
+    this->base.entity.vtable = &OMEGAMON_SPECIAL1_GROWING_FLASH_VTABLE.entries;
     this->owner = owner;
     Fighter_getNodePosition(owner, &pos, 4, &OMEGAMON_SPECIAL1_GROWING_FLASH_MOTION[1]);
     Particle_setMotion(&this->base, &pos, &OMEGAMON_SPECIAL1_GROWING_FLASH_MOTION[0], 0x80, 0x808080);
@@ -727,7 +740,7 @@ INCLUDE_ASM("game/nonmatchings/fighters/omegamon", OmegamonSpecial2Hitbox_init);
 void OmegamonSpecial2Hitbox_destroy(UnkPartsEntity3C *this, s32 flags) {
     ListNode *node;
 
-    this->entity.vtable = &OMEGAMON_SPECIAL2_HITBOX_VTABLE;
+    this->entity.vtable = &OMEGAMON_SPECIAL2_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -851,6 +864,7 @@ void OmegamonSpecial2Hitbox_tick(OmegamonSpecial2Hitbox *this) {
     this->ticks++;
 }
 
+void OmegamonSpecial2Hitbox_draw(OmegamonSpecial2Hitbox *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/omegamon", OmegamonSpecial2Hitbox_draw);
 
 /* A link of the special move 3's first chain (0xD8 bytes): parts for an owner at pos,
@@ -884,7 +898,7 @@ OmegamonSpecial3FirstHitbox *OmegamonSpecial3FirstHitbox_init(OmegamonSpecial3Fi
     s32 vx, vy, vz;
 
     entityInit(&this->parts.entity, ENTITY_KIND_FIGHTER_OBJECT);
-    this->parts.entity.vtable = &OMEGAMON_SPECIAL3_FIRST_HITBOX_VTABLE;
+    this->parts.entity.vtable = &OMEGAMON_SPECIAL3_FIRST_HITBOX_VTABLE.entries;
     TrackedHit_init(&this->parts.unk18, owner, 0x6B07000, vel, 3);
     CollisionSphere_init(&this->parts.part, pos, 0x40, &this->parts.unk18);
     v.vx = Fighter_getFacing(owner) * 1820;
@@ -934,7 +948,7 @@ OmegamonSpecial3FirstHitbox *OmegamonSpecial3FirstHitbox_init(OmegamonSpecial3Fi
 void OmegamonSpecial3FirstHitbox_destroy(UnkPartsEntity3C *this, s32 flags) {
     ListNode *node;
 
-    this->entity.vtable = &OMEGAMON_SPECIAL3_FIRST_HITBOX_VTABLE;
+    this->entity.vtable = &OMEGAMON_SPECIAL3_FIRST_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -1008,6 +1022,7 @@ void OmegamonSpecial3FirstHitbox_tick(OmegamonSpecial3FirstHitbox *this) {
     this->frames++;
 }
 
+void OmegamonSpecial3FirstHitbox_draw(OmegamonSpecial3FirstHitbox *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/omegamon", OmegamonSpecial3FirstHitbox_draw);
 
 /* Hands parent the next link of its chain (OmegamonSpecial3FirstHitbox_init) at position, moved up to 31 forward at
@@ -1092,7 +1107,7 @@ OmegamonSpecial3SecondHitbox *OmegamonSpecial3SecondHitbox_init(OmegamonSpecial3
     s32 vx, vy, vz;
 
     entityInit(&this->parts.entity, ENTITY_KIND_FIGHTER_OBJECT);
-    this->parts.entity.vtable = &OMEGAMON_SPECIAL3_SECOND_HITBOX_VTABLE;
+    this->parts.entity.vtable = &OMEGAMON_SPECIAL3_SECOND_HITBOX_VTABLE.entries;
     TrackedHit_init(&this->parts.unk18, owner, 0x45B07000, (Vec3 *)&ZERO_VECTOR, 3);
     CollisionSphere_init(&this->parts.part, pos, 0x200, &this->parts.unk18);
     v.vx = Fighter_getFacing(owner) * 0x5550;
@@ -1143,7 +1158,7 @@ OmegamonSpecial3SecondHitbox *OmegamonSpecial3SecondHitbox_init(OmegamonSpecial3
 void OmegamonSpecial3SecondHitbox_destroy(UnkPartsEntity3C *this, s32 flags) {
     ListNode *node;
 
-    this->entity.vtable = &OMEGAMON_SPECIAL3_SECOND_HITBOX_VTABLE;
+    this->entity.vtable = &OMEGAMON_SPECIAL3_SECOND_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -1196,6 +1211,7 @@ void OmegamonSpecial3SecondHitbox_tick(OmegamonSpecial3SecondHitbox *this) {
     this->frames++;
 }
 
+void OmegamonSpecial3SecondHitbox_draw(OmegamonSpecial3SecondHitbox *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/omegamon", OmegamonSpecial3SecondHitbox_draw);
 
 /* Hands parent the next link of its chain (OmegamonSpecial3SecondHitbox_init) at position, moving by velocity. The
@@ -1229,7 +1245,7 @@ void OmegamonSpecial1Projectile_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
     this->base.vtable = PROJECTILE_HIT_VTABLE;
-    this->entity.vtable = &PROJECTILE_VTABLE;
+    this->entity.vtable = &PROJECTILE_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -1247,7 +1263,7 @@ void OmegamonSpecial1Projectile_destroy(UnkPartsEntity38 *this, s32 flags) {
 /* A copy of the destructor of the entity class of vtable PARTICLE_VTABLE, which Particle_init,
  * Particle_initById and Particle_initStill install: game has 15 identical ones. */
 void OmegamonSpecial1TrailParticle_destroy(Entity *this, s32 flags) {
-    this->vtable = &PARTICLE_VTABLE;
+    this->vtable = &PARTICLE_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1257,7 +1273,7 @@ void OmegamonSpecial1TrailParticle_destroy(Entity *this, s32 flags) {
 /* A copy of the destructor of the entity class of vtable PARTICLE_VTABLE, which Particle_init,
  * Particle_initById and Particle_initStill install: game has 15 identical ones. */
 void OmegamonSpecial1Flash_destroy(Entity *this, s32 flags) {
-    this->vtable = &PARTICLE_VTABLE;
+    this->vtable = &PARTICLE_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1267,21 +1283,132 @@ void OmegamonSpecial1Flash_destroy(Entity *this, s32 flags) {
 /* A copy of the destructor of the entity class of vtable PARTICLE_VTABLE, which Particle_init,
  * Particle_initById and Particle_initStill install: game has 15 identical ones. */
 void OmegamonSpecial1GrowingFlash_destroy(Entity *this, s32 flags) {
-    this->vtable = &PARTICLE_VTABLE;
+    this->vtable = &PARTICLE_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_SPECIAL3_SECOND_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_SPECIAL3_FIRST_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_SPECIAL2_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_SPECIAL1_GROWING_FLASH_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_SPECIAL1_FLASH_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_SPECIAL1_TRAIL_PARTICLE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_SPECIAL1_PROJECTILE_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_SPECIAL1_PROJECTILE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_SPECIAL1_FLASH_SPRITE);
-INCLUDE_RODATA("game/nonmatchings/fighters/omegamon", OMEGAMON_SPECIAL1_GROWING_FLASH_SPRITE);
+const EntityVtableData OMEGAMON_SPECIAL3_SECOND_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, OmegamonSpecial3SecondHitbox_tick),
+        VTABLE_ENTRY(0, OmegamonSpecial3SecondHitbox_draw),
+        VTABLE_ENTRY(0, OmegamonSpecial3SecondHitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData OMEGAMON_SPECIAL3_FIRST_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, OmegamonSpecial3FirstHitbox_tick),
+        VTABLE_ENTRY(0, OmegamonSpecial3FirstHitbox_draw),
+        VTABLE_ENTRY(0, OmegamonSpecial3FirstHitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData OMEGAMON_SPECIAL2_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, OmegamonSpecial2Hitbox_tick),
+        VTABLE_ENTRY(0, OmegamonSpecial2Hitbox_draw),
+        VTABLE_ENTRY(0, OmegamonSpecial2Hitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData OMEGAMON_SPECIAL1_GROWING_FLASH_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, OmegamonSpecial1GrowingFlash_tick),
+        VTABLE_ENTRY(0, OmegamonSpecial1GrowingFlash_draw),
+        VTABLE_ENTRY(0, OmegamonSpecial1GrowingFlash_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData OMEGAMON_SPECIAL1_FLASH_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, OmegamonSpecial1Flash_tick),
+        VTABLE_ENTRY(0, OmegamonSpecial1Flash_draw),
+        VTABLE_ENTRY(0, OmegamonSpecial1Flash_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData OMEGAMON_SPECIAL1_TRAIL_PARTICLE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, OmegamonSpecial1TrailParticle_tick),
+        VTABLE_ENTRY(0, OmegamonSpecial1TrailParticle_draw),
+        VTABLE_ENTRY(0, OmegamonSpecial1TrailParticle_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry OMEGAMON_SPECIAL1_PROJECTILE_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, OmegamonSpecial1Projectile_hit),
+    VTABLE_ENTRY(-0x18, OmegamonSpecial1Projectile_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData OMEGAMON_SPECIAL1_PROJECTILE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, OmegamonSpecial1Projectile_tick),
+        VTABLE_ENTRY(0, OmegamonSpecial1Projectile_draw),
+        VTABLE_ENTRY(0, OmegamonSpecial1Projectile_destroy),
+    },
+    VTABLE_END,
+};
+
+const FighterVtableData OMEGAMON_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, Fighter_tick),
+            VTABLE_ENTRY(0, Fighter_draw),
+            VTABLE_ENTRY(0, Omegamon_destroy),
+        },
+        VTABLE_ENTRY(0, Omegamon_endMove),
+        VTABLE_ENTRY(0, Fighter_hitOpponent),
+        VTABLE_ENTRY(0, Fighter_handleInput),
+        VTABLE_ENTRY(0, Fighter_intro),
+        VTABLE_ENTRY(0, Fighter_getUp),
+        VTABLE_ENTRY(0, Fighter_walkLeft),
+        VTABLE_ENTRY(0, Fighter_walkRight),
+        VTABLE_ENTRY(0, Fighter_dashLeft),
+        VTABLE_ENTRY(0, Fighter_dashRight),
+        VTABLE_ENTRY(0, Fighter_jump),
+        VTABLE_ENTRY(0, Fighter_crouch),
+        VTABLE_ENTRY(0, Fighter_guard),
+        VTABLE_ENTRY(0, Fighter_crouchGuard),
+        VTABLE_ENTRY(0, Fighter_dizzy),
+        VTABLE_ENTRY(0, Fighter_flinch),
+        VTABLE_ENTRY(0, Fighter_airFlinch),
+        VTABLE_ENTRY(0, Fighter_attack1),
+        VTABLE_ENTRY(0, Omegamon_attack2),
+        VTABLE_ENTRY(0, Omegamon_attack3),
+        VTABLE_ENTRY(0, Fighter_upAttack),
+        VTABLE_ENTRY(0, Fighter_dashAttack),
+        VTABLE_ENTRY(0, Fighter_crouchAttack),
+        VTABLE_ENTRY(0, Omegamon_throw),
+        VTABLE_ENTRY(0, Omegamon_special1),
+        VTABLE_ENTRY(0, Omegamon_special2),
+        VTABLE_ENTRY(0, Omegamon_special3),
+        VTABLE_ENTRY(0, Fighter_airSpecial3),
+        VTABLE_ENTRY(0, Fighter_airAttack),
+        VTABLE_ENTRY(0, Fighter_airUpAttack),
+        VTABLE_ENTRY(0, Fighter_airSideAttack),
+        VTABLE_ENTRY(0, Omegamon_airSpecial1),
+        VTABLE_ENTRY(0, Fighter_airSpecial2),
+    },
+    VTABLE_END,
+};
+const SpriteAnimRow OMEGAMON_SPECIAL1_FLASH_SPRITE = { 0xC0, 0, 32, 32, 32, 1, 0x3F, 0x3E1C, 0x27 };
+const SpriteAnimRow OMEGAMON_SPECIAL1_GROWING_FLASH_SPRITE = { 0xA0, 0x40, 32, 32, 32, 1, 0x3F, 0x3CDC, 0x27 };

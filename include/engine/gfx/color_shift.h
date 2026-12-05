@@ -8,7 +8,7 @@
 
 EXTERN_C_BEGIN
 
-void shiftColors(u16 *src, u16 *dst, u32 count, HsvColor *shift);
+void shiftColors(u16 *src, u16 *dst, u32 count, const HsvColor *shift);
 
 EXTERN_C_END
 

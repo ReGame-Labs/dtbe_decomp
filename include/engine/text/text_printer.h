@@ -17,6 +17,13 @@ typedef struct PrinterVtable {
     /* 0x20 */ VtableEntry destroy;  /* (Printer *, s32 flags) */
 } PrinterVtable;
 
+/* a Printer virtual table as defined in C: the entries its objects point at, then the zero entry g++ ends a
+ * virtual table with */
+typedef struct PrinterVtableData {
+    /* 0x00 */ PrinterVtable entries;
+    /* 0x28 */ VtableEntry end;
+} PrinterVtableData;
+
 EXTERN_C_END
 
 #ifdef __cplusplus
@@ -30,7 +37,7 @@ class Printer {
 public:
     /* 0x0 */ s32 x; /* the cursor */
     /* 0x4 */ s32 y;
-    /* 0x8 */ PrinterVtable *vtable;
+    /* 0x8 */ const PrinterVtable *vtable;
 
     ~Printer();
 };
@@ -41,7 +48,7 @@ public:
 typedef struct Printer {
     /* 0x0 */ s32 x; /* the cursor */
     /* 0x4 */ s32 y;
-    /* 0x8 */ PrinterVtable *vtable;
+    /* 0x8 */ const PrinterVtable *vtable;
 } Printer;
 
 #endif /* __cplusplus */

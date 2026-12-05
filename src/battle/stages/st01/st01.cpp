@@ -23,20 +23,20 @@
 EXTERN_C_BEGIN
 
 /* the virtual tables the functions below install */
-extern EntityVtable ST01_SWAY_QUAD_VTABLE;
-extern EntityVtable ST01_FLYER_VTABLE;
-extern EntityVtable ST01_OBJECT_PUFF_VTABLE;
-extern EntityVtable ST01_FLAPPING_QUADS_VTABLE;
-extern EntityVtable ST01_CHARACTER_PICTURE_VTABLE;
-extern EntityVtable ST01_STEP_PUFF_VTABLE;
-extern EntityVtable ST01_DEBRIS_VTABLE;
-extern EntityVtable ST01_FOOT_QUADS_VTABLE;
-extern EntityVtable ST01_RISING_QUADS_VTABLE;
-extern EntityVtable ST01_HOVER_QUAD_VTABLE;
-extern EntityVtable ST01_PULSE_GRID_VTABLE;
-extern EntityVtable ST01_PULSE_SQUARE_VTABLE;
-extern VtableEntry STAGE_HIT_VTABLE[];
-extern VtableEntry STAGE_NATURE_VTABLE[];
+extern const EntityVtableData ST01_SWAY_QUAD_VTABLE;
+extern const EntityVtableData ST01_FLYER_VTABLE;
+extern const EntityVtableData ST01_OBJECT_PUFF_VTABLE;
+extern const EntityVtableData ST01_FLAPPING_QUADS_VTABLE;
+extern const EntityVtableData ST01_CHARACTER_PICTURE_VTABLE;
+extern const EntityVtableData ST01_STEP_PUFF_VTABLE;
+extern const EntityVtableData ST01_DEBRIS_VTABLE;
+extern const EntityVtableData ST01_FOOT_QUADS_VTABLE;
+extern const EntityVtableData ST01_RISING_QUADS_VTABLE;
+extern const EntityVtableData ST01_HOVER_QUAD_VTABLE;
+extern const EntityVtableData ST01_PULSE_GRID_VTABLE;
+extern const EntityVtableData ST01_PULSE_SQUARE_VTABLE;
+extern const VtableEntry STAGE_HIT_VTABLE[];
+extern const VtableEntry STAGE_NATURE_VTABLE[];
 
 /* The sounds the stage plays. */
 enum {
@@ -168,6 +168,21 @@ INCLUDE_RODATA("st01/nonmatchings/st01", D_800D38E0);
 INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3910);
 INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3930);
 INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3960);
+/* The items of the stage's item spawner (createItemSpawner), at their spawn points (negative kinds: pools of
+ * ITEM_KIND_POOLS). */
+ItemSpawnPoint ST01_ITEM_SPAWN_POINTS[8] = {
+    /* flags, kind, x, y, z */
+    { 0, -10, -0xD40, -0x580, 0 },
+    { 0, -10, 0xD40, -0x580, 0 },
+    { 0, -10, -0x900, -0x900, 0 },
+    { 0, -10, 0x900, -0x900, 0 },
+    { 0x10, -10, 0, -0x100, 0 },
+    { 0x10, -10, 0x3E8, -0x12C, 0 },
+    { 0x10, -10, 0x3E8, -0x12C, 0 },
+    { -1 }, /* the end */
+};
+
+void StageNature_startRound(StageNature *stage);
 INCLUDE_ASM("st01/nonmatchings/st01", StageNature_startRound);
 
 /* The stage's override of Fight_tick: the base tick and st01_keepFightersInside, then saves the positions of the
@@ -428,7 +443,7 @@ void st01_saveFighterPositions(StageNature *stage) {
 typedef struct St01StepPuff {
     /* 0x00 */ Entity entity;
     /* 0x18 */ SVECTOR position;
-    /* 0x20 */ s16 peak;      /* the rise at which it spreads: 0x100 - D_800DA060[character] * 0x80 */
+    /* 0x20 */ s16 peak;      /* the rise at which it spreads: 0x100 - ST01_STEP_PUFF_LOW_PEAKS[character] * 0x80 */
     /* 0x22 */ u16 frames;
     /* 0x24 */ u16 state;
     /* 0x26 */ u8 brightness; /* 0x80, quartered each frame while it spreads */
@@ -739,7 +754,7 @@ StageHit *StageHit_init(StageHit *hit, s32 damage) {
 void StageHit_apply(StageHit *hit, CollisionSphere *sphere) {
 }
 
-extern EntityVtable ST01_FALLING_OBJECT_VTABLE;
+extern const EntityVtableData ST01_FALLING_OBJECT_VTABLE;
 
 void func_800D5E84(St01FallingObject *object);
 
@@ -748,7 +763,7 @@ void func_800D5E84(St01FallingObject *object);
 St01FallingObject *St01FallingObject_init(St01FallingObject *fallingObject, StageNature *stage, MeshScene *scene,
                                           Vec3 *position) {
     entityInit(&fallingObject->entity, ENTITY_KIND_STAGE_OBJECT);
-    fallingObject->entity.vtable = &ST01_FALLING_OBJECT_VTABLE;
+    fallingObject->entity.vtable = &ST01_FALLING_OBJECT_VTABLE.entries;
     StageHit_init(&fallingObject->hit, 0x830002D8);
     CollisionSphere_init(&fallingObject->sphere, position, 0x280, &fallingObject->hit);
     fallingObject->scene = scene;
@@ -777,7 +792,7 @@ static inline void sceneObjectDelete(SceneObject *object) {
 void St01FallingObject_destroy(St01FallingObject *fallingObject, s32 flags) {
     ListNode *link;
 
-    fallingObject->entity.vtable = &ST01_FALLING_OBJECT_VTABLE;
+    fallingObject->entity.vtable = &ST01_FALLING_OBJECT_VTABLE.entries;
     fallingObject->stage->fallingCount--;
     listRemove(&fallingObject->mesh->object.link);
     sceneObjectDelete(&fallingObject->mesh->object);
@@ -830,8 +845,14 @@ typedef struct St01FloorPoint {
     /* 0x4 */ s32 z;
 } St01FloorPoint;
 
-extern St01FloorPoint ST01_FLOOR_PROFILE[4]; /* by decreasing depth */
-extern s32 ST01_FLOOR_OFFSETS[3];            /* by kind: how far above the floor the object stops */
+/* by decreasing depth */
+St01FloorPoint ST01_FLOOR_PROFILE[4] = {
+    { -0x8D800, 0x138600 },
+    { 0, 0x4FB00 },
+    { -0x4D00, -0x39000 },
+    { -0x17B00, -0x4A700 },
+};
+s32 ST01_FLOOR_OFFSETS[3] = { 0x200, 0x180, 0xC0 }; /* by kind: how far above the floor the object stops */
 
 /* The height the object stops at for a depth: the floor's profile, interpolated between the first point nearer
  * than z and the one before it, less the kind's offset (func_800D607C keeps the object above it). The match
@@ -992,7 +1013,7 @@ St01PulseSquare *St01PulseSquare_init(St01PulseSquare *object, Fight *owner, St0
     s16 step;
 
     entityInit(&object->entity, 0);
-    object->entity.vtable = &ST01_PULSE_SQUARE_VTABLE;
+    object->entity.vtable = &ST01_PULSE_SQUARE_VTABLE.entries;
     object->position.vx = place.x;
     object->position.vy = 0;
     object->position.vz = place.z;
@@ -1012,7 +1033,7 @@ St01PulseSquare *St01PulseSquare_init(St01PulseSquare *object, Fight *owner, St0
 
 /* St01PulseSquare's destructor. */
 void St01PulseSquare_destroy(Entity *entity, s32 flags) {
-    entity->vtable = &ST01_PULSE_SQUARE_VTABLE;
+    entity->vtable = &ST01_PULSE_SQUARE_VTABLE.entries;
     entityDestroy(entity, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(entity);
@@ -1035,6 +1056,7 @@ void St01PulseSquare_tick(St01PulseSquare *object) {
     object->angle += 0x20;
 }
 
+void St01PulseSquare_draw(St01PulseSquare *object, Camera *camera);
 INCLUDE_ASM("st01/nonmatchings/st01", St01PulseSquare_draw);
 
 /* A 3 by 9 grid of points around a position, with a pulsing level (St01PulseGrid_init, virtual table
@@ -1053,7 +1075,7 @@ St01PulseGrid *St01PulseGrid_init(St01PulseGrid *grid, Fight *owner, VECTOR posi
     s32 column;
 
     entityInit(&grid->entity, 0);
-    grid->entity.vtable = &ST01_PULSE_GRID_VTABLE;
+    grid->entity.vtable = &ST01_PULSE_GRID_VTABLE.entries;
     grid->phase = 0;
     grid->position.vx = position.vx;
     grid->position.vy = position.vy;
@@ -1071,7 +1093,7 @@ St01PulseGrid *St01PulseGrid_init(St01PulseGrid *grid, Fight *owner, VECTOR posi
 
 /* St01PulseGrid's destructor. */
 void St01PulseGrid_destroy(Entity *entity, s32 flags) {
-    entity->vtable = &ST01_PULSE_GRID_VTABLE;
+    entity->vtable = &ST01_PULSE_GRID_VTABLE.entries;
     entityDestroy(entity, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(entity);
@@ -1084,6 +1106,7 @@ void St01PulseGrid_tick(St01PulseGrid *grid) {
     grid->phase++;
 }
 
+void St01PulseGrid_draw(St01PulseGrid *object, Camera *camera);
 INCLUDE_ASM("st01/nonmatchings/st01", St01PulseGrid_draw);
 
 /* A grey quad that hovers in a figure eight around a position and flickers (St01HoverQuad_init, virtual table
@@ -1102,7 +1125,7 @@ typedef struct St01HoverQuad {
 /* St01HoverQuad's constructor: the VECTOR's three components are the position and its pad the amplitude. */
 St01HoverQuad *St01HoverQuad_init(St01HoverQuad *quad, Fight *owner, VECTOR position) {
     entityInit(&quad->entity, 0);
-    quad->entity.vtable = &ST01_HOVER_QUAD_VTABLE;
+    quad->entity.vtable = &ST01_HOVER_QUAD_VTABLE.entries;
     quad->unk1C = 0;
     quad->phase = Fight_random(owner) & 0xFFF;
     quad->color = 0x808080;
@@ -1115,7 +1138,7 @@ St01HoverQuad *St01HoverQuad_init(St01HoverQuad *quad, Fight *owner, VECTOR posi
 
 /* St01HoverQuad's destructor. */
 void St01HoverQuad_destroy(Entity *entity, s32 flags) {
-    entity->vtable = &ST01_HOVER_QUAD_VTABLE;
+    entity->vtable = &ST01_HOVER_QUAD_VTABLE.entries;
     entityDestroy(entity, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(entity);
@@ -1137,6 +1160,7 @@ void St01HoverQuad_tick(St01HoverQuad *quad) {
     quad->phase++;
 }
 
+void St01HoverQuad_draw(St01HoverQuad *object, Camera *camera);
 INCLUDE_ASM("st01/nonmatchings/st01", St01HoverQuad_draw);
 
 /* Eight grey quads that rise over a position and fade (St01RisingQuads_init, virtual table
@@ -1158,7 +1182,7 @@ St01RisingQuads *St01RisingQuads_init(St01RisingQuads *risingQuads, Fight *owner
     s32 i;
 
     entityInit(&risingQuads->entity, 0);
-    risingQuads->entity.vtable = &ST01_RISING_QUADS_VTABLE;
+    risingQuads->entity.vtable = &ST01_RISING_QUADS_VTABLE.entries;
     risingQuads->owner = owner;
     risingQuads->position.vx = position.vx;
     risingQuads->position.vy = position.vy;
@@ -1175,7 +1199,7 @@ St01RisingQuads *St01RisingQuads_init(St01RisingQuads *risingQuads, Fight *owner
 
 /* St01RisingQuads's destructor. */
 void St01RisingQuads_destroy(Entity *entity, s32 flags) {
-    entity->vtable = &ST01_RISING_QUADS_VTABLE;
+    entity->vtable = &ST01_RISING_QUADS_VTABLE.entries;
     entityDestroy(entity, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(entity);
@@ -1207,6 +1231,7 @@ void St01RisingQuads_tick(St01RisingQuads *risingQuads) {
     risingQuads->frames++;
 }
 
+void St01RisingQuads_draw(St01RisingQuads *object, Camera *camera);
 INCLUDE_ASM("st01/nonmatchings/st01", St01RisingQuads_draw);
 
 /* Four quads at a side's feet (St01FootQuads_init, virtual table ST01_FOOT_QUADS_VTABLE; StageNature_startRound
@@ -1239,7 +1264,7 @@ St01FootQuads *St01FootQuads_init(St01FootQuads *object, StageNature *stage, s32
     s32 i;
 
     entityInit(&object->entity, 0);
-    object->entity.vtable = &ST01_FOOT_QUADS_VTABLE;
+    object->entity.vtable = &ST01_FOOT_QUADS_VTABLE.entries;
     object->side = side;
     object->stage = stage;
     footQuadsSetPosition(object, &stage->fighterPositions[object->side]);
@@ -1255,7 +1280,7 @@ St01FootQuads *St01FootQuads_init(St01FootQuads *object, StageNature *stage, s32
 
 /* St01FootQuads's destructor. */
 void St01FootQuads_destroy(Entity *entity, s32 flags) {
-    entity->vtable = &ST01_FOOT_QUADS_VTABLE;
+    entity->vtable = &ST01_FOOT_QUADS_VTABLE.entries;
     entityDestroy(entity, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(entity);
@@ -1288,12 +1313,13 @@ void St01FootQuads_tick(St01FootQuads *object) {
     object->frames++;
 }
 
+void St01FootQuads_draw(St01FootQuads *object, Camera *camera);
 INCLUDE_ASM("st01/nonmatchings/st01", St01FootQuads_draw);
 
 /* Constructs a particle of the stage at a random x (-0x800 to 0x7FF) and z (0 to 0x3FF), at y -0xD00. */
 St01Debris *St01Debris_init(St01Debris *debris, Fight *stage) {
     entityInit(&debris->entity, 0);
-    debris->entity.vtable = &ST01_DEBRIS_VTABLE;
+    debris->entity.vtable = &ST01_DEBRIS_VTABLE.entries;
     debris->stage = stage;
     debris->position.vx = debris->anchor.vx = (Fight_random(stage) & 0xFFF) - 0x800;
     debris->position.vy = debris->anchor.vy = -0xD00;
@@ -1312,7 +1338,7 @@ St01Debris *St01Debris_init(St01Debris *debris, Fight *stage) {
  * game reloads them from the stack after each Fight_random call. */
 St01Debris *St01Debris_initAt(St01Debris *debris, Fight *stage, Vec3 pos) {
     entityInit(&debris->entity, 0);
-    debris->entity.vtable = &ST01_DEBRIS_VTABLE;
+    debris->entity.vtable = &ST01_DEBRIS_VTABLE.entries;
     debris->stage = stage;
     debris->position.vx = debris->anchor.vx = pos.vx + (((s32)Fight_random(stage) & 0x1FF) - 0xFF);
     debris->position.vy = debris->anchor.vy = pos.vy;
@@ -1328,7 +1354,7 @@ St01Debris *St01Debris_initAt(St01Debris *debris, Fight *stage, Vec3 pos) {
 
 /* St01Debris's destructor. */
 void St01Debris_destroy(Entity *entity, s32 flags) {
-    entity->vtable = &ST01_DEBRIS_VTABLE;
+    entity->vtable = &ST01_DEBRIS_VTABLE.entries;
     entityDestroy(entity, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(entity);
@@ -1392,16 +1418,22 @@ void St01Debris_tick(St01Debris *debris, Fight *stage) {
     debris->angle++;
 }
 
+/* Where St01Debris's two pictures and their CLUTs are in video memory. */
+VramPoint ST01_DEBRIS_PICTURES[2] = { { 0x200, 0 }, { 0x200, 0 } };
+VramPoint ST01_DEBRIS_CLUTS[2] = { { 0x200, 0xFF }, { 0x200, 0xFF } };
+
+void St01Debris_draw(St01Debris *object, Camera *camera);
 INCLUDE_ASM("st01/nonmatchings/st01", St01Debris_draw);
 
-extern s32 D_800DA060[]; /* by character: 1 or 0, the peak is 0x80 or 0x100 */
+/* By character: 1 or 0, the peak of its step puffs is 0x80 or 0x100. */
+s32 ST01_STEP_PUFF_LOW_PEAKS[24] = { 1, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0 };
 
 /* St01StepPuff's constructor: at position (y 0x4C) for side's fighter: its peak from the character, a random speed
  * and center, the corners a 0x100-wide line through the center. */
 St01StepPuff *St01StepPuff_init(St01StepPuff *object, Fight *stage, VECTOR position, s32 side) {
     entityInit(&object->entity, 0);
-    object->entity.vtable = &ST01_STEP_PUFF_VTABLE;
-    object->peak = D_800DA060[Fighter_getCharacter(Fight_getFighter(stage, side))];
+    object->entity.vtable = &ST01_STEP_PUFF_VTABLE.entries;
+    object->peak = ST01_STEP_PUFF_LOW_PEAKS[Fighter_getCharacter(Fight_getFighter(stage, side))];
     object->position.vx = position.vx;
     object->position.vy = 0x4C;
     object->position.vz = position.vz;
@@ -1423,7 +1455,7 @@ St01StepPuff *St01StepPuff_init(St01StepPuff *object, Fight *stage, VECTOR posit
 
 /* St01StepPuff's destructor. */
 void St01StepPuff_destroy(Entity *entity, s32 flags) {
-    entity->vtable = &ST01_STEP_PUFF_VTABLE;
+    entity->vtable = &ST01_STEP_PUFF_VTABLE.entries;
     entityDestroy(entity, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(entity);
@@ -1479,11 +1511,26 @@ void St01StepPuff_tick(St01StepPuff *object) {
     object->frames++;
 }
 
+/* A place in video memory, a halfword per coordinate. */
+typedef struct ShortVramPoint {
+    /* 0x0 */ s16 x;
+    /* 0x2 */ s16 y;
+} ShortVramPoint;
+
+/* Where St01StepPuff's three pictures and their CLUTs are in video memory. */
+ShortVramPoint ST01_STEP_PUFF_PICTURES[3] = { { 0x220, 0x10 }, { 0x210, 0x10 }, { 0x200, 0x10 } };
+ShortVramPoint ST01_STEP_PUFF_CLUTS[3] = { { 0x200, 0xFD }, { 0x200, 0xFE }, { 0x200, 0xFC } };
+
+void St01StepPuff_draw(St01StepPuff *object, Camera *camera);
 INCLUDE_ASM("st01/nonmatchings/st01", St01StepPuff_draw);
 
 /* By character: the ST01_PICTURES entry St01CharacterPicture shows for it (-1: none). */
-extern s32 ST01_CHARACTER_PICTURES[];
-INCLUDE_RODATA("st01/nonmatchings/st01", ST01_CHARACTER_PICTURES);
+extern const s32 ST01_CHARACTER_PICTURES[];
+const s32 ST01_CHARACTER_PICTURES[24] = {
+    0, 6, 1, 6, 3, 4, 0xA, -1,
+    -1, 1, 9, 2, 8, 8, 7, 2,
+    5, 3, 7, 4, 5, 0, -1, -1,
+};
 
 /* A picture of each side's character in turn (St01CharacterPicture_init, virtual table
  * ST01_CHARACTER_PICTURE_VTABLE): a quad showing ST01_PICTURES[picture] that takes the two sides' pictures in turn
@@ -1510,7 +1557,7 @@ St01CharacterPicture *St01CharacterPicture_init(St01CharacterPicture *object, Fi
     s32 side;
 
     entityInit(&object->entity, 0);
-    object->entity.vtable = &ST01_CHARACTER_PICTURE_VTABLE;
+    object->entity.vtable = &ST01_CHARACTER_PICTURE_VTABLE.entries;
     for (side = 0; side < 2; side++) {
         object->sidePictures[side] = ST01_CHARACTER_PICTURES[Fighter_getCharacter(Fight_getFighter(stage, side))];
     }
@@ -1531,7 +1578,7 @@ St01CharacterPicture *St01CharacterPicture_init(St01CharacterPicture *object, Fi
 
 /* St01CharacterPicture's destructor. */
 void St01CharacterPicture_destroy(Entity *entity, s32 flags) {
-    entity->vtable = &ST01_CHARACTER_PICTURE_VTABLE;
+    entity->vtable = &ST01_CHARACTER_PICTURE_VTABLE.entries;
     entityDestroy(entity, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(entity);
@@ -1572,6 +1619,20 @@ void St01CharacterPicture_tick(St01CharacterPicture *object, Fight *stage) {
 }
 
 INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3A9C);
+/* A picture of St01CharacterPicture: its texture page, its place (u, v) in the page and its CLUT. */
+typedef struct St01Picture {
+    /* 0x00 */ VramPoint page;
+    /* 0x08 */ s32 u;
+    /* 0x0C */ s32 v;
+    /* 0x10 */ VramPoint clut;
+} St01Picture;
+
+St01Picture ST01_PICTURES[2] = {
+    { { 0x240, 0x100 }, 0, 0, { 0x240, 0x178 } },
+    { { 0x260, 0x100 }, 0x80, 0, { 0x260, 0x178 } },
+};
+
+void St01CharacterPicture_draw(St01CharacterPicture *object, Camera *camera);
 INCLUDE_ASM("st01/nonmatchings/st01", St01CharacterPicture_draw);
 
 /* Two quads that flap (St01FlappingQuads_init, virtual table ST01_FLAPPING_QUADS_VTABLE, 0x44 bytes;
@@ -1591,7 +1652,7 @@ typedef struct St01FlappingQuads {
 /* St01FlappingQuads's constructor: both at (-0x900, -0x580, -0x200), the second (index 1) swaying the other way. */
 St01FlappingQuads *St01FlappingQuads_init(St01FlappingQuads *object, Fight *owner, s32 index) {
     entityInit(&object->entity, 0);
-    object->entity.vtable = &ST01_FLAPPING_QUADS_VTABLE;
+    object->entity.vtable = &ST01_FLAPPING_QUADS_VTABLE.entries;
     object->position.vx = object->center.vx = -0x900;
     object->position.vy = object->center.vy = -0x580;
     object->position.vz = object->center.vz = -0x200;
@@ -1604,7 +1665,7 @@ St01FlappingQuads *St01FlappingQuads_init(St01FlappingQuads *object, Fight *owne
 
 /* St01FlappingQuads's destructor. */
 void St01FlappingQuads_destroy(Entity *entity, s32 flags) {
-    entity->vtable = &ST01_FLAPPING_QUADS_VTABLE;
+    entity->vtable = &ST01_FLAPPING_QUADS_VTABLE.entries;
     entityDestroy(entity, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(entity);
@@ -1632,6 +1693,15 @@ void St01FlappingQuads_tick(St01FlappingQuads *object) {
     object->position.vz = object->center.vz + (s16)swayZ;
 }
 
+/* The corners of a St01FlappingQuads quad (pad 0x1000). */
+SVECTOR ST01_FLAPPING_QUAD_CORNERS[4] = {
+    { 0, -0x40, -0x20, 0x1000 },
+    { 0, 0, -0x20, 0x1000 },
+    { 0, -0x40, 0x20, 0x1000 },
+    { 0, 0, 0x20, 0x1000 },
+};
+
+void St01FlappingQuads_draw(St01FlappingQuads *object, Camera *camera);
 INCLUDE_ASM("st01/nonmatchings/st01", St01FlappingQuads_draw);
 
 /* A puff a falling object leaves (St01ObjectPuff_init, virtual table ST01_OBJECT_PUFF_VTABLE; func_800D607C makes
@@ -1660,7 +1730,7 @@ St01ObjectPuff *St01ObjectPuff_init(St01ObjectPuff *object, Fight *stage, VECTOR
     s32 yOff;
 
     entityInit(&object->entity, 0);
-    object->entity.vtable = &ST01_OBJECT_PUFF_VTABLE;
+    object->entity.vtable = &ST01_OBJECT_PUFF_VTABLE.entries;
     object->frames = 0;
     object->state = 0;
     object->size = size;
@@ -1684,21 +1754,27 @@ St01ObjectPuff *St01ObjectPuff_init(St01ObjectPuff *object, Fight *stage, VECTOR
 
 /* St01ObjectPuff's destructor. */
 void St01ObjectPuff_destroy(Entity *entity, s32 flags) {
-    entity->vtable = &ST01_OBJECT_PUFF_VTABLE;
+    entity->vtable = &ST01_OBJECT_PUFF_VTABLE.entries;
     entityDestroy(entity, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(entity);
     }
 }
 
+void St01ObjectPuff_tick(St01ObjectPuff *object, s32 arg);
 INCLUDE_ASM("st01/nonmatchings/st01", St01ObjectPuff_tick);
 
+/* Where St01ObjectPuff's three pictures and their CLUTs are in video memory. */
+VramPoint ST01_OBJECT_PUFF_PICTURES[3] = { { 0x220, 0x10 }, { 0x210, 0x10 }, { 0x200, 0x10 } };
+VramPoint ST01_OBJECT_PUFF_CLUTS[3] = { { 0x200, 0xFD }, { 0x200, 0xFE }, { 0x200, 0xFC } };
+
+void St01ObjectPuff_draw(St01ObjectPuff *object, Camera *camera);
 INCLUDE_ASM("st01/nonmatchings/st01", St01ObjectPuff_draw);
 
 /* St01Flyer's constructor: at start, in a random direction and with a random timer. */
 St01Flyer *St01Flyer_init(St01Flyer *object, Fight *owner, Vec3 *start) {
     entityInit(&object->entity, 0);
-    object->entity.vtable = &ST01_FLYER_VTABLE;
+    object->entity.vtable = &ST01_FLYER_VTABLE.entries;
     object->owner = owner;
     /* The match depends on a store in each arm (a ternary puts the value in another register). */
     if ((Fight_random(owner) & 1) == 0) {
@@ -1718,16 +1794,21 @@ St01Flyer *St01Flyer_init(St01Flyer *object, Fight *owner, Vec3 *start) {
 
 /* St01Flyer's destructor. */
 void St01Flyer_destroy(Entity *entity, s32 flags) {
-    entity->vtable = &ST01_FLYER_VTABLE;
+    entity->vtable = &ST01_FLYER_VTABLE.entries;
     entityDestroy(entity, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(entity);
     }
 }
 
+void St01Flyer_tick(St01Flyer *object, s32 arg);
 INCLUDE_ASM("st01/nonmatchings/st01", St01Flyer_tick);
 
 INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3AAC);
+/* Where St01Flyer's two pictures are in video memory. */
+VramPoint ST01_FLYER_PICTURES[2] = { { 0x238, 0x10 }, { 0x238, 0x20 } };
+
+void St01Flyer_draw(St01Flyer *object, Camera *camera);
 INCLUDE_ASM("st01/nonmatchings/st01", St01Flyer_draw);
 
 /* A quad of the scenery turned about y and swayed by its frames (St01SwayQuad_init, virtual table
@@ -1750,7 +1831,7 @@ St01SwayQuad *St01SwayQuad_init(St01SwayQuad *object, Fight *owner, Vec3 *positi
     s32 x, y, z;
 
     entityInit(&object->entity, 0);
-    object->entity.vtable = &ST01_SWAY_QUAD_VTABLE;
+    object->entity.vtable = &ST01_SWAY_QUAD_VTABLE.entries;
     object->owner = owner;
     object->kind = kind;
     x = position->vx;
@@ -1767,7 +1848,7 @@ St01SwayQuad *St01SwayQuad_init(St01SwayQuad *object, Fight *owner, Vec3 *positi
 
 /* St01SwayQuad's destructor. */
 void St01SwayQuad_destroy(Entity *entity, s32 flags) {
-    entity->vtable = &ST01_SWAY_QUAD_VTABLE;
+    entity->vtable = &ST01_SWAY_QUAD_VTABLE.entries;
     entityDestroy(entity, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(entity);
@@ -1783,6 +1864,7 @@ INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3ACC);
 INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3AEC);
 INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3B0C);
 INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3B14);
+void St01SwayQuad_draw(St01SwayQuad *object, Camera *camera);
 INCLUDE_ASM("st01/nonmatchings/st01", St01SwayQuad_draw);
 
 /* StageHit's destructor: CollisionOwner's, inlined. */
@@ -1806,20 +1888,164 @@ void StageHit_setKnockback(StageHit *hit, Vec3 *knockback) {
 }
 
 /* the virtual tables */
-INCLUDE_RODATA("st01/nonmatchings/st01", ST01_SWAY_QUAD_VTABLE);
-INCLUDE_RODATA("st01/nonmatchings/st01", ST01_FLYER_VTABLE);
-INCLUDE_RODATA("st01/nonmatchings/st01", ST01_OBJECT_PUFF_VTABLE);
-INCLUDE_RODATA("st01/nonmatchings/st01", ST01_FLAPPING_QUADS_VTABLE);
-INCLUDE_RODATA("st01/nonmatchings/st01", ST01_CHARACTER_PICTURE_VTABLE);
-INCLUDE_RODATA("st01/nonmatchings/st01", ST01_STEP_PUFF_VTABLE);
-INCLUDE_RODATA("st01/nonmatchings/st01", ST01_DEBRIS_VTABLE);
-INCLUDE_RODATA("st01/nonmatchings/st01", ST01_FOOT_QUADS_VTABLE);
-INCLUDE_RODATA("st01/nonmatchings/st01", ST01_RISING_QUADS_VTABLE);
-INCLUDE_RODATA("st01/nonmatchings/st01", ST01_HOVER_QUAD_VTABLE);
-INCLUDE_RODATA("st01/nonmatchings/st01", ST01_PULSE_GRID_VTABLE);
-INCLUDE_RODATA("st01/nonmatchings/st01", ST01_PULSE_SQUARE_VTABLE);
-INCLUDE_RODATA("st01/nonmatchings/st01", ST01_FALLING_OBJECT_VTABLE);
-INCLUDE_RODATA("st01/nonmatchings/st01", STAGE_HIT_VTABLE);
-INCLUDE_RODATA("st01/nonmatchings/st01", STAGE_NATURE_VTABLE);
+const EntityVtableData ST01_SWAY_QUAD_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St01SwayQuad_tick),
+        VTABLE_ENTRY(0, St01SwayQuad_draw),
+        VTABLE_ENTRY(0, St01SwayQuad_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST01_FLYER_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St01Flyer_tick),
+        VTABLE_ENTRY(0, St01Flyer_draw),
+        VTABLE_ENTRY(0, St01Flyer_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST01_OBJECT_PUFF_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St01ObjectPuff_tick),
+        VTABLE_ENTRY(0, St01ObjectPuff_draw),
+        VTABLE_ENTRY(0, St01ObjectPuff_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST01_FLAPPING_QUADS_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St01FlappingQuads_tick),
+        VTABLE_ENTRY(0, St01FlappingQuads_draw),
+        VTABLE_ENTRY(0, St01FlappingQuads_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST01_CHARACTER_PICTURE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St01CharacterPicture_tick),
+        VTABLE_ENTRY(0, St01CharacterPicture_draw),
+        VTABLE_ENTRY(0, St01CharacterPicture_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST01_STEP_PUFF_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St01StepPuff_tick),
+        VTABLE_ENTRY(0, St01StepPuff_draw),
+        VTABLE_ENTRY(0, St01StepPuff_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST01_DEBRIS_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St01Debris_tick),
+        VTABLE_ENTRY(0, St01Debris_draw),
+        VTABLE_ENTRY(0, St01Debris_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST01_FOOT_QUADS_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St01FootQuads_tick),
+        VTABLE_ENTRY(0, St01FootQuads_draw),
+        VTABLE_ENTRY(0, St01FootQuads_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST01_RISING_QUADS_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St01RisingQuads_tick),
+        VTABLE_ENTRY(0, St01RisingQuads_draw),
+        VTABLE_ENTRY(0, St01RisingQuads_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST01_HOVER_QUAD_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St01HoverQuad_tick),
+        VTABLE_ENTRY(0, St01HoverQuad_draw),
+        VTABLE_ENTRY(0, St01HoverQuad_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST01_PULSE_GRID_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St01PulseGrid_tick),
+        VTABLE_ENTRY(0, St01PulseGrid_draw),
+        VTABLE_ENTRY(0, St01PulseGrid_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST01_PULSE_SQUARE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St01PulseSquare_tick),
+        VTABLE_ENTRY(0, St01PulseSquare_draw),
+        VTABLE_ENTRY(0, St01PulseSquare_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST01_FALLING_OBJECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St01FallingObject_tick),
+        VTABLE_ENTRY(0, entityDraw),
+        VTABLE_ENTRY(0, St01FallingObject_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry STAGE_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, StageHit_apply),
+    VTABLE_ENTRY(0, StageHit_destroy),
+    VTABLE_END,
+};
+/* the US version overrides isFallen and updateCamera */
+const VtableEntry STAGE_NATURE_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, StageNature_startRound),
+    VTABLE_ENTRY(0, StageNature_tick),
+    VTABLE_ENTRY(0, Fight_createController),
+    VTABLE_ENTRY(0, StageNature_tickScenery),
+    VTABLE_ENTRY(0, Fight_lightFighter),
+    VTABLE_ENTRY(0, Fight_endRound),
+    VTABLE_ENTRY(0, Fight_prepareNextRound),
+    VTABLE_ENTRY(0, StageNature_drawWorld),
+    VTABLE_ENTRY(0, Fight_drawPauseMenu),
+    VTABLE_ENTRY(0, Fight_createNodeEntity),
+#if VERSION_US
+    VTABLE_ENTRY(0, StageNature_isFallen),
+    VTABLE_ENTRY(0, StageNature_updateCamera),
+#else
+    VTABLE_ENTRY(0, Fight_isFallen),
+    VTABLE_ENTRY(0, Fight_updateCamera),
+#endif
+    VTABLE_ENTRY(0, StageNature_destroy),
+    VTABLE_END,
+};
 
 EXTERN_C_END

@@ -16,19 +16,19 @@ void SaintGargomonSpecial3BarrageHitbox_detonate(SaintGargomonSpecial3BarrageHit
 struct SaintGargomonExplosionHitbox *SaintGargomonExplosionHitbox_init(struct SaintGargomonExplosionHitbox *this,
                                                                        Fighter *fighter, Fight *list, Vec3 *position,
                                                                        s32 radius, s32 damage);
-extern VtableEntry SAINTGARGOMON_EXPLOSION_HITBOX_HIT_VTABLE[];
-extern EntityVtable SAINTGARGOMON_EXPLOSION_HITBOX_VTABLE;
-extern VtableEntry SAINTGARGOMON_SPECIAL3_MISSILE_HITBOX_HIT_VTABLE[];
-extern EntityVtable SAINTGARGOMON_SPECIAL3_MISSILE_HITBOX_VTABLE;
-extern VtableEntry SAINTGARGOMON_SPECIAL3_BOMB_HITBOX_HIT_VTABLE[];
-extern EntityVtable SAINTGARGOMON_SPECIAL3_BOMB_HITBOX_VTABLE;
-extern VtableEntry SAINTGARGOMON_SPECIAL3_BARRAGE_HITBOX_HIT_VTABLE[];
-extern EntityVtable SAINTGARGOMON_SPECIAL3_BARRAGE_HITBOX_VTABLE;
-extern VtableEntry SAINTGARGOMON_SPECIAL3_BULLET_HITBOX_HIT_VTABLE[];
-extern EntityVtable SAINTGARGOMON_SPECIAL3_BULLET_HITBOX_VTABLE;
-extern VtableEntry SAINTGARGOMON_SPECIAL1_HITBOX_HIT_VTABLE[];
-extern EntityVtable SAINTGARGOMON_SPECIAL1_HITBOX_VTABLE;
-extern EntityVtable SAINTGARGOMON_VTABLE;
+extern const VtableEntry SAINTGARGOMON_EXPLOSION_HITBOX_HIT_VTABLE[];
+extern const EntityVtableData SAINTGARGOMON_EXPLOSION_HITBOX_VTABLE;
+extern const VtableEntry SAINTGARGOMON_SPECIAL3_MISSILE_HITBOX_HIT_VTABLE[];
+extern const EntityVtableData SAINTGARGOMON_SPECIAL3_MISSILE_HITBOX_VTABLE;
+extern const VtableEntry SAINTGARGOMON_SPECIAL3_BOMB_HITBOX_HIT_VTABLE[];
+extern const EntityVtableData SAINTGARGOMON_SPECIAL3_BOMB_HITBOX_VTABLE;
+extern const VtableEntry SAINTGARGOMON_SPECIAL3_BARRAGE_HITBOX_HIT_VTABLE[];
+extern const EntityVtableData SAINTGARGOMON_SPECIAL3_BARRAGE_HITBOX_VTABLE;
+extern const VtableEntry SAINTGARGOMON_SPECIAL3_BULLET_HITBOX_HIT_VTABLE[];
+extern const EntityVtableData SAINTGARGOMON_SPECIAL3_BULLET_HITBOX_VTABLE;
+extern const VtableEntry SAINTGARGOMON_SPECIAL1_HITBOX_HIT_VTABLE[];
+extern const EntityVtableData SAINTGARGOMON_SPECIAL1_HITBOX_VTABLE;
+extern const FighterVtableData SAINTGARGOMON_VTABLE;
 
 /* SaintGargomon's class (CHARACTER_SAINTGARGOMON): special3 keeps the handle of its sound. */
 typedef struct SaintGargomon {
@@ -41,14 +41,14 @@ void SaintGargomonSpecial1Hitbox_detonate(UnkPartsEntity38 *this);
 /* Builds SaintGargomon: a Fighter with its own vtable, 0x4A4 0. */
 SaintGargomon *SaintGargomon_init(SaintGargomon *this) {
     Fighter_init(&this->base);
-    this->base.entity.vtable = &SAINTGARGOMON_VTABLE;
+    this->base.entity.vtable = &SAINTGARGOMON_VTABLE.entries.entity;
     this->heldOpponent = 0;
     return this;
 }
 
 /* SaintGargomon's destructor. */
 void SaintGargomon_destroy(Entity *this, s32 flags) {
-    this->vtable = &SAINTGARGOMON_VTABLE;
+    this->vtable = &SAINTGARGOMON_VTABLE.entries.entity;
     Fighter_destroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -592,7 +592,7 @@ SaintGargomonSpecial1Hitbox *SaintGargomonSpecial1Hitbox_init(SaintGargomonSpeci
     /* ZERO_VECTOR is a VECTOR; only its first three words are read here */
     Hit_init(&this->parts.base, fighter, 0, (Vec3 *)&ZERO_VECTOR, 0);
     this->parts.base.vtable = SAINTGARGOMON_SPECIAL1_HITBOX_HIT_VTABLE;
-    this->parts.entity.vtable = &SAINTGARGOMON_SPECIAL1_HITBOX_VTABLE;
+    this->parts.entity.vtable = &SAINTGARGOMON_SPECIAL1_HITBOX_VTABLE.entries;
     CollisionSphere_init(&this->parts.part, position, 0xC0, &this->parts.base);
     this->parts.part.entity = &this->parts.entity;
     if (Fighter_getSide(fighter) == 0) {
@@ -633,7 +633,7 @@ void SaintGargomonSpecial1Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
     this->base.vtable = SAINTGARGOMON_SPECIAL1_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &SAINTGARGOMON_SPECIAL1_HITBOX_VTABLE;
+    this->entity.vtable = &SAINTGARGOMON_SPECIAL1_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -825,7 +825,7 @@ SaintGargomonSpecial3BulletHitbox *SaintGargomonSpecial3BulletHitbox_init(SaintG
     entityInit(&this->entity, ENTITY_KIND_FIGHTER_OBJECT);
     Hit_init(&this->hit, fighter, 0x7B00100, (Vec3 *)velocity, 0);
     this->hit.vtable = SAINTGARGOMON_SPECIAL3_BULLET_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &SAINTGARGOMON_SPECIAL3_BULLET_HITBOX_VTABLE;
+    this->entity.vtable = &SAINTGARGOMON_SPECIAL3_BULLET_HITBOX_VTABLE.entries;
     CollisionSphere_init(&this->sphere, position, 0x40, &this->hit);
     v = *velocity;
     v.vx <<= 5;
@@ -865,7 +865,7 @@ void SaintGargomonSpecial3BulletHitbox_destroy(UnkPartsEntity38 *this, s32 flags
     ListNode *node;
 
     this->base.vtable = SAINTGARGOMON_SPECIAL3_BULLET_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &SAINTGARGOMON_SPECIAL3_BULLET_HITBOX_VTABLE;
+    this->entity.vtable = &SAINTGARGOMON_SPECIAL3_BULLET_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -922,6 +922,7 @@ void SaintGargomonSpecial3BulletHitbox_tick(SaintGargomonSpecial3BulletHitbox *t
 
 INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", D_8006B2D4);
 
+void SaintGargomonSpecial3BulletHitbox_draw(SaintGargomonSpecial3BulletHitbox *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/saintgargomon", SaintGargomonSpecial3BulletHitbox_draw);
 
 /* Constructs the special move 3's barrage hitbox: the same as SaintGargomonSpecial3MissileHitbox_init. */
@@ -935,7 +936,7 @@ SaintGargomonSpecial3BarrageHitbox *SaintGargomonSpecial3BarrageHitbox_init(Sain
     entityInit(&this->parts.entity, ENTITY_KIND_FIGHTER_OBJECT);
     Hit_init(&this->parts.base, owner, 0, (Vec3 *)vel, 0);
     this->parts.base.vtable = SAINTGARGOMON_SPECIAL3_BARRAGE_HITBOX_HIT_VTABLE;
-    this->parts.entity.vtable = &SAINTGARGOMON_SPECIAL3_BARRAGE_HITBOX_VTABLE;
+    this->parts.entity.vtable = &SAINTGARGOMON_SPECIAL3_BARRAGE_HITBOX_VTABLE.entries;
     CollisionSphere_init(&this->parts.part, (Vec3 *)pos, 0x40, &this->parts.base);
     /* The match depends on copying vel whole, then shifting; and below, on separate locals for the copies
      * of pos and vel, frames being cleared after them. */
@@ -974,7 +975,7 @@ void SaintGargomonSpecial3BarrageHitbox_destroy(UnkPartsEntity38 *this, s32 flag
     ListNode *node;
 
     this->base.vtable = SAINTGARGOMON_SPECIAL3_BARRAGE_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &SAINTGARGOMON_SPECIAL3_BARRAGE_HITBOX_VTABLE;
+    this->entity.vtable = &SAINTGARGOMON_SPECIAL3_BARRAGE_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -1129,7 +1130,7 @@ SaintGargomonSpecial3MissileHitbox *SaintGargomonSpecial3MissileHitbox_init(Sain
     entityInit(&this->parts.entity, ENTITY_KIND_FIGHTER_OBJECT);
     Hit_init(&this->parts.base, owner, 0, (Vec3 *)vel, 0);
     this->parts.base.vtable = SAINTGARGOMON_SPECIAL3_MISSILE_HITBOX_HIT_VTABLE;
-    this->parts.entity.vtable = &SAINTGARGOMON_SPECIAL3_MISSILE_HITBOX_VTABLE;
+    this->parts.entity.vtable = &SAINTGARGOMON_SPECIAL3_MISSILE_HITBOX_VTABLE.entries;
     CollisionSphere_init(&this->parts.part, (Vec3 *)pos, 0x40, &this->parts.base);
     /* The match depends on copying vel whole, then shifting; and below, on separate locals for the copies
      * of pos and vel, frames being cleared after them. */
@@ -1168,7 +1169,7 @@ void SaintGargomonSpecial3MissileHitbox_destroy(UnkPartsEntity38 *this, s32 flag
     ListNode *node;
 
     this->base.vtable = SAINTGARGOMON_SPECIAL3_MISSILE_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &SAINTGARGOMON_SPECIAL3_MISSILE_HITBOX_VTABLE;
+    this->entity.vtable = &SAINTGARGOMON_SPECIAL3_MISSILE_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -1309,7 +1310,7 @@ SaintGargomonSpecial3BombHitbox *SaintGargomonSpecial3BombHitbox_init(SaintGargo
     entityInit(&this->parts.entity, ENTITY_KIND_FIGHTER_OBJECT);
     Hit_init(&this->parts.base, fighter, 0, (Vec3 *)velocity, 0);
     this->parts.base.vtable = SAINTGARGOMON_SPECIAL3_BOMB_HITBOX_HIT_VTABLE;
-    this->parts.entity.vtable = &SAINTGARGOMON_SPECIAL3_BOMB_HITBOX_VTABLE;
+    this->parts.entity.vtable = &SAINTGARGOMON_SPECIAL3_BOMB_HITBOX_VTABLE.entries;
     CollisionSphere_init(&this->parts.part, position, 0x40, &this->parts.base);
     v = *velocity;
     v.vx <<= 5;
@@ -1352,7 +1353,7 @@ void SaintGargomonSpecial3BombHitbox_destroy(UnkPartsEntity38 *this, s32 flags) 
     ListNode *node;
 
     this->base.vtable = SAINTGARGOMON_SPECIAL3_BOMB_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &SAINTGARGOMON_SPECIAL3_BOMB_HITBOX_VTABLE;
+    this->entity.vtable = &SAINTGARGOMON_SPECIAL3_BOMB_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -1499,7 +1500,7 @@ SaintGargomonExplosionHitbox *SaintGargomonExplosionHitbox_init(SaintGargomonExp
     /* ZERO_VECTOR is a VECTOR; only its first three words are read here */
     Hit_init(&this->parts.base, fighter, damage, (Vec3 *)&ZERO_VECTOR, 1);
     this->parts.base.vtable = SAINTGARGOMON_EXPLOSION_HITBOX_HIT_VTABLE;
-    this->parts.entity.vtable = &SAINTGARGOMON_EXPLOSION_HITBOX_VTABLE;
+    this->parts.entity.vtable = &SAINTGARGOMON_EXPLOSION_HITBOX_VTABLE.entries;
     CollisionSphere_init(&this->parts.part, position, radius, &this->parts.base);
     Hit_setKnockback(&this->parts.base, &ZERO_VECTOR);
     this->owner = fighter;
@@ -1527,7 +1528,7 @@ void SaintGargomonExplosionHitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
     this->base.vtable = SAINTGARGOMON_EXPLOSION_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &SAINTGARGOMON_EXPLOSION_HITBOX_VTABLE;
+    this->entity.vtable = &SAINTGARGOMON_EXPLOSION_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -1566,18 +1567,151 @@ void SaintGargomonExplosionHitbox_tick(SaintGargomonExplosionHitbox *this) {
     }
 }
 
+void SaintGargomonExplosionHitbox_draw(SaintGargomonExplosionHitbox *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/fighters/saintgargomon", SaintGargomonExplosionHitbox_draw);
 
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_EXPLOSION_HITBOX_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_EXPLOSION_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL3_MISSILE_HITBOX_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL3_MISSILE_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL3_BOMB_HITBOX_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL3_BOMB_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL3_BARRAGE_HITBOX_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL3_BARRAGE_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL3_BULLET_HITBOX_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL3_BULLET_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL1_HITBOX_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL1_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_VTABLE);
+const VtableEntry SAINTGARGOMON_EXPLOSION_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, SaintGargomonExplosionHitbox_hit),
+    VTABLE_ENTRY(-0x18, SaintGargomonExplosionHitbox_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData SAINTGARGOMON_EXPLOSION_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, SaintGargomonExplosionHitbox_tick),
+        VTABLE_ENTRY(0, SaintGargomonExplosionHitbox_draw),
+        VTABLE_ENTRY(0, SaintGargomonExplosionHitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry SAINTGARGOMON_SPECIAL3_MISSILE_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, SaintGargomonSpecial3MissileHitbox_hit),
+    VTABLE_ENTRY(-0x18, SaintGargomonSpecial3MissileHitbox_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData SAINTGARGOMON_SPECIAL3_MISSILE_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, SaintGargomonSpecial3MissileHitbox_tick),
+        VTABLE_ENTRY(0, SaintGargomonSpecial3MissileHitbox_draw),
+        VTABLE_ENTRY(0, SaintGargomonSpecial3MissileHitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry SAINTGARGOMON_SPECIAL3_BOMB_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, SaintGargomonSpecial3BombHitbox_hit),
+    VTABLE_ENTRY(-0x18, SaintGargomonSpecial3BombHitbox_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData SAINTGARGOMON_SPECIAL3_BOMB_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, SaintGargomonSpecial3BombHitbox_tick),
+        VTABLE_ENTRY(0, SaintGargomonSpecial3BombHitbox_draw),
+        VTABLE_ENTRY(0, SaintGargomonSpecial3BombHitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry SAINTGARGOMON_SPECIAL3_BARRAGE_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, SaintGargomonSpecial3BarrageHitbox_hit),
+    VTABLE_ENTRY(-0x18, SaintGargomonSpecial3BarrageHitbox_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData SAINTGARGOMON_SPECIAL3_BARRAGE_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, SaintGargomonSpecial3BarrageHitbox_tick),
+        VTABLE_ENTRY(0, SaintGargomonSpecial3BarrageHitbox_draw),
+        VTABLE_ENTRY(0, SaintGargomonSpecial3BarrageHitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry SAINTGARGOMON_SPECIAL3_BULLET_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, SaintGargomonSpecial3BulletHitbox_hit),
+    VTABLE_ENTRY(-0x18, SaintGargomonSpecial3BulletHitbox_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData SAINTGARGOMON_SPECIAL3_BULLET_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, SaintGargomonSpecial3BulletHitbox_tick),
+        VTABLE_ENTRY(0, SaintGargomonSpecial3BulletHitbox_draw),
+        VTABLE_ENTRY(0, SaintGargomonSpecial3BulletHitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry SAINTGARGOMON_SPECIAL1_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, SaintGargomonSpecial1Hitbox_hit),
+    VTABLE_ENTRY(-0x18, SaintGargomonSpecial1Hitbox_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData SAINTGARGOMON_SPECIAL1_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, SaintGargomonSpecial1Hitbox_tick),
+        VTABLE_ENTRY(0, SaintGargomonSpecial1Hitbox_draw),
+        VTABLE_ENTRY(0, SaintGargomonSpecial1Hitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const FighterVtableData SAINTGARGOMON_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, Fighter_tick),
+            VTABLE_ENTRY(0, Fighter_draw),
+            VTABLE_ENTRY(0, SaintGargomon_destroy),
+        },
+        VTABLE_ENTRY(0, SaintGargomon_endMove),
+        VTABLE_ENTRY(0, Fighter_hitOpponent),
+        VTABLE_ENTRY(0, Fighter_handleInput),
+        VTABLE_ENTRY(0, Fighter_intro),
+        VTABLE_ENTRY(0, Fighter_getUp),
+        VTABLE_ENTRY(0, Fighter_walkLeft),
+        VTABLE_ENTRY(0, Fighter_walkRight),
+        VTABLE_ENTRY(0, Fighter_dashLeft),
+        VTABLE_ENTRY(0, Fighter_dashRight),
+        VTABLE_ENTRY(0, Fighter_jump),
+        VTABLE_ENTRY(0, Fighter_crouch),
+        VTABLE_ENTRY(0, Fighter_guard),
+        VTABLE_ENTRY(0, Fighter_crouchGuard),
+        VTABLE_ENTRY(0, Fighter_dizzy),
+        VTABLE_ENTRY(0, Fighter_flinch),
+        VTABLE_ENTRY(0, Fighter_airFlinch),
+        VTABLE_ENTRY(0, Fighter_attack1),
+        VTABLE_ENTRY(0, Fighter_attack2),
+        VTABLE_ENTRY(0, Fighter_attack3),
+        VTABLE_ENTRY(0, Fighter_upAttack),
+        VTABLE_ENTRY(0, Fighter_dashAttack),
+        VTABLE_ENTRY(0, Fighter_crouchAttack),
+        VTABLE_ENTRY(0, SaintGargomon_throw),
+        VTABLE_ENTRY(0, SaintGargomon_special1),
+        VTABLE_ENTRY(0, SaintGargomon_special2),
+        VTABLE_ENTRY(0, SaintGargomon_special3),
+        VTABLE_ENTRY(0, Fighter_airSpecial3),
+        VTABLE_ENTRY(0, Fighter_airAttack),
+        VTABLE_ENTRY(0, Fighter_airUpAttack),
+        VTABLE_ENTRY(0, Fighter_airSideAttack),
+        VTABLE_ENTRY(0, SaintGargomon_airSpecial1),
+        VTABLE_ENTRY(0, Fighter_airSpecial2),
+    },
+    VTABLE_END,
+};

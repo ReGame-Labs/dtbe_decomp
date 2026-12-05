@@ -19,7 +19,7 @@ Projectile *Projectile_init(Projectile *this, Fighter *fighter, Vec3 *position, 
     entityInit(&this->parts.entity, ENTITY_KIND_FIGHTER_OBJECT);
     Hit_init(&this->parts.base, fighter, damage, (Vec3 *)&ZERO_VECTOR, kind);
     this->parts.base.vtable = PROJECTILE_HIT_VTABLE;
-    this->parts.entity.vtable = &PROJECTILE_VTABLE;
+    this->parts.entity.vtable = &PROJECTILE_VTABLE.entries;
     CollisionSphere_init(&this->parts.part, position, 0, &this->parts.base);
     speed = vecGetLength((VECTOR *)velocity);
     x = position->vx;
@@ -214,7 +214,7 @@ void Projectile_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
     this->base.vtable = PROJECTILE_HIT_VTABLE;
-    this->entity.vtable = &PROJECTILE_VTABLE;
+    this->entity.vtable = &PROJECTILE_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -233,5 +233,19 @@ void Projectile_destroy(UnkPartsEntity38 *this, s32 flags) {
 void Projectile_draw(void) {
 }
 
-INCLUDE_RODATA("game/nonmatchings/game_0h", PROJECTILE_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0h", PROJECTILE_VTABLE);
+const VtableEntry PROJECTILE_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, Projectile_hit),
+    VTABLE_ENTRY(-0x18, Projectile_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData PROJECTILE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, Projectile_tick),
+        VTABLE_ENTRY(0, Projectile_draw),
+        VTABLE_ENTRY(0, Projectile_destroy),
+    },
+    VTABLE_END,
+};

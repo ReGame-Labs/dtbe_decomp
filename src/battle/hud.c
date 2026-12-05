@@ -17,7 +17,7 @@
 #include "engine/sound/sound_control.h"
 #include "engine/text/console.h"
 
-extern EntityVtable SCORE_TALLY_VTABLE;
+extern const EntityVtableData SCORE_TALLY_VTABLE;
 
 /* A battle message kind's layout (BATTLE_MESSAGE_LAYOUTS), copied into the message. */
 typedef struct BattleMessageLayout {
@@ -45,11 +45,11 @@ typedef struct BattleMessage {
     /* 0x594 */ MemberFunction draw; /* the kind's entry of BATTLE_MESSAGE_DRAWS */
 } BattleMessage;
 
-extern EntityVtable BATTLE_MESSAGE_VTABLE;
+extern const EntityVtableData BATTLE_MESSAGE_VTABLE;
 /* the EVOLUTION message's palette, by character */
-extern s8 EVOLUTION_MESSAGE_PALETTES[];
+extern const s8 EVOLUTION_MESSAGE_PALETTES[];
 /* by BATTLE_MESSAGE_* kind */
-extern BattleMessageLayout BATTLE_MESSAGE_LAYOUTS[];
+extern const BattleMessageLayout BATTLE_MESSAGE_LAYOUTS[];
 extern MemberFunction BATTLE_MESSAGE_TICKS[];
 extern MemberFunction BATTLE_MESSAGE_DRAWS[];
 
@@ -63,7 +63,7 @@ Entity *BattleMessage_init(BattleMessage *this, s32 requestedKind, s32 character
     s32 kind;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &BATTLE_MESSAGE_VTABLE;
+    this->entity.vtable = &BATTLE_MESSAGE_VTABLE.entries;
     kind = requestedKind;
     if (kind >= 0) {
         if (kind > BATTLE_MESSAGE_DEMONSTRATION) {
@@ -92,8 +92,8 @@ Entity *BattleMessage_init(BattleMessage *this, s32 requestedKind, s32 character
     {
         /* The match depends on the table in its own local here (its address is set before kind's shift), on step
          * read before the copy and on setRECT's order (x, the long sum, first). */
-        BattleMessageLayout *layouts = BATTLE_MESSAGE_LAYOUTS;
-        BattleMessageLayout *layout = &layouts[kind];
+        const BattleMessageLayout *layouts = BATTLE_MESSAGE_LAYOUTS;
+        const BattleMessageLayout *layout = &layouts[kind];
         s32 step = layout->charStep;
 
         this->layout = *layout;
@@ -798,6 +798,43 @@ void BattleMessage_tickDemonstration(BattleMessage *this) {
     this->frame++;
 }
 
+void BattleMessage_drawKo(BattleMessage *this, u_long *ot);
+
+/* By BATTLE_MESSAGE_* kind: the message's tick and its draw. */
+MemberFunction BATTLE_MESSAGE_TICKS[] = {
+    NONVIRTUAL_MEMBER(BattleMessage_tickReadyFight),    /* READY_FIGHT */
+    NONVIRTUAL_MEMBER(BattleMessage_tickTypeOut),       /* NEW_CHALLENGER */
+    NONVIRTUAL_MEMBER(BattleMessage_tickEvolution),     /* EVOLUTION */
+    NONVIRTUAL_MEMBER(BattleMessage_tickKo),            /* KO */
+    NONVIRTUAL_MEMBER(BattleMessage_tickYouWin),        /* YOU_WIN */
+    NONVIRTUAL_MEMBER(BattleMessage_tickYouLose),       /* YOU_LOSE */
+    NONVIRTUAL_MEMBER(BattleMessage_tickPlayerWin),     /* P1_WIN */
+    NONVIRTUAL_MEMBER(BattleMessage_tickPlayerWin),     /* P2_WIN */
+    NONVIRTUAL_MEMBER(BattleMessage_tickTimeUp),        /* TIME_UP */
+    NONVIRTUAL_MEMBER(BattleMessage_tickDrawGame),      /* DRAW_GAME */
+    NONVIRTUAL_MEMBER(BattleMessage_tickTypeOut),       /* DOUBLE_KO */
+    NONVIRTUAL_MEMBER(BattleMessage_tickGameOver),      /* GAME_OVER */
+    NONVIRTUAL_MEMBER(BattleMessage_tickDemonstration), /* DEMONSTRATION */
+};
+MemberFunction BATTLE_MESSAGE_DRAWS[] = {
+    NONVIRTUAL_MEMBER(BattleMessage_drawCentered),      /* READY_FIGHT */
+    NONVIRTUAL_MEMBER(BattleMessage_drawNewChallenger), /* NEW_CHALLENGER */
+    NONVIRTUAL_MEMBER(BattleMessage_drawEvolution),     /* EVOLUTION */
+    NONVIRTUAL_MEMBER(BattleMessage_drawKo),            /* KO */
+    NONVIRTUAL_MEMBER(BattleMessage_drawCentered),      /* YOU_WIN */
+    NONVIRTUAL_MEMBER(BattleMessage_drawCentered),      /* YOU_LOSE */
+    NONVIRTUAL_MEMBER(BattleMessage_drawCentered),      /* P1_WIN */
+    NONVIRTUAL_MEMBER(BattleMessage_drawCentered),      /* P2_WIN */
+    NONVIRTUAL_MEMBER(BattleMessage_drawTimeUp),        /* TIME_UP */
+    NONVIRTUAL_MEMBER(BattleMessage_drawCentered),      /* DRAW_GAME */
+    NONVIRTUAL_MEMBER(BattleMessage_drawTyped),         /* DOUBLE_KO */
+    NONVIRTUAL_MEMBER(BattleMessage_drawGameOver),      /* GAME_OVER */
+    NONVIRTUAL_MEMBER(BattleMessage_drawTyped),         /* DEMONSTRATION */
+};
+/* A zero word after the tables that nothing reads: the end of hud's .data, or the .data of the next object
+ * (battle_loading or game_0k), which the binary cannot tell apart. */
+s32 D_800D3774 = 0;
+
 /* Sets *length to the text's length, at most HUD_TEXT_MAX. */
 static inline void setClampedLength(s32 *length, u8 *text) {
     *length = strlen(text) < HUD_TEXT_MAX ? strlen(text) : HUD_TEXT_MAX;
@@ -992,13 +1029,13 @@ void hudTextDraw(HudText *this, u_long *ot, s32 x, s32 y) {
     addFontTpage(ot);
 }
 
-extern EntityVtable CONTINUE_PROMPT_VTABLE;
+extern const EntityVtableData CONTINUE_PROMPT_VTABLE;
 
 /* Constructs the continue screen for side, with 0x149 frames left, clears GAME_STATE.continued and starts music
  * track 0x11 (once). */
 ContinuePrompt *ContinuePrompt_init(ContinuePrompt *this, s32 side) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &CONTINUE_PROMPT_VTABLE;
+    this->entity.vtable = &CONTINUE_PROMPT_VTABLE.entries;
     this->framesLeft = 0x149;
     this->side = side;
     this->unk20 = 0;
@@ -1105,7 +1142,7 @@ INCLUDE_ASM("game/nonmatchings/hud", ScoreTally_init);
 
 /* Destroys the score tally: adds what is left of the bonuses into the score first (ScoreTally_addAll). */
 void ScoreTally_destroy(Entity *this, s32 flags) {
-    this->vtable = &SCORE_TALLY_VTABLE;
+    this->vtable = &SCORE_TALLY_VTABLE.entries;
     ScoreTally_addAll((struct ScoreTally *)this);
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
@@ -1255,6 +1292,7 @@ void ScoreTally_addAll(ScoreTally *this) {
 
 /* Not matched yet. A draft with four RECT locals, each cleared with memset, copied into an array is 88
  * instructions off: its frame is 0x70 bytes against the game's 0x68, one saved register too many. */
+void ScoreTally_draw(ScoreTally *this, Camera *camera);
 INCLUDE_ASM("game/nonmatchings/hud", ScoreTally_draw);
 
 void drawSemiTransRect(u_long *ot, RECT *rect);
@@ -1301,15 +1339,18 @@ void ScoreTally_drawBars(ScoreTally *this, u_long *ot) {
     AddPrim(ot, mode);
 }
 
-INCLUDE_RODATA("game/nonmatchings/hud", D_8006DC90);
+/* func_800CE388's texture words (u, v and clut) for drawSemiTransSprite */
+const u32 D_8006DC90[10] = {
+    0x7B7BB0C8, 0x7B7BA080, 0x7A3BC038, 0x7A3BE008, 0x7B7BB080,
+    0x7A3BC038, 0x7A3BE008, 0x7B7BA0C8, 0x7A3BC020, 0x7A3BC000,
+};
 
 INCLUDE_ASM("game/nonmatchings/hud", func_800CE388);
 
-INCLUDE_RODATA("game/nonmatchings/hud", D_8006DCB8);
+/* the panel's texture rectangle (u, v, w, h) */
+const RECT SCORE_TALLY_PANEL_UV = { 0, 0xA0, 0x7F, 0x1F };
 
-extern RECT D_8006DCB8; /* the panel's texture rectangle (u, v, w, h) */
-
-void drawSemiTransQuad(u_long *ot, RECT *rect, RECT *uv, u16 clut);
+void drawSemiTransQuad(u_long *ot, RECT *rect, const RECT *uv, u16 clut);
 
 /* The rectangle of the tally's panel, whose x and y are its centre. */
 static inline RECT getPanelRect(ScoreTally *this) {
@@ -1330,13 +1371,11 @@ void ScoreTally_drawPanel(ScoreTally *this, u_long *ot) {
     RECT rect = getPanelRect(this);
 
     box = rect;
-    drawSemiTransQuad(ot, &box, &D_8006DCB8, 0x7BBB);
+    drawSemiTransQuad(ot, &box, &SCORE_TALLY_PANEL_UV, 0x7BBB);
 }
 
-INCLUDE_RODATA("game/nonmatchings/hud", SCORE_TALLY_DECIMAL_PLACES);
-
 /* 100000 down to 1, then 0: the decimal places of the tally's numbers (ScoreTally_drawNumber). */
-extern s32 SCORE_TALLY_DECIMAL_PLACES[];
+const s32 SCORE_TALLY_DECIMAL_PLACES[] = { 100000, 10000, 1000, 100, 10, 1, 0 };
 
 /* Draws a number of the tally, value (at most 999999), from rect's x and y, a digit after the other and rect->w
  * further right each: one POLY_FT4 per digit of the HUD texture, leading zeros skipped. Digits are 8 x 10 at v 0x6B
@@ -1346,7 +1385,7 @@ void ScoreTally_drawNumber(ScoreTally *this, u_long *ot, RECT *rect, s32 value) 
     s32 clamp = 999999;
     s32 number;
     s32 started;
-    s32 *places;
+    const s32 *places;
     s32 place;
     s32 step;
     s32 height;
@@ -1408,14 +1447,15 @@ void ScoreTally_drawNumber(ScoreTally *this, u_long *ot, RECT *rect, s32 value) 
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/hud", D_8006DCDC);
+const CVECTOR SEMI_TRANS_RECT_COLOR = { 0xF0, 0, 0x28, 0 };
 
-/* Draws rect as a semi-transparent flat quad (POLY_F4) of D_8006DCDC's color, red (0xF0, 0, 0x28). */
+/* Draws rect as a semi-transparent flat quad (POLY_F4) of SEMI_TRANS_RECT_COLOR, red (0xF0, 0, 0x28). */
 INCLUDE_ASM("game/nonmatchings/hud", drawSemiTransRect);
 
-INCLUDE_RODATA("game/nonmatchings/hud", D_8006DCE0);
-INCLUDE_RODATA("game/nonmatchings/hud", D_8006DCE4);
-INCLUDE_RODATA("game/nonmatchings/hud", D_8006DCE8);
+/* func_800CEEDC's initializers: two sizes and a sprite's u, v (0x48, 0xC0) and clut */
+const DVECTOR D_8006DCE0 = { 0x68, 0x14 };
+const DVECTOR D_8006DCE4 = { 0x70, 0x18 };
+const u16 D_8006DCE8[2] = { 0xC048, 0x7BFB };
 
 INCLUDE_ASM("game/nonmatchings/hud", func_800CEEDC);
 
@@ -1433,7 +1473,7 @@ void drawSemiTransSprite(u_long *ot, RectWords *rect, u32 *uvClut) {
 }
 
 /* Draws a semi-transparent textured quad over rect (tpage 0x1E) from the texture rectangle uv with clut. */
-void drawSemiTransQuad(u_long *ot, RECT *rect, RECT *uv, u16 clut) {
+void drawSemiTransQuad(u_long *ot, RECT *rect, const RECT *uv, u16 clut) {
     POLY_FT4 *poly = allocPolyFT4();
 
     /* the color with the code, in one word */
@@ -1572,10 +1612,14 @@ typedef struct GlyphShard {
 } GlyphShard; /* size 0x94 */
 
 /* the corners of a glyph's 8x8 square around its center: a shard is three of them, 0-2 or 1-3 */
-extern VECTOR GLYPH_SHARD_CORNERS[4];
-extern EntityVtable GLYPH_SHARD_VTABLE;
+extern const EntityVtableData GLYPH_SHARD_VTABLE;
 
-INCLUDE_RODATA("game/nonmatchings/hud", GLYPH_SHARD_CORNERS);
+const VECTOR GLYPH_SHARD_CORNERS[4] = {
+    { -4, -4, 0, 0 },
+    { 4, -4, 0, 0 },
+    { -4, 4, 0, 0 },
+    { 4, 4, 0, 0 },
+};
 
 GlyphShard *GlyphShard_init(GlyphShard *this, Vec3 *position, VECTOR *corners, u8 (*uv)[2]);
 
@@ -1621,7 +1665,7 @@ GlyphShard *GlyphShard_init(GlyphShard *this, Vec3 *position, VECTOR *corners, u
     s32 z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &GLYPH_SHARD_VTABLE;
+    this->entity.vtable = &GLYPH_SHARD_VTABLE.entries;
     random = &RANDOM;
     for (i = 0; i < 3; i++) {
         setCorner(&this->corners[i], &corners[i]);
@@ -1763,22 +1807,107 @@ void addFontTpage(u_long *ot) {
     AddPrim(ot, allocDrTpageMode(0, 0, 30));
 }
 
-INCLUDE_RODATA("game/nonmatchings/hud", GLYPH_SHARD_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/hud", SCORE_TALLY_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/hud", CONTINUE_PROMPT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/hud", BATTLE_MESSAGE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/hud", EVOLUTION_MESSAGE_PALETTES);
-INCLUDE_RODATA("game/nonmatchings/hud", STR_READY_FIGHT);
-INCLUDE_RODATA("game/nonmatchings/hud", STR_NEW_CHALLENGER);
-INCLUDE_RODATA("game/nonmatchings/hud", STR_EVOLUTION);
-INCLUDE_RODATA("game/nonmatchings/hud", STR_KO);
-INCLUDE_RODATA("game/nonmatchings/hud", STR_YOU_WIN);
-INCLUDE_RODATA("game/nonmatchings/hud", STR_YOU_LOSE);
-INCLUDE_RODATA("game/nonmatchings/hud", STR_1P_WIN);
-INCLUDE_RODATA("game/nonmatchings/hud", STR_2P_WIN);
-INCLUDE_RODATA("game/nonmatchings/hud", STR_TIME_UP);
-INCLUDE_RODATA("game/nonmatchings/hud", STR_DRAW_GAME);
-INCLUDE_RODATA("game/nonmatchings/hud", STR_DOUBLE_KO);
-INCLUDE_RODATA("game/nonmatchings/hud", STR_GAME_OVER);
-INCLUDE_RODATA("game/nonmatchings/hud", STR_DEMONSTRATION);
-INCLUDE_RODATA("game/nonmatchings/hud", BATTLE_MESSAGE_LAYOUTS);
+const EntityVtableData GLYPH_SHARD_VTABLE = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, GlyphShard_tick),
+        VTABLE_ENTRY(0, GlyphShard_draw),
+        VTABLE_ENTRY(0, GlyphShard_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData SCORE_TALLY_VTABLE = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, ScoreTally_tick),
+        VTABLE_ENTRY(0, ScoreTally_draw),
+        VTABLE_ENTRY(0, ScoreTally_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData CONTINUE_PROMPT_VTABLE = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, ContinuePrompt_tick),
+        VTABLE_ENTRY(0, ContinuePrompt_draw),
+        VTABLE_ENTRY(0, ContinuePrompt_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData BATTLE_MESSAGE_VTABLE = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, BattleMessage_tick),
+        VTABLE_ENTRY(0, BattleMessage_draw),
+        VTABLE_ENTRY(0, BattleMessage_destroy),
+    },
+    VTABLE_END,
+};
+const s8 EVOLUTION_MESSAGE_PALETTES[CHARACTER_COUNT] = {
+    1, 1, 2, 1, 2, 2, 0, 2, 2, 2, 0, 0,
+    2, 2, 0, 0, 0, 2, 0, 2, 0, 1, 0, 0,
+};
+#if VERSION_JP
+const char STR_READY_FIGHT[] = "READY? FIGHT!";
+#else
+const char STR_READY_FIGHT[] = "READY? RUMBLE!";
+#endif
+const char STR_NEW_CHALLENGER[] = " HERE COMES\n      A NEW\nCHALLENGER!";
+#if VERSION_JP
+const char STR_EVOLUTION[] = "EVOLUTION_";
+#else
+const char STR_EVOLUTION[] = "DIGIVOLUTION_";
+#endif
+const char STR_KO[] = "KO";
+const char STR_YOU_WIN[] = "YOU WIN!";
+const char STR_YOU_LOSE[] = "YOU LOSE";
+const char STR_1P_WIN[] = "1P WIN!";
+const char STR_2P_WIN[] = "2P WIN!";
+const char STR_TIME_UP[] = "TIME UP";
+#if VERSION_JP
+const char STR_DRAW_GAME[] = "DRAW GAME";
+#else
+const char STR_DRAW_GAME[] = "DRAW";
+#endif
+const char STR_DOUBLE_KO[] = "DOUBLE KO";
+const char STR_GAME_OVER[] = "GAME OVER";
+#if VERSION_JP
+const char STR_DEMONSTRATION[] = "DEMONSTRATION";
+#else
+const char STR_DEMONSTRATION[] = "DEMO";
+#endif
+
+const BattleMessageLayout BATTLE_MESSAGE_LAYOUTS[] = {
+#if VERSION_JP
+    { 32, 192, (u8 *)STR_READY_FIGHT },
+#else
+    { 32, 224, (u8 *)STR_READY_FIGHT },
+#endif
+    { 24, 264, (u8 *)STR_NEW_CHALLENGER },
+#if VERSION_JP
+    { 24, 240, (u8 *)STR_EVOLUTION },
+#else
+    { 20, 260, (u8 *)STR_EVOLUTION },
+#endif
+    { 64, 128, (u8 *)STR_KO },
+    { 32, 240, (u8 *)STR_YOU_WIN },
+    { 32, 240, (u8 *)STR_YOU_LOSE },
+    { 32, 208, (u8 *)STR_1P_WIN },
+    { 32, 208, (u8 *)STR_2P_WIN },
+    { 32, 208, (u8 *)STR_TIME_UP },
+#if VERSION_JP
+    { 32, 272, (u8 *)STR_DRAW_GAME },
+#else
+    { 32, 128, (u8 *)STR_DRAW_GAME },
+#endif
+    { 32, 272, (u8 *)STR_DOUBLE_KO },
+    { 32, 272, (u8 *)STR_GAME_OVER },
+#if VERSION_JP
+    { 20, 260, (u8 *)STR_DEMONSTRATION },
+#else
+    { 28, 112, (u8 *)STR_DEMONSTRATION },
+#endif
+};

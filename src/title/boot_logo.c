@@ -58,7 +58,7 @@ typedef struct BootLogoTask {
 
 #define BOOT_LOGO_TASK_PRIORITY 0x2000
 
-extern TaskVtable BOOT_LOGO_TASK_VTABLE;
+extern const TickTaskVtableData BOOT_LOGO_TASK_VTABLE;
 
 /* the buttons that skip the boot logo: Start, circle and cross in Japan, Start and any of the four in the
  * US */
@@ -69,11 +69,9 @@ extern TaskVtable BOOT_LOGO_TASK_VTABLE;
 #endif
 
 /* the keys of the fade in, the last one at index 3 */
-extern BootLogoKey BOOT_LOGO_KEYS[];
+extern const BootLogoKey BOOT_LOGO_KEYS[];
 
 void drawBootLogo(u_long *ot, s32 index, u8 level);
-
-INCLUDE_RODATA("title/nonmatchings/boot_logo", D_800643E0);
 
 /* Constructs the boot logo task in memory (context unused): the fade in starts at the first key, the display
  * goes to 640 by 480, vsync mode 0 and black, and title/bootlogo.tim is uploaded to VRAM. */
@@ -83,7 +81,7 @@ struct Task *bootLogoTaskInit(void *memory, struct SystemContext *context) {
     u32 *tims;
 
     taskInit(&this->task, BOOT_LOGO_TASK_PRIORITY, "Boot Logo");
-    this->task.vtable = &BOOT_LOGO_TASK_VTABLE;
+    this->task.vtable = &BOOT_LOGO_TASK_VTABLE.entries.task;
     this->state = BOOT_LOGO_STATE_KEYS;
     this->key = 0;
     this->frame = 0;
@@ -113,8 +111,8 @@ void BootLogoTask_tick(BootLogoTask *this) {
 
     switch (this->state) {
     case BOOT_LOGO_STATE_KEYS: {
-        BootLogoKey *from = &BOOT_LOGO_KEYS[this->key];
-        BootLogoKey *to = &BOOT_LOGO_KEYS[this->key + 1];
+        const BootLogoKey *from = &BOOT_LOGO_KEYS[this->key];
+        const BootLogoKey *to = &BOOT_LOGO_KEYS[this->key + 1];
 
         level = from->level + (to->level - from->level) * this->frame / to->frames;
         unk3 = from->unk3 + (to->unk3 - from->unk3) * this->frame / to->frames;
@@ -220,6 +218,26 @@ void BootLogoTask_update(TickTask *this, s32 arg) {
     this->vtable->tick.func((u8 *)this + this->vtable->tick.delta, arg);
 }
 
-INCLUDE_RODATA("title/nonmatchings/boot_logo", BOOT_LOGO_TASK_VTABLE);
-INCLUDE_RODATA("title/nonmatchings/boot_logo", BOOT_LOGO_SPRITES);
-INCLUDE_RODATA("title/nonmatchings/boot_logo", BOOT_LOGO_KEYS);
+const TickTaskVtableData BOOT_LOGO_TASK_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            { 0, 0, BootLogoTask_destroy },
+            { 0, 0, BootLogoTask_update },
+            { 0, 0, taskSurvives },
+        },
+        { 0, 0, BootLogoTask_tick },
+    },
+    VTABLE_END,
+};
+
+const BootLogoSprite BOOT_LOGO_SPRITES[] = {
+    { 0xE8, 0x98, 0xB0, 0xB0, 0, 0, 0x280, 0xFF },
+};
+
+const BootLogoKey BOOT_LOGO_KEYS[] = {
+    { 0, 0, 0 },
+    { 0x3C, 0x80, 0 },
+    { 0xB4, 0x80, 0 },
+    { 0x3C, 0, 0x80 },
+};

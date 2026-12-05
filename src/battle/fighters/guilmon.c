@@ -9,27 +9,27 @@
 #include "engine/gfx/camera.h"
 #include "engine/math/matrix.h"
 
-extern SVECTOR D_80068B8C[];
+extern const SVECTOR GUILMON_SPECIAL2_HITBOX_CORNERS[];
 
 
-extern FaceEntry GUILMON_FACES[];
-extern VtableEntry GUILMON_SPECIAL2_HITBOX_HIT_VTABLE[];
-extern EntityVtable GUILMON_SPECIAL2_HITBOX_VTABLE;
-extern VtableEntry GUILMON_SPECIAL1_HITBOX_HIT_VTABLE[];
-extern EntityVtable GUILMON_SPECIAL1_HITBOX_VTABLE;
-extern EntityVtable GUILMON_VTABLE;
+extern const FaceEntry GUILMON_FACES[];
+extern const VtableEntry GUILMON_SPECIAL2_HITBOX_HIT_VTABLE[];
+extern const EntityVtableData GUILMON_SPECIAL2_HITBOX_VTABLE;
+extern const VtableEntry GUILMON_SPECIAL1_HITBOX_HIT_VTABLE[];
+extern const EntityVtableData GUILMON_SPECIAL1_HITBOX_VTABLE;
+extern const FighterVtableData GUILMON_VTABLE;
 
 /* Builds Guilmon: a Fighter with its own vtable and faces. */
 Fighter *Guilmon_init(Fighter *this) {
     Fighter_init(this);
-    this->entity.vtable = &GUILMON_VTABLE;
+    this->entity.vtable = &GUILMON_VTABLE.entries.entity;
     Fighter_setFaceTable(this, GUILMON_FACES);
     return this;
 }
 
 /* Guilmon's destructor. */
 void Guilmon_destroy(Entity *this, s32 flags) {
-    this->vtable = &GUILMON_VTABLE;
+    this->vtable = &GUILMON_VTABLE.entries.entity;
     Fighter_destroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -301,7 +301,7 @@ typedef struct GuilmonSpecial2Hitbox {
 
 GuilmonSpecial2Hitbox *GuilmonSpecial2Hitbox_init(GuilmonSpecial2Hitbox *this, Fighter *fighter, Vec3 *position,
                                                  VECTOR *velocity, Fight *list);
-extern VECTOR GUILMON_SPECIAL2_HITBOX_OFFSET;
+extern const VECTOR GUILMON_SPECIAL2_HITBOX_OFFSET;
 
 /* Spawns the special move 2's hitbox at the fighter's point 16 (moved by GUILMON_SPECIAL2_HITBOX_OFFSET), flying
  * forward at 80 per frame. Its velocity's z is air (1 from airSpecial2). The top of the fighter, 64 forward, is
@@ -344,7 +344,7 @@ GuilmonSpecial1Hitbox *GuilmonSpecial1Hitbox_init(GuilmonSpecial1Hitbox *this, F
     base = &this->base.base;
     Hit_init(base, fighter, 0x5A81E00, (Vec3 *)velocity, 3);
     this->base.base.vtable = GUILMON_SPECIAL1_HITBOX_HIT_VTABLE;
-    this->base.entity.vtable = &GUILMON_SPECIAL1_HITBOX_VTABLE;
+    this->base.entity.vtable = &GUILMON_SPECIAL1_HITBOX_VTABLE.entries;
     CollisionSphere_init(&this->base.part, position, 0x80, base);
 
     vx = velocity->vx << 6;
@@ -430,7 +430,7 @@ void GuilmonSpecial1Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
     this->base.vtable = GUILMON_SPECIAL1_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &GUILMON_SPECIAL1_HITBOX_VTABLE;
+    this->entity.vtable = &GUILMON_SPECIAL1_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -662,7 +662,7 @@ GuilmonSpecial2Hitbox *GuilmonSpecial2Hitbox_init(GuilmonSpecial2Hitbox *this, F
     Hit_init(base, fighter, 0x85AC1B00, (Vec3 *)velocity, 0);
     part = &this->base.part;
     this->base.base.vtable = GUILMON_SPECIAL2_HITBOX_HIT_VTABLE;
-    this->base.entity.vtable = &GUILMON_SPECIAL2_HITBOX_VTABLE;
+    this->base.entity.vtable = &GUILMON_SPECIAL2_HITBOX_VTABLE.entries;
     CollisionSphere_init(part, position, 0x60, base);
 
     offset = GUILMON_SPECIAL2_HITBOX_OFFSET;
@@ -721,7 +721,7 @@ void GuilmonSpecial2Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
     this->base.vtable = GUILMON_SPECIAL2_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &GUILMON_SPECIAL2_HITBOX_VTABLE;
+    this->entity.vtable = &GUILMON_SPECIAL2_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -871,7 +871,7 @@ void GuilmonSpecial2Hitbox_draw(GuilmonSpecial2Hitbox *this, Camera *camera) {
     MatrixWords m;
     SVECTOR corners[4];
     PolyFT4Shape shape;
-    SVECTOR *new_var7;
+    const SVECTOR *new_var7;
     PolyGT4Shape shape2;
     int new_var5;
     MATRIX *mat;
@@ -945,11 +945,11 @@ void GuilmonSpecial2Hitbox_draw(GuilmonSpecial2Hitbox *this, Camera *camera) {
     ((u8 *)(&shape.uv2))[1] = 0xFF;
     ((u8 *)(&shape.uv3))[1] = 0xFF;
     shape.color = 0x808080;
-    shape.corners[0] = &D_80068B8C[0];
-    shape.corners[1] = &D_80068B8C[1];
-    new_var7 = &D_80068B8C[2];
+    shape.corners[0] = &GUILMON_SPECIAL2_HITBOX_CORNERS[0];
+    shape.corners[1] = &GUILMON_SPECIAL2_HITBOX_CORNERS[1];
+    new_var7 = &GUILMON_SPECIAL2_HITBOX_CORNERS[2];
     shape.corners[2] = new_var7;
-    shape.corners[3] = &D_80068B8C[3];
+    shape.corners[3] = &GUILMON_SPECIAL2_HITBOX_CORNERS[3];
     shape.clut = ((this->unk88 + 0xF8) << 6) | ((0x1C0 >> 4) & 0x3f);
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift + 1);
 
@@ -1121,19 +1121,102 @@ void GuilmonSpecial2Hitbox_draw(GuilmonSpecial2Hitbox *this, Camera *camera) {
 }
 
 
-INCLUDE_RODATA("game/nonmatchings/fighters/guilmon", D_80068B1C);
-INCLUDE_RODATA("game/nonmatchings/fighters/guilmon", D_80068B24);
-INCLUDE_RODATA("game/nonmatchings/fighters/guilmon", D_80068B2C);
-INCLUDE_RODATA("game/nonmatchings/fighters/guilmon", D_80068B34);
-INCLUDE_RODATA("game/nonmatchings/fighters/guilmon", D_80068B3C);
-INCLUDE_RODATA("game/nonmatchings/fighters/guilmon", D_80068B44);
-INCLUDE_RODATA("game/nonmatchings/fighters/guilmon", D_80068B4C);
-INCLUDE_RODATA("game/nonmatchings/fighters/guilmon", D_80068B5C);
-INCLUDE_RODATA("game/nonmatchings/fighters/guilmon", GUILMON_FACES);
-INCLUDE_RODATA("game/nonmatchings/fighters/guilmon", GUILMON_SPECIAL2_HITBOX_OFFSET);
-INCLUDE_RODATA("game/nonmatchings/fighters/guilmon", D_80068B8C);
-INCLUDE_RODATA("game/nonmatchings/fighters/guilmon", GUILMON_SPECIAL2_HITBOX_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/guilmon", GUILMON_SPECIAL2_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/guilmon", GUILMON_SPECIAL1_HITBOX_HIT_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/guilmon", GUILMON_SPECIAL1_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/guilmon", GUILMON_VTABLE);
+/* Guilmon's faces (Fighter_setFace): for each, the frame buffer rectangles it copies and where to. */
+const RECT D_80068B1C = { 0x160, 0, 8, 32 };
+const RECT D_80068B24 = { 0x140, 0xFA, 16, 1 };
+const RECT D_80068B2C = { 0x14C, 0x40, 8, 32 };
+const RECT D_80068B34 = { 0x140, 0xE8, 16, 1 };
+const RECT D_80068B3C = { 0x144, 0x40, 8, 32 };
+const RECT D_80068B44 = { 0x140, 0xE7, 16, 1 };
+const FaceMove D_80068B4C[] = { { &D_80068B1C, &D_80068B2C }, { &D_80068B24, &D_80068B34 } };
+const FaceMove D_80068B5C[] = { { &D_80068B1C, &D_80068B3C }, { &D_80068B24, &D_80068B44 } };
+const FaceEntry GUILMON_FACES[] = { { D_80068B4C, 2 }, { D_80068B5C, 2 } };
+
+/* where the special move 2's hitbox starts from the fighter's point 16 (Guilmon_spawnSpecial2Hitbox) */
+const VECTOR GUILMON_SPECIAL2_HITBOX_OFFSET = { 0, 0x80, 0, 0x1000 };
+
+/* the corners of a 200 by 200 square around the origin (the special move 2's hitbox's draw) */
+const SVECTOR GUILMON_SPECIAL2_HITBOX_CORNERS[4] = {
+    { -100, -100, 0, 0x1000 },
+    { 100, -100, 0, 0x1000 },
+    { -100, 100, 0, 0x1000 },
+    { 100, 100, 0, 0x1000 },
+};
+
+const VtableEntry GUILMON_SPECIAL2_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, GuilmonSpecial2Hitbox_hit),
+    VTABLE_ENTRY(-0x18, GuilmonSpecial2Hitbox_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData GUILMON_SPECIAL2_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, GuilmonSpecial2Hitbox_tick),
+        VTABLE_ENTRY(0, GuilmonSpecial2Hitbox_draw),
+        VTABLE_ENTRY(0, GuilmonSpecial2Hitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry GUILMON_SPECIAL1_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(-0x18),
+    VTABLE_ENTRY(-0x18, GuilmonSpecial1Hitbox_hit),
+    VTABLE_ENTRY(-0x18, GuilmonSpecial1Hitbox_destroy),
+    VTABLE_END,
+};
+
+const EntityVtableData GUILMON_SPECIAL1_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, GuilmonSpecial1Hitbox_tick),
+        VTABLE_ENTRY(0, GuilmonSpecial1Hitbox_draw),
+        VTABLE_ENTRY(0, GuilmonSpecial1Hitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const FighterVtableData GUILMON_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, Fighter_tick),
+            VTABLE_ENTRY(0, Fighter_draw),
+            VTABLE_ENTRY(0, Guilmon_destroy),
+        },
+        VTABLE_ENTRY(0, Fighter_endMove),
+        VTABLE_ENTRY(0, Fighter_hitOpponent),
+        VTABLE_ENTRY(0, Fighter_handleInput),
+        VTABLE_ENTRY(0, Fighter_intro),
+        VTABLE_ENTRY(0, Fighter_getUp),
+        VTABLE_ENTRY(0, Fighter_walkLeft),
+        VTABLE_ENTRY(0, Fighter_walkRight),
+        VTABLE_ENTRY(0, Fighter_dashLeft),
+        VTABLE_ENTRY(0, Fighter_dashRight),
+        VTABLE_ENTRY(0, Fighter_jump),
+        VTABLE_ENTRY(0, Fighter_crouch),
+        VTABLE_ENTRY(0, Fighter_guard),
+        VTABLE_ENTRY(0, Fighter_crouchGuard),
+        VTABLE_ENTRY(0, Fighter_dizzy),
+        VTABLE_ENTRY(0, Fighter_flinch),
+        VTABLE_ENTRY(0, Fighter_airFlinch),
+        VTABLE_ENTRY(0, Fighter_attack1),
+        VTABLE_ENTRY(0, Guilmon_attack2),
+        VTABLE_ENTRY(0, Guilmon_attack3),
+        VTABLE_ENTRY(0, Fighter_upAttack),
+        VTABLE_ENTRY(0, Fighter_dashAttack),
+        VTABLE_ENTRY(0, Fighter_crouchAttack),
+        VTABLE_ENTRY(0, Guilmon_throw),
+        VTABLE_ENTRY(0, Guilmon_special1),
+        VTABLE_ENTRY(0, Guilmon_special2),
+        VTABLE_ENTRY(0, Fighter_special3),
+        VTABLE_ENTRY(0, Fighter_airSpecial3),
+        VTABLE_ENTRY(0, Fighter_airAttack),
+        VTABLE_ENTRY(0, Fighter_airUpAttack),
+        VTABLE_ENTRY(0, Fighter_airSideAttack),
+        VTABLE_ENTRY(0, Guilmon_airSpecial1),
+        VTABLE_ENTRY(0, Guilmon_airSpecial2),
+    },
+    VTABLE_END,
+};

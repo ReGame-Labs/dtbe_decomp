@@ -69,3 +69,6 @@ st07_spawnGoalEffect st07_spawnGoalMark
 # the goal's motion: goalPoints[1] swings about [0] more widely as the hits add up, [2] eases to it and is put on
 # mesh node 0's local matrix; node 5 turns with the frames
 func_800D4140 st07_moveGoal
+# the .data, in C since rx1
+D_800D5E24 ST07_BOARD_TOP_POINTS
+D_800D5E64 ST07_BOARD_BOTTOM_POINTS

@@ -33,7 +33,8 @@ s32 initCdfs(s32 noInit) {
 void skipCdfsHook(void) {
 }
 
-INCLUDE_RODATA("main/nonmatchings/cd/cdfs", STR_CDFS_INVALID_VFS_FILE);
+const char STR_CDFS_INVALID_VFS_FILE[] = "CDFS: Invalid VFS file.\n";
+const char STR_CDFS_VFS_MOUNTED[] = "CDFS: VFS has been mounted on %s\n";
 
 /* Mounts the VFS archive whose table is read into table on path. Returns
  * it, VFS_FULL when all are in use or VFS_TAKEN when path has one. */
@@ -58,7 +59,7 @@ Vfs *mountVfs(char *path, VfsEntry *table, VfsInfo *info) {
     }
     vfsLoadTable(vfs, table, info);
     nodePoolPushBack(&CDFS.vfs, &vfs->link);
-    LOG_PRINT("CDFS: VFS has been mounted on %s\n", vfs->mountPoint);
+    LOG_PRINT(STR_CDFS_VFS_MOUNTED, vfs->mountPoint);
     return vfs;
 }
 

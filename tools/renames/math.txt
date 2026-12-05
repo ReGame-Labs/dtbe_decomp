@@ -112,3 +112,4 @@ func_80037010 mersenneTwisterGenerate
 func_800371E8 mersenneTwisterInit
 func_800371F8 mersenneTwisterSeed
 D_8005EE6C RANDOM
+D_80010928 STR_VEC_PRINT_FORMAT

@@ -39,7 +39,7 @@ void swapTwoWords(u32 *a, u32 *b) {
 
 /* Sets out to m in, translation included, in is a VECTOR: the macros of one
  * turn of matrixTransformVecs's loop. */
-void matrixTransformVec(MATRIX *m, VECTOR *out, VECTOR *in) {
+void matrixTransformVec(MATRIX *m, VECTOR *out, const VECTOR *in) {
     gte_loadRotTransFixed(m);
     gte_transformLongVec(in, out);
 }

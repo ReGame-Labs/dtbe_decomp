@@ -82,8 +82,8 @@ void getCellPosition(DVECTOR *pos, s32 x, s32 y, s32 cell);
 void drawGridBackdrop(u_long *ot, s32 x, s32 y);
 void drawScrollingStrip(u_long *ot, s32 x, s32 y, s32 frame);
 void drawSelectSideStrips(u_long *ot, s32 frame);
-/* scrolls drawSingleFightSideStrips' strips, 0 to 0x9F */
-extern s32 SINGLE_FIGHT_STRIP_SCROLL;
+/* scrolls drawSingleFightSideStrips' strips, 0 to 0x9F (.bss: a static, which g++ leaves out of .data) */
+static s32 SINGLE_FIGHT_STRIP_SCROLL;
 void drawSingleFightSideStrips(u_long *ot, s32 frame);
 void drawCharacterPortrait(u_long *ot, s32 x, s32 y, s32 index, s32 side);
 void drawLeftPlateShade(u_long *ot, s32 x, s32 y);
@@ -530,7 +530,11 @@ s32 CharacterSelectTask_isBackedOut(CharacterSelectTask *task) {
     return task->backedOut;
 }
 
-extern s32 D_8007B230;
+/* read by CharacterSelectTask_checkChallenger, never written: always 0 */
+s32 D_8007B230 = 0;
+/* set by characterSelectTaskInit when a pickable character's cell is in the evolutions' row (15 on); gates the
+ * L1/R1 tamer choice */
+s32 EVOLVED_ROW_PICKABLE = 0;
 
 /* A challenger joins by Start on the pad of a side no player is picking: side 0 joins on Agumon (Gabumon when
  * side 1 has Agumon), side 1 on V-mon (Wormmon when side 0 has V-mon), unless D_8007B230 is set. Returns

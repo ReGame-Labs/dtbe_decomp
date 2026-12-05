@@ -17,6 +17,13 @@ typedef struct SoundFileVtable {
     /* 0x10 */ VtableEntry destroy; /* (SoundFile *, s32 flags) */
 } SoundFileVtable;
 
+/* a SoundFile virtual table as defined in C: the entries its objects point at, then the zero entry g++ ends a
+ * virtual table with */
+typedef struct SoundFileVtableData {
+    /* 0x00 */ SoundFileVtable entries;
+    /* 0x18 */ VtableEntry end;
+} SoundFileVtableData;
+
 /* A sound file loaded from /sound, kept in one of the lists of SoundControl:
  * a VAB (the .vh header and the .vb samples) or a .sep sequence. */
 typedef struct SoundFile {
@@ -24,7 +31,7 @@ typedef struct SoundFile {
     /* 0x08 */ s32 id;
     /* 0x0C */ void *data;
     /* 0x10 */ s32 resident; /* never unloaded to make room */
-    /* 0x14 */ SoundFileVtable *vtable;
+    /* 0x14 */ const SoundFileVtable *vtable;
 } SoundFile;
 
 /* the most files of each kind SoundControl keeps loaded */
@@ -40,15 +47,21 @@ typedef struct SoundControlVtable {
     /* 0x00 */ VtableEntry unused;
     /* 0x08 */ VtableEntry destroy;  /* soundControlDestroy */
     /* 0x10 */ VtableEntry update;   /* soundControlUpdate */
-    /* 0x18 */ VtableEntry survives; /* taskSurvives */
+    /* 0x18 */ VtableEntryS32 survives; /* taskSurvives */
 } SoundControlVtable;
+
+/* SOUND_CONTROL_VTABLE as defined in C: its entries, then the zero entry g++ ends a virtual table with */
+typedef struct SoundControlVtableData {
+    /* 0x00 */ SoundControlVtable entries;
+    /* 0x20 */ VtableEntry end;
+} SoundControlVtableData;
 
 /* The sound task: the loaded VABs and sequences and the master volume. It is
  * a Task (engine/task/task.h) whose virtual table is a SoundControlVtable, so
  * the Task's fields before the virtual table pointer are only bytes here. */
 typedef struct SoundControl {
     /* 0x00 */ u8 task[0x1C]; /* the Task fields before its vtable */
-    /* 0x1C */ SoundControlVtable *vtable;
+    /* 0x1C */ const SoundControlVtable *vtable;
     /* 0x20 */ void *sdf; /* /sound/digimon.sdf */
     /* 0x24 */ s32 unk24;
     /* 0x28 */ s32 trackCount; /* of the XA audio */
@@ -92,10 +105,10 @@ typedef struct SoundControl {
 #define SOUND_BURST 0x4D
 
 /* the virtual tables of the VAB, the .sep and the base SoundFile */
-extern struct SoundFileVtable VAB_FILE_VTABLE;
-extern struct SoundFileVtable SEP_FILE_VTABLE;
-extern struct SoundFileVtable SOUND_FILE_VTABLE;
-extern struct SoundControlVtable SOUND_CONTROL_VTABLE;
+extern const struct SoundFileVtableData VAB_FILE_VTABLE;
+extern const struct SoundFileVtableData SEP_FILE_VTABLE;
+extern const struct SoundFileVtableData SOUND_FILE_VTABLE;
+extern const struct SoundControlVtableData SOUND_CONTROL_VTABLE;
 
 /* the game's sound task */
 extern struct SoundControl SOUND_CONTROL;

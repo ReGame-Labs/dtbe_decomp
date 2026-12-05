@@ -135,6 +135,14 @@ Look at the C around you and write the same way:
 - The game's code uses the types of `include/common.h` (`s8`, `u8`, `s16`,
   `u16`, `s32`, `u32`) and the SDK's where it talks to the SDK (`RECT`,
   `SVECTOR`, `CdlLOC`).
+- String literals hold the game's text as it reads, in UTF-8
+  (`"たまいれゲーム"`): the build turns their Japanese text into the game's
+  Shift JIS (`tools/sjis_literals.py`).
+- A file's `.data` is C, in the game's order. A pointer in it reaches its
+  string or table through a global of the symbol's name (`extern const
+  char PATH_CREDIT_TXT[] = "/credit.txt";`), defined where the object's
+  `.rodata` has it: a bare literal's relocation would point into the
+  section, and objdiff would not pair it with the symbol.
 - Struct fields keep their offset in a comment, and the fields that aren't
   understood yet are named by it (`/* 0x1C */ s32 unk1C;`).
 - A C++ class (`src/engine/menu/stepper.cpp`, `src/engine/debug/system_menu.cpp`)

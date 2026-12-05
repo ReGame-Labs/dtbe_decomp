@@ -50,15 +50,17 @@ segments:
     align: 4
     subalign: 4
     subsegments:
-      - [0x0, .rodata, boot_logo]
+      # the overlay's own first word (3; see movie.yaml)
+      - [0x0, rodata, header]
+      - [0x4, .rodata, boot_logo]
       - [0x74, .rodata, main_menu]
       - [0x1F8, .rodata, ranking]
-      - [0x3C0, .rodata, name_entry]
+      - [0x2A4, .rodata, name_entry]
       - [0x490, .rodata, credits]
       - [0x4F8, .rodata, option]
       - [0xA94, .rodata, memory_card]
       - [0x102C, .rodata, guide]
-      - [0x1710, .rodata, title_chara]
+      - [0x1670, .rodata, title_chara]
       - [0x1738, .rodata, title_logo]
       - [0x18B8, .rodata, chara_select]
       - [0x2378, .rodata, digifont]
@@ -76,11 +78,15 @@ segments:
       - [0xFBC8, cpp, chara_select]
       - [0x153C8, c, digifont]
       - [0x15FA4, c, zascii_printer]
-      - [0x1618C, data, name_entry]
-      - [0x161F4, data, credits]
-      - [0x161F8, data, option]
-      - [0x161FC, data, memory_card]
-      - [0x16208, data, guide]
-      - [0x16214, data, title_chara]
-      - [0x16264, data, chara_select]
+      - [0x1618C, .data, name_entry]
+      - [0x161F4, .data, credits]
+      - [0x161F8, .data, option]
+      - [0x161FC, .data, memory_card]
+      - [0x16208, .data, guide]
+      - [0x16214, .data, title_chara]
+      - [0x16264, .data, chara_select]
+      # the file keeps the .bss as zeros: main_menu's, title_logo's and chara_select's statics
+      - { start: 0x1626C, type: .bss, vram: 0x8007A62C, name: main_menu }
+      - { start: 0x16274, type: .bss, vram: 0x8007A634, name: title_logo }
+      - { start: 0x1627C, type: .bss, vram: 0x8007A63C, name: chara_select }
   - [0x16280]

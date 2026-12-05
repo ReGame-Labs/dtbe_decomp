@@ -48,7 +48,7 @@ typedef struct SideHud {
     /* 0x74 */ s32 pulse;   /* 0x80 to 0x100 by 8 */
 } SideHud;
 
-extern EntityVtable SIDE_HUD_VTABLE;
+extern const EntityVtableData SIDE_HUD_VTABLE;
 
 void sideGaugeInit(SideGauge *this, s32 value, s32 unkC);
 void hitCounterClear(HitCounter *counter);
@@ -80,7 +80,7 @@ SideHud *SideHud_init(SideHud *this, BattleSide *owner, s32 side, s32 unk48) {
     s32 character;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &SIDE_HUD_VTABLE;
+    this->entity.vtable = &SIDE_HUD_VTABLE.entries;
     fighter = owner->current;
     lifeMax = getLifeMaxInline(owner);
     sideGaugeInit(&this->life, getLifeInline(owner), lifeMax > 0x10000 ? 0x10000 : lifeMax);
@@ -467,10 +467,8 @@ void SideHud_drawTimer(SideHud *this, u_long *ot, s32 x, s32 y) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/side_hud", SIDE_HUD_DECIMAL_PLACES);
-
 /* 100000 down to 1, then 0: the decimal places of the score (SideHud_drawScore). */
-extern s32 SIDE_HUD_DECIMAL_PLACES[];
+const s32 SIDE_HUD_DECIMAL_PLACES[] = { 100000, 10000, 1000, 100, 10, 1, 0 };
 
 /* The smaller of a and b. */
 static inline s32 min(s32 a, s32 b) {
@@ -489,7 +487,7 @@ void SideHud_drawScore(SideHud *this, u_long *ot, s32 x, s32 y) {
      * copies it to score; a ternary in place starts from the score. */
     s32 score = min(this->score, 999999);
     s32 leading = 1;
-    s32 *places = SIDE_HUD_DECIMAL_PLACES;
+    const s32 *places = SIDE_HUD_DECIMAL_PLACES;
     s32 place;
 
     while ((place = *places++) != 0) {
@@ -521,13 +519,10 @@ void SideHud_drawScore(SideHud *this, u_long *ot, s32 x, s32 y) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/side_hud", HEALTH_GAUGE_UVS);
-INCLUDE_RODATA("game/nonmatchings/side_hud", HEALTH_GAUGE_COLORS);
-
 /* The life gauge's texture by side: u and v. */
-extern u8 HEALTH_GAUGE_UVS[2][2];
+const u8 HEALTH_GAUGE_UVS[2][2] = { { 0x0F, 0x20 }, { 0x19, 0x4C } };
 /* The life gauge's colors, left end then right end: the bar, then the part being lost behind it. */
-extern u32 HEALTH_GAUGE_COLORS[2][2];
+const u32 HEALTH_GAUGE_COLORS[2][2] = { { 0x00A0FFFF, 0x003264FF }, { 0x00000080, 0x00000080 } };
 
 /* The life gauge at (x, y), 120 x 8 at full scale: twice, the lost part (from the lower of target and shown to the
  * higher, semi-transparent) and the bar, each a gouraud POLY_GT4 clipped by a DR_AREA to its length; side 0's grows
@@ -537,15 +532,15 @@ void SideHud_drawHealthGauge(SideHud *this, u_long *ot, s32 x, s32 y) {
     RECT area;
     /* The match depends on textureU going through the table in a local (its address is set before the side's
      * shift) and textureV indexing it directly (its own sum from the table + 1). */
-    u8 (*textures)[2] = HEALTH_GAUGE_UVS;
-    u8 *textureU = &textures[this->side][0];
-    u8 *textureV = &HEALTH_GAUGE_UVS[this->side][1];
+    const u8 (*textures)[2] = HEALTH_GAUGE_UVS;
+    const u8 *textureU = &textures[this->side][0];
+    const u8 *textureV = &HEALTH_GAUGE_UVS[this->side][1];
     s32 width = this->life.unkC * 120 / 0x10000;
     s32 excess; /* width beyond the full 120 (negative when shorter): side 0's bar keeps its right end */
     s32 i;
     s32 left;
     s32 clipX;
-    u32 *colors;
+    const u32 *colors;
     u32 leftColor;
     u32 rightColor;
     u8 u;
@@ -605,18 +600,14 @@ void SideHud_drawHealthGauge(SideHud *this, u_long *ot, s32 x, s32 y) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/side_hud", EVOLUTION_GAUGE_UVS);
-INCLUDE_RODATA("game/nonmatchings/side_hud", EVOLUTION_GAUGE_COLORS);
-INCLUDE_RODATA("game/nonmatchings/side_hud", EVOLUTION_GAUGE_FLASH_COLORS);
+/* The evolution gauge's texture by side: u and v. */
+const u8 EVOLUTION_GAUGE_UVS[2][2] = { { 0x41, 0x14 }, { 0x19, 0x40 } };
+/* The evolution gauge's colors, left end then right end: the bar, then the part being lost behind it. */
+const u32 EVOLUTION_GAUGE_COLORS[2][2] = { { 0x00FFFF00, 0x00FF8040 }, { 0x00FF0000, 0x00FF0000 } };
+/* The same while the full gauge flashes. */
+const u32 EVOLUTION_GAUGE_FLASH_COLORS[2][2] = { { 0x00FFFFFF, 0x00FFC080 }, { 0x00D08080, 0x00D08080 } };
 
 void SideHud_drawEvolutionGlow(SideHud *this, u_long *ot, s32 x, s32 y);
-
-/* The evolution gauge's texture by side: u and v. */
-extern u8 EVOLUTION_GAUGE_UVS[2][2];
-/* The evolution gauge's colors, left end then right end: the bar, then the part being lost behind it. */
-extern u32 EVOLUTION_GAUGE_COLORS[2][2];
-/* The same while the full gauge flashes. */
-extern u32 EVOLUTION_GAUGE_FLASH_COLORS[2][2];
 
 /* The evolution gauge at (x, y), 70 x 9: its glow when full, then twice, the lost part (from the lower of target
  * and shown to the higher, semi-transparent) and the bar, each a gouraud POLY_GT4 clipped by a DR_AREA to its
@@ -625,11 +616,11 @@ void SideHud_drawEvolutionGauge(SideHud *this, u_long *ot, s32 x, s32 y) {
     s32 lengths[2];
     RECT area;
     /* The match depends on the table's local, as in SideHud_drawHealthGauge. */
-    u8 (*textures)[2] = EVOLUTION_GAUGE_UVS;
-    u8 *textureU = &textures[this->side][0];
-    u8 *textureV = &EVOLUTION_GAUGE_UVS[this->side][1];
-    u32 *palette;
-    u32 *colors;
+    const u8 (*textures)[2] = EVOLUTION_GAUGE_UVS;
+    const u8 *textureU = &textures[this->side][0];
+    const u8 *textureV = &EVOLUTION_GAUGE_UVS[this->side][1];
+    const u32 *palette;
+    const u32 *colors;
     s32 i;
     s32 clipX;
     u32 leftColor;
@@ -747,10 +738,16 @@ void SideHud_drawBackdrop(SideHud *this, u_long *ot, s32 x, s32 y) {
     AddPrim(ot, sprt);
 }
 
-INCLUDE_RODATA("game/nonmatchings/side_hud", D_80065098);
+/* The marker's arrow: its tip, then its two back corners, pointing along x; the pool SideHud_drawFighterMarker's
+ * local copy is initialized from. */
+const VECTOR FIGHTER_MARKER_ARROW[3] = {
+    { 18, 0, 0, 0 },
+    { 10, 4, 0, 0 },
+    { 10, -4, 0, 0 },
+};
 
 /* Draws the marker of the side's fighter: its position and its top (raised by its params' height) through
- * RotTransPers, a sprite picked by Fighter_isComputer, and an arrow (D_80065098) turned toward it (ratan2). */
+ * RotTransPers, a sprite picked by Fighter_isComputer, and an arrow (FIGHTER_MARKER_ARROW) turned toward it (ratan2). */
 INCLUDE_ASM("game/nonmatchings/side_hud", SideHud_drawFighterMarker);
 
 /* Destroys a side's HUD. */
@@ -761,4 +758,12 @@ void SideHud_destroy(Entity *this, s32 flags) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/side_hud", SIDE_HUD_VTABLE);
+const EntityVtableData SIDE_HUD_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, SideHud_tick),
+        VTABLE_ENTRY(0, SideHud_draw),
+        VTABLE_ENTRY(0, SideHud_destroy),
+    },
+    VTABLE_END,
+};

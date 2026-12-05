@@ -123,6 +123,48 @@ void copyPathWithSeparator(u8 *dst, u8 *src, u8 separator) {
     *dst = '\0';
 }
 
-INCLUDE_RODATA("main/nonmatchings/lib/string", FULL_WIDTH_CHARS);
+/* the half-width characters 0x20-0x7F, then 0xA0-0xDF, in full width */
+const u8 FULL_WIDTH_CHARS[] =
+    "　！”＃＄％＆’（）＊＋，−．／０１２３４５６７８９：；＜＝＞？"
+    "＠ＡＢＣＤＥＦＧＨＩＪＫＬＭＮＯＰＱＲＳＴＵＶＷＸＹＺ［＼］＾＿"
+    "‘ａｂｃｄｅｆｇｈｉｊｋｌｍｎｏｐｑｒｓｔｕｖｗｘｙｚ｛｜｝￣・"
+    "・。「」、・ヲァィゥェォャュョッーアイウエオカキクケコサシスセソ"
+    "タチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン゛゜";
 
-INCLUDE_RODATA("main/nonmatchings/lib/string", CTYPE_TABLE);
+/* the CTYPE_TABLE classes, shortened to fit the table's rows */
+#define U CTYPE_UPPER
+#define L CTYPE_LOWER
+#define J CTYPE_SJIS_LEAD
+#define S CTYPE_SEPARATOR
+#define C CTYPE_CONTROL
+#define K CTYPE_KANA
+#define D CTYPE_DIGIT
+#define X CTYPE_HEX
+
+const u8 CTYPE_TABLE[256] = {
+    0, C, C, C, C, C, C, C, C, C, C, C, C, C, C, C,
+    C, C, C, C, C, C, C, C, C, C, C, C, C, C, C, C,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, S,
+    D, D, D, D, D, D, D, D, D, D, 0, 0, 0, 0, 0, 0,
+    0, X|U, X|U, X|U, X|U, X|U, X|U, U, U, U, U, U, U, U, U, U,
+    U, U, U, U, U, U, U, U, U, U, U, 0, S, 0, 0, 0,
+    0, X|L, X|L, X|L, X|L, X|L, X|L, L, L, L, L, L, L, L, L, L,
+    L, L, L, L, L, L, L, L, L, L, L, 0, 0, 0, 0, C,
+    0, J, J, J, J, J, J, J, J, J, J, J, J, J, J, J,
+    J, J, J, J, J, J, J, J, J, J, J, J, J, J, J, J,
+    K, K, K, K, K, K, K, K, K, K, K, K, K, K, K, K,
+    K, K, K, K, K, K, K, K, K, K, K, K, K, K, K, K,
+    K, K, K, K, K, K, K, K, K, K, K, K, K, K, K, K,
+    K, K, K, K, K, K, K, K, K, K, K, K, K, K, K, K,
+    J, J, J, J, J, J, J, J, J, J, J, J, J, J, J, J,
+    J, J, J, J, J, J, J, J, J, J, J, J, J, 0, 0, 0,
+};
+
+#undef U
+#undef L
+#undef J
+#undef S
+#undef C
+#undef K
+#undef D
+#undef X

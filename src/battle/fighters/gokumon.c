@@ -19,38 +19,46 @@ s32 Gokumon_getAttackTrailColor(Fighter *this);
 s32 Gokumon_hasAltColor(Fighter *this);
 GokumonSpecial1Hitbox *GokumonSpecial1Hitbox_init(GokumonSpecial1Hitbox *this, Fighter *fighter);
 GokumonSpecial3Hitbox *GokumonSpecial3Hitbox_init(GokumonSpecial3Hitbox *this, Fighter *owner, Vec3 *pos);
-extern EntityVtable GOKUMON_SPECIAL3_HITBOX_VTABLE;
-extern EntityVtable GOKUMON_SPECIAL1_HITBOX_VTABLE;
-extern EntityVtable GOKUMON_VTABLE;
-extern s32 GOKUMON_ATTACK_TRAIL_COLORS[];
-extern s32 GOKUMON_SPECIAL_TRAIL_COLORS[];
+extern const EntityVtableData GOKUMON_SPECIAL3_HITBOX_VTABLE;
+extern const EntityVtableData GOKUMON_SPECIAL1_HITBOX_VTABLE;
+extern const FighterVtableData GOKUMON_VTABLE;
+extern const s32 GOKUMON_ATTACK_TRAIL_COLORS[];
+extern const s32 GOKUMON_SPECIAL_TRAIL_COLORS[];
 void Gokumon_spawnSpecial3Hitbox(Fighter *this);
 void func_800C00EC(Fighter *this);
 void Gokumon_spawnSpecial3Burst(Fighter *this);
 struct Unk800C0298;
 struct Unk800C0298 *func_800C0298(struct Unk800C0298 *this, Fighter *owner);
-extern VECTOR D_8006CD0C;
+extern const VECTOR D_8006CD0C;
 
 /* Builds Gokumon: a plain Fighter with its own vtable. */
 Fighter *Gokumon_init(Fighter *this) {
     Fighter_init(this);
-    this->entity.vtable = &GOKUMON_VTABLE;
+    this->entity.vtable = &GOKUMON_VTABLE.entries.entity;
     return this;
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/gokumon", D_8006CC7C);
-INCLUDE_RODATA("game/nonmatchings/fighters/gokumon", D_8006CCC4);
+const TrailPoint D_8006CC7C[3] = {
+    { 0xA, { 6, 0x185, 0x14F, 0 }, { 0xC0, 0x80, 0x40, 0x00 } },
+    { 0xA, { 4, 0x78, 0x11B, 0 }, { 0x60, 0x40, 0x20, 0x00 } },
+    { 0xA, { 4, 0xA, 0x4D, 0 }, { 0x00, 0x00, 0x20, 0x00 } },
+};
+const TrailPoint D_8006CCC4[3] = {
+    { 0xA, { 6, 0x185, 0x14F, 0 }, { 0xC0, 0x80, 0x40, 0x00 } },
+    { 0xA, { 2, 0xAD, 0xC9, 0 }, { 0x60, 0x40, 0x20, 0x00 } },
+    { 0xA, { 2, 0x84, 0x69, 0 }, { 0x00, 0x00, 0x20, 0x00 } },
+};
 
 /* Trail_init's tables for Gokumon_spawnTrail: three entries each, D_8006CCC4 when alt, else D_8006CC7C. */
-extern TrailPoint D_8006CC7C[3];
-extern TrailPoint D_8006CCC4[3];
+extern const TrailPoint D_8006CC7C[3];
+extern const TrailPoint D_8006CCC4[3];
 
 void Trail_setColors(Trail *this, CVECTOR *colors, s32 count);
 
 /* Spawns a trail: three entries of its table (D_8006CCC4 when alt, else D_8006CC7C), arg1 and arg2, colored rgb (an
  * 0xBBGGRR word, read as its three bytes) and half rgb. */
 void Gokumon_spawnTrail(Fighter *this, s32 arg1, s32 arg2, s32 rgb, s32 alt) {
-    TrailPoint *entries = alt ? D_8006CCC4 : D_8006CC7C;
+    const TrailPoint *entries = alt ? D_8006CCC4 : D_8006CC7C;
     CVECTOR *bytes = (CVECTOR *)&rgb;
     CVECTOR colors[2] = { { bytes->r, bytes->g, bytes->b }, { bytes->r >> 1, bytes->g >> 1, bytes->b >> 1 } };
     Entity *entity = NEW_ENTITY(0x690, Trail_init, this, entries, 3, arg1, arg2);
@@ -62,7 +70,17 @@ void Gokumon_spawnTrail(Fighter *this, s32 arg1, s32 arg2, s32 rgb, s32 alt) {
 }
 
 /* Trail_init's table for Gokumon_spawnTrails: three groups of three entries. */
-extern TrailPoint D_800D35CC[9];
+TrailPoint D_800D35CC[9] = {
+    { 5, { 6, 0xA3, 0xF, 0 }, { 0xC0, 0x80, 0x40, 0 } },
+    { 5, { 0, 0x59, 0x24, 0 }, { 0x60, 0x40, 0x20, 0 } },
+    { 5, { 2, 0x2C, 0x18, 0 }, { 0x00, 0x00, 0x20, 0 } },
+    { 5, { 0x17, 0xDF, 9, 0 }, { 0xC0, 0x80, 0x40, 0 } },
+    { 5, { -0x25, 0x88, 2, 0 }, { 0x60, 0x40, 0x20, 0 } },
+    { 5, { -0x2B, 0x50, -1, 0 }, { 0x00, 0x00, 0x20, 0 } },
+    { 5, { 0x22, 0xCD, -0x29, 0 }, { 0xC0, 0x80, 0x40, 0 } },
+    { 5, { -0x1E, 0x86, -0x25, 0 }, { 0x60, 0x40, 0x20, 0 } },
+    { 5, { -0x2B, 0x50, -0x1E, 0 }, { 0x00, 0x00, 0x20, 0 } },
+};
 
 /* Spawns three trails as Gokumon_spawnTrail (alt 0), one for each group of three entries of D_800D35CC. */
 void Gokumon_spawnTrails(Fighter *this, s32 arg1, s32 arg2, s32 rgb) {
@@ -165,7 +183,7 @@ void Gokumon_airAttack(Fighter *this, s32 frame) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/gokumon", D_8006CD0C);
+const VECTOR D_8006CD0C = { 0, -0x40, 0, 0 };
 
 /* Throw: Fighter's; until frame 16 the fighter stops (Fighter_accelerateTo(0)) and the opponent takes its velocity and
  * force; frame 0 holds the opponent; frame 16 spawns an effect (func_800C0298); frame 24 throws it (Fighter_takeHit);
@@ -549,7 +567,7 @@ typedef struct Unk800C0298 {
     /* 0xB0 */ s32 vramY;  /* Fighter_getVramY of the character */
 } Unk800C0298; /* size 0xB4 */
 
-extern EntityVtable D_8006CE24;
+extern const EntityVtableData D_8006CE24;
 
 /* Constructs an Unk800C0298 for owner: the whole trail at the owner's position. The match depends on the pointer
  * walk over the trail (an indexed this->trail[i] folds 0x1C into the stores). */
@@ -559,7 +577,7 @@ Unk800C0298 *func_800C0298(Unk800C0298 *this, Fighter *owner) {
     s32 i;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_8006CE24;
+    this->entity.vtable = &D_8006CE24.entries;
     this->owner = owner;
     this->fading = 0;
     this->newest = 0;
@@ -595,11 +613,22 @@ void func_800C0344(Unk800C0298 *this) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/gokumon", D_8006CD1C);
-INCLUDE_RODATA("game/nonmatchings/fighters/gokumon", D_8006CD5C);
+const SVECTOR D_8006CD1C[2][4] = {
+    {
+        { -0x140, -0x200, 0, 0 },
+        { 0x1C0, -0x200, 0, 0 },
+        { -0x140, 0, 0, 0 },
+        { 0x1C0, 0, 0, 0 },
+    },
+    {
+        { -0x220, -0x200, 0, 0 },
+        { 0x160, -0x200, 0, 0 },
+        { -0x220, 0, 0, 0 },
+        { 0x160, 0, 0, 0 },
+    },
+};
 
-extern SVECTOR D_8006CD1C[2][4];
-extern const u8 D_8006CD5C[4];
+const u8 D_8006CD5C[4] = { 0, 0x60, 0xD0, 0 };
 
 /* Draws Unk800C0298 (method at 0x14 of virtual table D_8006CE24): walks count points backwards from newest, fading
  * brightness from 16 * count by i / count, and draws two buildPolyFT4 passes (translucency 1 and 2) at each point's
@@ -629,7 +658,7 @@ void func_800C0434(Unk800C0298 *this, Camera *camera) {
     }
     shape.flags = 0;
     {
-        SVECTOR (*tbl)[4] = D_8006CD1C;
+        const SVECTOR (*tbl)[4] = D_8006CD1C;
 
         packet = PRIM_BUFFER_FREE;
         newest = this->newest;
@@ -640,7 +669,7 @@ void func_800C0434(Unk800C0298 *this, Camera *camera) {
         UV_BYTES(shape.uv2)[1] = 0xBF;
         idx = this->unkA8;
         {
-            SVECTOR *corners = tbl[idx];
+            const SVECTOR *corners = tbl[idx];
 
             shape.corners[0] = &corners[0];
             shape.corners[1] = &corners[1];
@@ -701,10 +730,10 @@ void func_800C0434(Unk800C0298 *this, Camera *camera) {
     PRIM_BUFFER_FREE = packet;
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/gokumon", D_8006CD60);
+const VECTOR D_8006CD60 = { 0x17, 0xDF, 9, 0 };
 
 /* the offset from the owner's node 5 where the special move 1 hitbox sits */
-extern VECTOR D_8006CD60;
+extern const VECTOR D_8006CD60;
 
 /* Builds the special move 1's hitbox for fighter: a sphere at its node 5 (damage word 0x45A81500, kind 1, no
  * knockback yet) that grows from 0x40, and plays sound 0x111. */
@@ -712,7 +741,7 @@ GokumonSpecial1Hitbox *GokumonSpecial1Hitbox_init(GokumonSpecial1Hitbox *this, F
     Fight *list;
 
     entityInit(&this->parts.entity, ENTITY_KIND_FIGHTER_OBJECT);
-    this->parts.entity.vtable = &GOKUMON_SPECIAL1_HITBOX_VTABLE;
+    this->parts.entity.vtable = &GOKUMON_SPECIAL1_HITBOX_VTABLE.entries;
     Hit_init(&this->parts.base, fighter, 0x45A81500, (Vec3 *)&ZERO_VECTOR, 1);
     CollisionSphere_init(&this->parts.part, (Vec3 *)&this->position, 0, &this->parts.base);
     Fighter_getNodePosition(fighter, &this->position, 5, &D_8006CD60);
@@ -749,7 +778,7 @@ GokumonSpecial1Hitbox *GokumonSpecial1Hitbox_init(GokumonSpecial1Hitbox *this, F
 void GokumonSpecial1Hitbox_destroy(GokumonSpecial1Hitbox *this, s32 flags) {
     ListNode *node;
 
-    this->parts.entity.vtable = &GOKUMON_SPECIAL1_HITBOX_VTABLE;
+    this->parts.entity.vtable = &GOKUMON_SPECIAL1_HITBOX_VTABLE.entries;
     stopSound(this->soundHandle);
     this->parts.part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->parts.part.node), in the access order the game's compiler used */
@@ -933,7 +962,7 @@ GokumonSpecial3Hitbox *GokumonSpecial3Hitbox_init(GokumonSpecial3Hitbox *this, F
     MersenneTwister *rng = &RANDOM;
 
     entityInit(&this->parts.entity, ENTITY_KIND_FIGHTER_OBJECT);
-    this->parts.entity.vtable = &GOKUMON_SPECIAL3_HITBOX_VTABLE;
+    this->parts.entity.vtable = &GOKUMON_SPECIAL3_HITBOX_VTABLE.entries;
     Hit_init(&this->parts.base, owner, 0, (Vec3 *)&ZERO_VECTOR, 0);
     CollisionSphere_init(&this->parts.part, pos, 0x100, &this->parts.base);
     this->parts.part.entity = &this->parts.entity;
@@ -987,7 +1016,7 @@ GokumonSpecial3Hitbox *GokumonSpecial3Hitbox_init(GokumonSpecial3Hitbox *this, F
 void GokumonSpecial3Hitbox_destroy(GokumonSpecial3Hitbox *this, s32 flags) {
     ListNode *node;
 
-    this->parts.entity.vtable = &GOKUMON_SPECIAL3_HITBOX_VTABLE;
+    this->parts.entity.vtable = &GOKUMON_SPECIAL3_HITBOX_VTABLE.entries;
     stopSound(this->soundHandle);
     this->parts.part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->parts.part.node), in the access order the game's compiler used */
@@ -1059,7 +1088,6 @@ void GokumonSpecial3Hitbox_tick(GokumonSpecial3Hitbox *this, void *arg) {
     this->pulses++;
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/gokumon", GOKUMON_SPECIAL3_PULSES);
 
 typedef struct GokumonSpecial3Pulse {
     /* 0x0 */ s32 radius;
@@ -1067,7 +1095,13 @@ typedef struct GokumonSpecial3Pulse {
     /* 0x8 */ u32 hitFlags;
 } GokumonSpecial3Pulse;
 
-extern GokumonSpecial3Pulse GOKUMON_SPECIAL3_PULSES[3];
+/* the special move 3's three pulses, growing and rising, each half the damage of the one before */
+const GokumonSpecial3Pulse GOKUMON_SPECIAL3_PULSES[3] = {
+    { 0x200, -0x100, 0x1000 | HIT_MOVE(MOVE_SPECIAL3) | HIT_FLAG_COMBO | HIT_TYPE(1) },
+    { 0x300, -0x300, 0x800 | HIT_MOVE(MOVE_SPECIAL3) | HIT_FLAG_COMBO | HIT_TYPE(1) },
+    { 0x400, -0x700, 0x400 | HIT_MOVE(MOVE_SPECIAL3) | HIT_FLAG_COMBO | HIT_TYPE(1) },
+};
+
 
 /* Updates GokumonSpecial3Hitbox's collision sphere and hit properties for the current pulse, and aims knockback away
  * from its owner's position toward the opponent. */
@@ -1076,9 +1110,9 @@ void GokumonSpecial3Hitbox_setPulse(GokumonSpecial3Hitbox *this) {
     VECTOR kb;
     Hit *hit;
     s32 pulses = this->pulses;
-    GokumonSpecial3Pulse *table = GOKUMON_SPECIAL3_PULSES;
+    const GokumonSpecial3Pulse *table = GOKUMON_SPECIAL3_PULSES;
     u8 isSixth;
-    GokumonSpecial3Pulse *entry = &table[pulses % 3];
+    const GokumonSpecial3Pulse *entry = &table[pulses % 3];
     u32 flags;
 
     this->parts.part.radius = entry->radius;
@@ -1175,17 +1209,17 @@ void GokumonSpecial3Hitbox_draw(GokumonSpecial3Hitbox *this, Camera *camera) {
 }
 
 /* the special move 3 particle's sprite frame */
-extern SpriteAnimRow D_8006CD94;
+extern const SpriteAnimRow D_8006CD94;
 
-extern EntityVtable GOKUMON_SPECIAL3_PARTICLE_VTABLE;
+extern const EntityVtableData GOKUMON_SPECIAL3_PARTICLE_VTABLE;
 
-INCLUDE_RODATA("game/nonmatchings/fighters/gokumon", D_8006CD94);
+const SpriteAnimRow D_8006CD94 = { 0xC0, 0, 16, 16, 64, 4, 1, 0x3EDC, 7 };
 
 /* Constructs the special move 3's particle: Particle_init with the frame D_8006CD94, size 0x40
  * and grey. */
 Particle *GokumonSpecial3Particle_init(Particle *this, VECTOR *pos, VECTOR *vel, s32 flags) {
     Particle_init(this, &D_8006CD94, pos, vel, 0x40, 0x808080, flags);
-    this->entity.vtable = &GOKUMON_SPECIAL3_PARTICLE_VTABLE;
+    this->entity.vtable = &GOKUMON_SPECIAL3_PARTICLE_VTABLE.entries;
     return this;
 }
 
@@ -1247,17 +1281,95 @@ void func_800C1888(Entity *this, s32 flags) {
 /* A copy of the destructor of the entity class of vtable PARTICLE_VTABLE, which Particle_init,
  * Particle_initById and Particle_initStill install: game has 15 identical ones. */
 void GokumonSpecial3Particle_destroy(Entity *this, s32 flags) {
-    this->vtable = &PARTICLE_VTABLE;
+    this->vtable = &PARTICLE_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/gokumon", GOKUMON_SPECIAL3_PARTICLE_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/gokumon", GOKUMON_SPECIAL3_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/gokumon", GOKUMON_SPECIAL1_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/gokumon", D_8006CE24);
-INCLUDE_RODATA("game/nonmatchings/fighters/gokumon", GOKUMON_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/gokumon", GOKUMON_ATTACK_TRAIL_COLORS);
-INCLUDE_RODATA("game/nonmatchings/fighters/gokumon", GOKUMON_SPECIAL_TRAIL_COLORS);
+const EntityVtableData GOKUMON_SPECIAL3_PARTICLE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, Particle_tick),
+        VTABLE_ENTRY(0, GokumonSpecial3Particle_draw),
+        VTABLE_ENTRY(0, GokumonSpecial3Particle_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData GOKUMON_SPECIAL3_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, GokumonSpecial3Hitbox_tick),
+        VTABLE_ENTRY(0, GokumonSpecial3Hitbox_draw),
+        VTABLE_ENTRY(0, GokumonSpecial3Hitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData GOKUMON_SPECIAL1_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, GokumonSpecial1Hitbox_tick),
+        VTABLE_ENTRY(0, GokumonSpecial1Hitbox_draw),
+        VTABLE_ENTRY(0, GokumonSpecial1Hitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData D_8006CE24 VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, func_800C0344),
+        VTABLE_ENTRY(0, func_800C0434),
+        VTABLE_ENTRY(0, func_800C1888),
+    },
+    VTABLE_END,
+};
+
+const FighterVtableData GOKUMON_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, Fighter_tick),
+            VTABLE_ENTRY(0, Fighter_draw),
+            VTABLE_ENTRY(0, Gokumon_destroy),
+        },
+        VTABLE_ENTRY(0, Fighter_endMove),
+        VTABLE_ENTRY(0, Fighter_hitOpponent),
+        VTABLE_ENTRY(0, Fighter_handleInput),
+        VTABLE_ENTRY(0, Fighter_intro),
+        VTABLE_ENTRY(0, Fighter_getUp),
+        VTABLE_ENTRY(0, Fighter_walkLeft),
+        VTABLE_ENTRY(0, Fighter_walkRight),
+        VTABLE_ENTRY(0, Fighter_dashLeft),
+        VTABLE_ENTRY(0, Fighter_dashRight),
+        VTABLE_ENTRY(0, Fighter_jump),
+        VTABLE_ENTRY(0, Fighter_crouch),
+        VTABLE_ENTRY(0, Fighter_guard),
+        VTABLE_ENTRY(0, Fighter_crouchGuard),
+        VTABLE_ENTRY(0, Fighter_dizzy),
+        VTABLE_ENTRY(0, Fighter_flinch),
+        VTABLE_ENTRY(0, Fighter_airFlinch),
+        VTABLE_ENTRY(0, Gokumon_attack1),
+        VTABLE_ENTRY(0, Gokumon_attack2),
+        VTABLE_ENTRY(0, Gokumon_attack3),
+        VTABLE_ENTRY(0, Gokumon_upAttack),
+        VTABLE_ENTRY(0, Gokumon_dashAttack),
+        VTABLE_ENTRY(0, Fighter_crouchAttack),
+        VTABLE_ENTRY(0, Gokumon_throw),
+        VTABLE_ENTRY(0, Gokumon_special1),
+        VTABLE_ENTRY(0, Gokumon_special2),
+        VTABLE_ENTRY(0, Gokumon_special3),
+        VTABLE_ENTRY(0, Gokumon_airSpecial3),
+        VTABLE_ENTRY(0, Gokumon_airAttack),
+        VTABLE_ENTRY(0, Gokumon_airUpAttack),
+        VTABLE_ENTRY(0, Gokumon_airSideAttack),
+        VTABLE_ENTRY(0, Gokumon_airSpecial1),
+        VTABLE_ENTRY(0, Fighter_airSpecial2),
+    },
+    VTABLE_END,
+};
+const s32 GOKUMON_ATTACK_TRAIL_COLORS[] = { 0x4080C0, 0x4040C0 };
+const s32 GOKUMON_SPECIAL_TRAIL_COLORS[] = { 0x2000FF, 0xFF2040 };

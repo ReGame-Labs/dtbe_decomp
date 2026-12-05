@@ -5,7 +5,12 @@
 #include "engine/system/memory.h"
 #include "gte.h"
 
-INCLUDE_RODATA("main/nonmatchings/gfx/tmd", TMD_PRIM_SIZES);
+const s32 TMD_PRIM_SIZES[32] = {
+    0x10, 0x10, 0x10, 0x10, 0x18, 0x1C, 0x18, 0x1C,
+    0x14, 0x10, 0x14, 0x10, 0x20, 0x20, 0x20, 0x20,
+    0x14, 0x18, 0x14, 0x18, 0x1C, 0x24, 0x1C, 0x24,
+    0x18, 0x1C, 0x18, 0x1C, 0x24, 0x2C, 0x24, 0x2C,
+};
 
 /* Loads the view matrix alone into the GTE's rotation and translation, for
  * what is drawn in world coordinates. */
@@ -666,8 +671,35 @@ void boundsGrowByVertex(Bounds *this, SVECTOR *vertex) {
     }
 }
 
-INCLUDE_RODATA("main/nonmatchings/gfx/tmd", TMD_DRAW_FUNCS);
+PACKET *(*const TMD_DRAW_FUNCS[32])() = {
+    GsTMDfastF3L, NULL, NULL, NULL,
+    GsTMDfastTF3L, GsTMDfastTNF3, NULL, NULL,
+    GsTMDfastF4L, NULL, NULL, NULL,
+    GsTMDfastTF4L, GsTMDfastTNF4, NULL, NULL,
+    GsTMDfastG3L, NULL, NULL, NULL,
+    GsTMDfastTG3L, GsTMDfastTNG3, NULL, NULL,
+    GsTMDfastG4L, NULL, NULL, NULL,
+    GsTMDfastTG4L, GsTMDfastTNG4, NULL, NULL,
+};
 
-INCLUDE_RODATA("main/nonmatchings/gfx/tmd", TMD_MOVE_TEXTURES_DOWN_FUNCS);
+void (*const TMD_MOVE_TEXTURES_DOWN_FUNCS[32])() = {
+    NULL, NULL, NULL, NULL,
+    moveTexturesDownTF3, moveTexturesDownTNF3, NULL, NULL,
+    NULL, NULL, NULL, NULL,
+    moveTexturesDownTF4, moveTexturesDownTNF4, NULL, NULL,
+    NULL, NULL, NULL, NULL,
+    moveTexturesDownTG3, moveTexturesDownTNG3, NULL, NULL,
+    NULL, NULL, NULL, NULL,
+    moveTexturesDownTG4, moveTexturesDownTNG4, NULL, NULL,
+};
 
-INCLUDE_RODATA("main/nonmatchings/gfx/tmd", TMD_GROW_BOUNDS_FUNCS);
+void (*const TMD_GROW_BOUNDS_FUNCS[32])() = {
+    growBoundsF3, growBoundsNF3, growBoundsF3, growBoundsNF3,
+    growBoundsTF3, growBoundsTNF3, growBoundsTF3, growBoundsTNF3,
+    growBoundsF4, growBoundsNF4, growBoundsF4, growBoundsNF4,
+    growBoundsTF4, growBoundsTNF4, growBoundsTF4, growBoundsTNF4,
+    growBoundsG3, growBoundsNG3, growBoundsG3, growBoundsNG3,
+    growBoundsTG3, growBoundsTNG3, growBoundsTG3, growBoundsTNG3,
+    growBoundsG4, growBoundsNG4, growBoundsG4, growBoundsNG4,
+    growBoundsTG4, growBoundsTNG4, growBoundsTG4, growBoundsTNG4,
+};

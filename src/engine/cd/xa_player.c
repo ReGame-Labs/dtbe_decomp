@@ -75,7 +75,7 @@ static inline void turnXaOffInline(void) {
     }
 }
 
-INCLUDE_RODATA("main/nonmatchings/cd/xa_player", STR_CDFSXA_SYSTEM_OFF);
+const char STR_CDFSXA_SYSTEM_OFF[] = "CDFSXA: System Off.\n";
 
 /* Turns the player on (taking the drive from CDFS) and seeks to a track. */
 void seekXaTrack(u32 track) {
@@ -345,6 +345,8 @@ void waitXaSeek(void) {
     }
 }
 
+const char STR_CDFSXA_XAP_READ_ERROR[] = "CDFSXA: XAP read error!\n";
+
 /* Reads the XAP file of the tracks of an XA file into tracks, their sectors
  * made absolute; returns how many there are, or 0 on an error. */
 u16 loadXaTracks(XaTrack *tracks, char *name) {
@@ -375,7 +377,7 @@ u16 loadXaTracks(XaTrack *tracks, char *name) {
         }
     }
     setCdfsDone(done);
-    LOG_PRINT("CDFSXA: XAP read error!\n");
+    LOG_PRINT(STR_CDFSXA_XAP_READ_ERROR);
     return 0;
 }
 

@@ -92,7 +92,7 @@ typedef struct Fight {
     /* 0xD2C */ u32 modeFlags; /* FIGHT_MODE_* */
     /* 0xD30 */ s32 cameraFocus; /* 0 both fighters, a side + 1 for its close-up (the evolution scene); st02 keeps
                                   * its camera's state in it (StageTurn_updateCamera) */
-    /* 0xD34 */ VtableEntry *vtable;
+    /* 0xD34 */ const VtableEntry *vtable;
 } Fight;
 
 /* Fight.flags */
@@ -117,6 +117,8 @@ typedef struct Fight {
 #define BONUS_FLAT 3      /* 5000 */
 #define BONUS_GAME_TIME 4 /* BONUS_TIME's value, the bonus games' pair with BONUS_FLAT */
 
+/* whether the fight loaded the evolved forms (Fight_load: not in the basketball and target bonus games) */
+extern s32 EVOLUTION_LOADED;
 /* the fight Fight_init constructed last */
 extern Fight *CURRENT_FIGHT;
 
@@ -125,26 +127,26 @@ extern JoinState PAUSE_JOIN;
 
 /* where each side's fighter stands, by arena and side: at the start of a round (Fight_startRound) and when it is
  * put back (Fight_respawnFighter) */
-extern DVECTOR ARENA_START_POSITIONS[10][2];
-extern DVECTOR ARENA_RESPAWN_POSITIONS[10][2];
+extern const DVECTOR ARENA_START_POSITIONS[10][2];
+extern const DVECTOR ARENA_RESPAWN_POSITIONS[10][2];
 
 /* What makes the pad word of a side without a pad: its slot 0x08 gives the buttons for the side's fighter
  * (Controller_getButtons). The computer player derives from it, and the bonus stages derive their own. */
 typedef struct Controller {
     /* 0x0 */ struct BattleSide *side; /* the side it plays */
-    /* 0x4 */ VtableEntry *vtable;
+    /* 0x4 */ const VtableEntry *vtable;
 } Controller;
 
 /* The owner of a collision shape, told of each touch: only a virtual table, COLLISION_OWNER_VTABLE, whose slot
  * 0x08 (pure: an empty method of the executable's) collideShapes calls with the other shape, and the destructor
  * CollisionOwner_destroy. Hit and many classes of the stages derive from it. */
 typedef struct CollisionOwner {
-    /* 0x0 */ VtableEntry *vtable;
+    /* 0x0 */ const VtableEntry *vtable;
 } CollisionOwner;
 
 /* the virtual tables of CollisionOwner and Controller */
-extern VtableEntry COLLISION_OWNER_VTABLE[];
-extern VtableEntry CONTROLLER_VTABLE[];
+extern const VtableEntry COLLISION_OWNER_VTABLE[];
+extern const VtableEntry CONTROLLER_VTABLE[];
 
 /* BonusFight's result (BonusFight.result). */
 enum BonusResult {
@@ -233,6 +235,14 @@ void Fight_tickScenery(Fight *fight);
 void Fight_stopRound(Fight *fight);
 void Fight_updateCamera(Fight *fight);
 void Fight_drawWorld(void *object);
+/* the Fight methods the stages' virtual tables keep */
+void Fight_lightFighter(Fight *fight, struct Fighter *fighter);
+void Fight_endRound(void);
+void Fight_prepareNextRound(void);
+void *Fight_createController(void *fight, s32 side, struct BattleSide *battleSide);
+void Fight_drawPauseMenu(Fight *fight);
+s32 Fight_createNodeEntity(void);
+s32 Fight_isFallen(Fight *fight, Vec3 *position);
 
 /* whether the segment from from to to hits the map, moving to to the hit */
 s32 castMapRay(Vec3 *to, Vec3 *from);
