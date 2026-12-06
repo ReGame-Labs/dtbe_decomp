@@ -821,7 +821,43 @@ typedef struct St04Snowfall {
     /* 0x120 */ VECTOR points[32];
 } St04Snowfall; /* size 0x320 */
 
-INCLUDE_ASM("st04/nonmatchings/st04", St04Snowfall_init);
+/* Constructs an St04Snowfall: initializes 32 flakes across x and y (at z 0x500 for layer 0, -0x500 otherwise)
+ * with random speeds and initial greys, then clears the wind state and vectors. */
+Entity *St04Snowfall_init(Entity *entity, StageIceberg *stage, s32 layer) {
+    St04Snowfall *this = (St04Snowfall *)entity;
+    s32 i;
+
+    entityInit(&this->entity, 0);
+    this->entity.vtable = &ST04_SNOWFALL_VTABLE;
+    this->stage = stage;
+    for (i = 0; i < 32; i++) {
+        s32 grey;
+
+        this->startXs[i] = ((Fight_random(&stage->base) & 0x1F) - 15) << 7;
+        this->points[i].vx = this->startXs[i];
+        this->points[i].vy = i << 6;
+        if (layer != 0) {
+            this->points[i].vz = -0x500;
+        } else {
+            this->points[i].vz = 0x500;
+        }
+        this->speeds[i] = (Fight_random(&stage->base) & 0x1F) + 8;
+        grey = (COS_SIN_TABLE[(this->phases[i] << 1) & 0xFFF].sin >> 6) - 0x80;
+        this->greys[i] = grey;
+        this->phases[i] = 0;
+    }
+    this->state = 0;
+    this->timer = 0;
+    this->target.vx = 0;
+    this->target.vy = 0;
+    this->target.vz = 0;
+    this->target.pad = 0;
+    this->drift.vx = 0;
+    this->drift.vy = 0;
+    this->drift.vz = 0;
+    this->drift.pad = 0;
+    return &this->entity;
+}
 
 /* St04Snowfall's destructor. */
 void St04Snowfall_destroy(Entity *this, s32 flags) {
