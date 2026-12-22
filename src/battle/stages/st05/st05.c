@@ -917,8 +917,66 @@ void St05Fade_tick(St05Fade *this) {
     }
 }
 
-void St05Fade_draw(St05Fade *this, Camera *camera);
-INCLUDE_ASM("st05/nonmatchings/st05", St05Fade_draw);
+/* Draws the fading flash: a textured rectangle at position with half-width halfWidth, height above and a
+ * quarter of height below, faded by brightness. */
+void St05Fade_draw(St05Fade *this, Camera *camera) {
+    MatrixWords m;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    Vec3 *pos;
+    s32 x, y, z;
+    void *packet;
+    u_long *ot;
+    s32 zShift;
+    s16 w, negW;
+    s16 h, negH, qH;
+    s32 c;
+
+    pos = &this->position;
+    packet = PRIM_BUFFER_FREE;
+    m.words[0] = ONE;
+    m.words[1] = 0;
+    m.words[2] = ONE;
+    m.words[3] = 0;
+    m.words[4] = ONE;
+    x = pos->vx;
+    y = pos->vy;
+    z = pos->vz;
+    m.m.t[0] = x;
+    m.m.t[1] = y;
+    m.m.t[2] = z;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    setModelMatrix(&m.m);
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    corners[3].vz = corners[2].vz = corners[1].vz = corners[0].vz = 0;
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0x3F;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0x60;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0x9F;
+    shape.clut = 0x3960;
+    shape.tpage = 0x28;
+    shape.flags = 9;
+    w = (s16)this->halfWidth;
+    h = (s16)this->height;
+    negW = -w;
+    negH = -h;
+    qH = h >> 2;
+    corners[0].vx = negW;
+    corners[0].vy = negH;
+    corners[1].vx = w;
+    corners[1].vy = negH;
+    corners[2].vx = negW;
+    corners[2].vy = qH;
+    corners[3].vx = w;
+    corners[3].vy = qH;
+    c = this->brightness;
+    shape.color = c | (c << 8) | (c << 16);
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
+}
 
 /* A Gouraud triangle that grows while it fades (St05Shard_init, virtual table ST05_SHARD_VTABLE): its top edge at
  * height above position, turned about z by angle. */

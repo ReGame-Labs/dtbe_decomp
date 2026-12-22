@@ -200,7 +200,25 @@ void st00_resetRound(StageMachine *this) {
     this->sound = 0;
 }
 
-INCLUDE_ASM("st00/nonmatchings/st00", st00_readCluts);
+/* Sets up clutRects[0..2] and reads the stage's CLUTs back from VRAM into clut0Source, clut1, clut2Source,
+ * clut2 and clut2Alternate. */
+void st00_readCluts(StageMachine *this) {
+    RECT rect;
+    RECT *clut1;
+    RECT *clut2;
+
+    setRECT(&this->clutRects[0], 0xF0, 0x1E0, 16, 1);
+    setRECT(&this->clutRects[1], 0x300, 0xF6, 16, 2);
+    setRECT(&this->clutRects[2], 0x300, 0xEA, 16, 1);
+    clut1 = &this->clutRects[1];
+    clut2 = &this->clutRects[2];
+    StoreImage(&this->clutRects[0], (u_long *)this->clut0Source);
+    StoreImage(clut1, (u_long *)this->clut1);
+    StoreImage(clut2, (u_long *)this->clut2Source);
+    StoreImage(clut2, (u_long *)this->clut2);
+    setRECT(&rect, 0x370, 0xFF, 16, 1);
+    StoreImage(&rect, (u_long *)this->clut2Alternate);
+}
 
 /* Whether bit `bit` of a value is clear. The match depends on the shift-and-mask form on an unsigned value returned
  * from an inline: the game tests it as `srl; xori 1; andi 1` rather than an andi with the mask. */
