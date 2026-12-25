@@ -51,6 +51,7 @@
 
 EXTERN_C_BEGIN
 extern GridCell GRID_CELLS[];
+extern s32 CHARACTER_CELLS[];
 
 void CharacterSelectTask_pickCharacter(CharacterSelectSide *side, CharacterSelectTask *task);
 void CharacterSelectTask_pickGauge(CharacterSelectSide *side, CharacterSelectTask *task);
@@ -137,7 +138,108 @@ CharacterSelectTask::~CharacterSelectTask() {
 INCLUDE_RODATA("title/nonmatchings/chara_select", CELL_NEIGHBORS);
 INCLUDE_RODATA("title/nonmatchings/chara_select", CELL_PAIRS);
 
-INCLUDE_ASM("title/nonmatchings/chara_select", CharacterSelectTask_pickCharacter);
+/* by cell: the four cells the cursor moves to (left, right, up, down) */
+extern s32 CELL_NEIGHBORS[CHARACTER_COUNT][4];
+/* by cell: the two cells that cannot both be picked (a rookie and its evolution, in either order) */
+extern const s32 CELL_PAIRS[CHARACTER_COUNT][2];
+extern s32 EVOLVED_ROW_PICKABLE;
+
+/* The host's refusal line: sound 0x1E in the JP release, 0x1C in the US. */
+#if VERSION_JP
+#define SOUND_REFUSE_LINE 0x1E
+#else
+#define SOUND_REFUSE_LINE 0x1C
+#endif
+
+/* The character pick: a picked side unpicks with cancel; else the cursor moves through CELL_NEIGHBORS and
+ * confirm picks the cell when task->pickable[cell] is 1 and it does not clash with the other side's pick (the
+ * pair of CELL_PAIRS the cell belongs to, unless Select is held). A pick plays the confirm, the model's clip 9
+ * and the host's line; a refused pick plays the refusal and the host's refusal line. */
+void CharacterSelectTask_pickCharacter(CharacterSelectSide *side, CharacterSelectTask *task) {
+    PadManager *pads = PAD_MANAGER_INSTANCE;
+    s32 pad = side->index;
+    u32 held;
+    u32 pressed;
+    u32 repeated;
+    s32 cell;
+
+    if (side->computer) {
+        pad ^= 1;
+    }
+    held = padManagerGetHeld(pads, pad);
+    pressed = padManagerGetPressed(pads, pad);
+    repeated = padManagerGetRepeated(pads, pad);
+    if (side->picked) {
+        if (pressed & PAD_CANCEL) {
+            side->picked = 0;
+            side->gaugePicked = 0;
+            side->tamer = 0;
+            soundControlPlaySound(&SOUND_CONTROL, SOUND_MENU_BACK, 0);
+        }
+        return;
+    }
+    cell = side->cell;
+    if (repeated & PAD_LEFT) {
+        side->cell = CELL_NEIGHBORS[side->cell][0];
+    }
+    if (repeated & PAD_RIGHT) {
+        side->cell = CELL_NEIGHBORS[side->cell][1];
+    }
+    if (repeated & PAD_UP) {
+        side->cell = CELL_NEIGHBORS[side->cell][2];
+    }
+    if (repeated & PAD_DOWN) {
+        side->cell = CELL_NEIGHBORS[side->cell][3];
+    }
+    if (cell != side->cell) {
+        side->cellFrame = 0;
+        soundControlPlaySound(&SOUND_CONTROL, SOUND_MENU_CURSOR, 0);
+    }
+    if (pressed & PAD_CONFIRM) {
+        s32 allowed = 1;
+        s32 conflict = 0;
+        s32 pairs[CHARACTER_COUNT][2];
+        s32 pickable;
+
+        memcpy(pairs, CELL_PAIRS, sizeof(pairs));
+        if (pairs[side->cell][0] == task->sides[side->index ^ 1].cell ||
+            pairs[side->cell][1] == task->sides[side->index ^ 1].cell) {
+            conflict = 1;
+        }
+        if (conflict && (held & PADselect)) {
+            conflict = 0;
+        }
+        if (GAME_STATE.singleFight != 0 ||
+            (task->selectFlags & (SELECT_SIDE_0 | SELECT_SIDE_1)) == (SELECT_SIDE_0 | SELECT_SIDE_1)) {
+            if (task->sides[side->index ^ 1].picked != 0 && conflict != 0) {
+                allowed = 0;
+            }
+        } else if (GAME_STATE.challenge != 0 && conflict != 0) {
+            allowed = 0;
+        }
+        pickable = task->pickable[side->cell];
+        if (pickable == 1 && allowed != 0) {
+            soundControlPlaySound(&SOUND_CONTROL, SOUND_MENU_CONFIRM, 0);
+            side->picked = pickable;
+            if (EVOLVED_ROW_PICKABLE != 0) {
+                side->tamer = (held & (PADL1 | PADR1)) != 0;
+            }
+            side->pickFlash = 0x7F;
+            TitleChara_setAction(task->chara, 9);
+            side->justPicked = pickable;
+        } else {
+            soundControlPlaySound(&SOUND_CONTROL, SOUND_MENU_REFUSE, 0);
+            if (TitleChara_getAction(task->chara) != 0xA) {
+                TitleChara_setAction(task->chara, 0xA);
+                if (isSoundPlaying(task->sound) == 1) {
+                    stopSound(task->sound);
+                }
+                task->sound = soundControlPlaySound(&SOUND_CONTROL, SOUND_REFUSE_LINE, 0);
+            }
+        }
+        task->voiceStep = 3;
+    }
+}
 
 /* A side's versus gauge pick: left/right move the gauge 0 to VERSUS_GAUGE_MAX (toward the screen's middle is up), confirm picks
  * it and cancel goes back (to the character pick when the gauge is not picked yet). */
@@ -565,12 +667,24 @@ s32 CharacterSelectTask_checkChallenger(CharacterSelectTask *task) {
     return 0;
 }
 
-/* Not matched yet. A draft that puts a player in side's place (the cursor on the cell of character, nothing
- * picked, flashes cleared, challengerJoined set, SELECT_SIDE on and SELECT_COMPUTER off for the side) has the
- * game's chain of pointer copies but not its order: the game adds the side's address first and loads the
- * addresses of GRID_CELLS and CHARACTER_CELLS together before the first store. Locals for the tables, helpers for
- * the stores and the fields reached by task->sides[side] each gave another order. */
-INCLUDE_ASM("title/nonmatchings/chara_select", CharacterSelectTask_joinSide);
+/* Puts a player in side's place: the cursor on the cell of character, nothing picked, flashes cleared,
+ * challengerJoined set, SELECT_SIDE on and SELECT_COMPUTER off for the side. The match depends on cells assigned
+ * in the entry expression's comma: the game adds the side's address first, loads the addresses of GRID_CELLS and
+ * CHARACTER_CELLS together before the first store, and keeps the cursor's address in cells. */
+void CharacterSelectTask_joinSide(CharacterSelectTask *task, s32 character, s32 side) {
+    GridCell *cells;
+
+    task->sides[side].entry = &(cells = GRID_CELLS, cells)[CHARACTER_CELLS[character]];
+    task->sides[side].picked = 0;
+    task->sides[side].gaugePicked = 0;
+    task->sides[side].computer = 0;
+    task->sides[side].tamer = 0;
+    task->sides[side].cell = CHARACTER_CELLS[task->characters[side]];
+    task->sides[side].pickFlash = 0;
+    task->sides[side].gaugeFlash = 0;
+    task->challengerJoined = 1;
+    task->selectFlags = (task->selectFlags | (1 << side)) & ~(1 << (side + 4));
+}
 
 /* The character picks (not versus): each side that picks moves its cursor and picks; a computer side picks
  * once the other side picked (side 1 also waits for the frame of that pick to pass). Once both sides picked and

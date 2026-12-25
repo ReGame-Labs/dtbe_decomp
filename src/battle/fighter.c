@@ -6,6 +6,7 @@
 #include "engine/game/game_state.h"
 #include "engine/game/character.h"
 #include "engine/gfx/prim/alloc_dr_move.h"
+#include "engine/math/block_copy.h"
 #include "engine/math/divide.h"
 #include "engine/math/random.h"
 #include "engine/math/vector.h"
@@ -17,6 +18,24 @@
 extern const VtableEntry TRACKED_HIT_VTABLE[];
 s32 Fighter_getPartMask(Fighter *this, s32 parts);
 FighterState *Fighter_getAttackState(Fighter *this);
+FighterState *FighterStateIntro_init(FighterState *this);
+
+/* copy32BytesLocal into a local, the destination's pointer declared before the source's: the declaration order
+ * gives Fighter_prepare the game's two pointer increments in order. */
+#define copyMatrixLocal(dst, src) \
+    ({ \
+        long w0_, w1_, w2_, w3_; \
+        long *dst_ = (long *)(dst); \
+        long *src_ = (long *)(src); \
+        __asm__ volatile("lw %0, 0(%4); lw %1, 4(%4); lw %2, 8(%4); lw %3, 12(%4)" \
+                         : "=&r"(w0_), "=&r"(w1_), "=&r"(w2_), "=&r"(w3_) \
+                         : "r"(src_)); \
+        __asm__ volatile("sw %0, 0(%5); sw %1, 4(%5); sw %2, 8(%5); sw %3, 12(%5); " \
+                         "lw %0, 16(%4); lw %1, 20(%4); lw %2, 24(%4); lw %3, 28(%4); " \
+                         "sw %0, 16(%5); sw %1, 20(%5); sw %2, 24(%5); sw %3, 28(%5)" \
+                         : \
+                         : "r"(w0_), "r"(w1_), "r"(w2_), "r"(w3_), "r"(src_), "r"(dst_)); \
+    })
 
 /* the constructors of the 24 fighters (src/battle/fighters/fighter_NN.c) */
 Fighter *Agumon_init(Fighter *this);
@@ -251,7 +270,60 @@ s32 ARENA_GRIP;
  * clips, hits and flags cleared, and the camera's lights copied to it for its model. It copies the 0x40 bytes of
  * the lights as a block move (four loads then four stores, twice), which GCC 2.95.2 does not emit (see "Block
  * moves" in TODO.md). */
-INCLUDE_ASM("game/nonmatchings/fighter", Fighter_prepare);
+void Fighter_prepare(Fighter *this) {
+    FighterState *body = (FighterState *)this->bodyStateStorage;
+    FighterState *attack = (FighterState *)this->attackStateStorage;
+    MATRIX *dst;
+    MATRIX *src;
+
+    ARENA_FRICTION = ARENA_FRICTIONS[GAME_STATE.arena];
+    ARENA_GRIP = ARENA_GRIPS[GAME_STATE.arena];
+    this->bodyState = body;
+    this->attackState = attack;
+    ((FighterState *)this->bodyStateStorage)->fighter = this;
+    ((FighterState *)this->attackStateStorage)->fighter = this;
+    FighterStateIntro_init(body);
+    FighterAttackIdle_init(this->attackState);
+    this->special1Cooldown = 0;
+    this->special2Cooldown = 0;
+    this->special3Cooldown = 0;
+    this->comboHits = 0;
+    *(s32 *)this->unk344 = 0;
+    this->holder = NULL;
+    this->holderHandle = 0;
+    this->cutInHandle = 0;
+    this->clip = -1;
+    this->actionClip = -1;
+    this->pendingPose = -1;
+    this->voiceHandle = 0;
+    Fighter_clearItemEffect(this);
+    Fighter_clearTypeEffect(this);
+    this->unk3C8.vx = 0;
+    this->unk3C8.vy = 0;
+    this->unk3C8.vz = 0;
+    this->unk3C8.pad = 0;
+    src = (MATRIX *)cameraGetLights(&this->fight->camera);
+    dst = (MATRIX *)&this->lights;
+    copyMatrixLocal(dst, src);
+    copyMatrixLocal(dst + 1, src + 1);
+    modelSetLights(this->model, &this->lights);
+    Fighter_poseAtClipStart(this, FIGHTER_CLIP_INTRO);
+    this->attackParts = 0;
+    this->hitDamage = 0;
+    this->hitKind = 0;
+    this->hitKnockback.vx = 0;
+    this->hitKnockback.vy = 0;
+    this->hitKnockback.vz = 0;
+    this->hitKnockbackPad = 0;
+    this->airMovesUsed = 0;
+    this->face = 0;
+    this->flags.bits.onGround = 0;
+    this->flags.bits.landed = 0;
+    this->flags.bits.frozen = 0;
+    this->flags.bits.cancelable = 0;
+    this->flags.bits.steeringLocked = 0;
+    this->flags.bits.dashing = 0;
+}
 
 /* Adds points to the fighter's side's score (Fight_addScore). */
 void Fighter_addScore(Fighter *this, s32 points) {
@@ -785,7 +857,71 @@ void Fighter_updatePhysics(Fighter *this) {
 }
 
 #if VERSION_JP
-INCLUDE_ASM("game/nonmatchings/fighter", Fighter_keepOutOfWalls);
+/* Keeps the fighter out of the walls, each physics step (the Japanese build's map-ray version). */
+void Fighter_keepOutOfWalls(Fighter *this) {
+    VECTOR pos;
+    VECTOR cur;
+    VECTOR left;
+    union {
+        TerrainProbe probe;
+        VECTOR right;
+    } probeRight;
+    s32 unused[2]; /* unused, but it is in the original stack frame */
+    VECTOR *p;
+    s32 hit = 0;
+    s32 y;
+
+    Fighter_getLastPosition(this, (Vec3 *)&pos);
+    Fighter_getPosition(this, (Vec3 *)&cur);
+    p = &pos;
+    {
+        s32 x0 = pos.vx, y0 = pos.vy, z0 = pos.vz;
+        x0 -= cur.vx;
+        y0 -= cur.vy;
+        z0 -= cur.vz;
+        left.vx = x0;
+        left.vy = y0;
+        left.vz = z0;
+    }
+    if (vecGetLength((VECTOR *)&left) >= 0x80) {
+        pos.vy -= 0x80;
+        TerrainProbe_init(&probeRight.probe);
+        if (TerrainProbe_cast(&probeRight.probe, (Vec3 *)p, (Vec3 *)&cur)) {
+            TerrainProbe_getHitPoint(&probeRight.probe, (Vec3 *)p);
+            Fighter_setPosition(this, (Vec3 *)p);
+        }
+    }
+    Fighter_getPosition(this, (Vec3 *)&pos);
+    cur = pos;
+    y = pos.vy - 0x40;
+    if (this->flags.bits.landed) {
+        y = pos.vy - 0x80;
+    }
+    cur.vy = y;
+    left = cur;
+    left.vx = pos.vx - 0x80;
+    probeRight.right = cur;
+    probeRight.right.vx = pos.vx + 0x80;
+    hit = castMapRay((Vec3 *)&left, (Vec3 *)&cur) != 0;
+    hit |= castMapRay((Vec3 *)&probeRight.right, (Vec3 *)&cur) != 0;
+    if (hit) {
+        s32 x = cur.vx;
+        s32 l = left.vx + 0x80;
+        s32 rx;
+        s32 r;
+        s32 m;
+
+        l -= x;
+        rx = probeRight.right.vx - 0x80;
+        r = rx - x;
+        m = l + r;
+        if (l != 0 && r != 0) {
+            m /= 2;
+        }
+        pos.vx += m;
+        this->position.vx = pos.vx << 8;
+    }
+}
 #else
 /* Keeps the fighter out of the walls, each physics step: clears unk4; when the last move was 0x80 or longer and
  * the floor probe finds a line between the last and the new position, moves back to the hit point pushed by the
@@ -1888,7 +2024,55 @@ s32 Fighter_getClip(Fighter *this) {
     return FighterState_getClip(this->bodyState);
 }
 
-INCLUDE_ASM("game/nonmatchings/fighter", Fighter_findOpponentInCone);
+/* transformGetWorld inlined: the parent's world times the local one, or the local one at the root. The match
+ * depends on the parent being read through object and the rest through transform. */
+static inline MATRIX *transformGetWorldInline(SceneObject *object) {
+    Transform *transform = &object->transform;
+
+    if (transform->valid) {
+        return &transform->world;
+    }
+    if (object->transform.parent == NULL || object->transform.parent == transform) {
+        return copyMatrix(&transform->world, &transform->local.m);
+    }
+    transform->valid = 1;
+    return matrixMul(&transform->world, transformGetWorld(object->transform.parent), &transform->local.m);
+}
+
+
+/* The other fighter, if it is in the cone of half-angle angle around axis (the fighter's model matrix turns it) and
+ * no further than range (squared), else NULL. The match depends on the opponent worked out before the locals and on
+ * the distance worked out through a pointer to it. */
+Fighter *Fighter_findOpponentInCone(Fighter *this, const VECTOR *axis, s32 range, s32 angle) {
+    Fighter *opponent = Fight_getOpponent(this->fight, this);
+    VECTOR toOpponent;
+    VECTOR direction;
+    VECTOR *to = &toOpponent;
+    s32 length;
+
+    {
+        s32 x = opponent->position.vx;
+        s32 y = opponent->position.vy;
+        s32 z = opponent->position.vz;
+
+        x -= this->position.vx;
+        y -= this->position.vy;
+        z -= this->position.vz;
+        toOpponent.vx = x;
+        toOpponent.vy = y;
+        toOpponent.vz = z;
+    }
+    length = vecGetLengthSquared16(to);
+    if (length > range || length == 0) {
+        return NULL;
+    }
+    vecNormalize(to, to);
+    matrixRotateVec(transformGetWorldInline(&this->model->group.object), &direction, (VECTOR *)axis);
+    if (getArcCos(vecDot12(&direction, &toOpponent)) > angle) {
+        return NULL;
+    }
+    return opponent;
+}
 
 /* The model part of the highest of attack bits `parts`, or -1 when there is none. */
 s32 Fighter_getPart(Fighter *this, s32 parts) {
@@ -2071,9 +2255,13 @@ void Fighter_startDropThrough(Fighter *this) {
 #endif
 
 /* Writes the model's node `node` moved by offset (matrixTransformVec of its world matrix) to out and returns it. It
- * inlines transformGetWorld, which copies the local matrix as a block move (four loads then four stores), which
- * GCC 2.95.2 does not emit for 32 bytes (see "Block moves" in TODO.md). */
-INCLUDE_ASM("game/nonmatchings/fighter", Fighter_getNodePosition);
+ * inlines transformGetWorld. */
+VECTOR *Fighter_getNodePosition(Fighter *this, VECTOR *out, s32 node, const VECTOR *offset) {
+    MATRIX *world = transformGetWorldInline(&this->model->parts[node]->mesh.object);
+
+    matrixTransformVec(world, out, offset);
+    return out;
+}
 
 /* Writes the point halfway between the model's nodes node0 and node1 (each moved by its offset,
  * Fighter_getNodePosition) to out and returns it. */
@@ -2219,7 +2407,33 @@ void Fighter_draw(Fighter *this, Camera *camera) {
     }
 }
 
-INCLUDE_ASM("game/nonmatchings/fighter", Fighter_updateBoxes);
+/* Works the boxes of every part of the fighter's model out of the parts' corners (boxSetCorners), the ones whose bit
+ * is in attackParts into the attack boxes too. */
+void Fighter_updateBoxes(Fighter *this) {
+    Box *body = (Box *)this->bodyBoxes;
+    Box *attack = (Box *)this->attackBoxes;
+    ListNode *children = &this->model->group.children;
+    u32 parts = this->attackParts;
+    ListNode *node = children->next;
+
+    while (node != children) {
+        VECTOR points[8];
+        SVECTOR *corners = meshGetCorners((Mesh *)node);
+        MATRIX *world = transformGetWorldInline(&((Mesh *)node)->object);
+
+        node = node->next;
+        matrixTransformSvecs(world, points, corners, 8);
+        boxSetCorners(body, points, world);
+        body++;
+        if (parts & 1) {
+            boxSetCorners(attack, points, world);
+            attack++;
+        }
+        parts >>= 1;
+    }
+    this->bodyBoxCount = body - (Box *)this->bodyBoxes;
+    this->attackBoxCount = attack - (Box *)this->attackBoxes;
+}
 
 /* The boxes of the fighter's model parts (Box[], Fighter_updateBoxes). */
 s32 Fighter_getBodyBoxes(Fighter *this) {

@@ -10,6 +10,7 @@
 #include "engine/gfx/prim/build_line_g2.h"
 #include "engine/gfx/prim_buffer.h"
 #include "engine/gfx/sprite.h"
+#include "engine/math/block_copy.h"
 #include "engine/math/sin_cos.h"
 #include "engine/sound/sound_control.h"
 #include "engine/task/entity.h"
@@ -35,11 +36,15 @@ typedef struct StageIceberg {
     /* 0xD40 */ RECT imageRects[2]; /* two 32 by 32 texel 8-bit images in VRAM (st04_readImages) */
     /* 0xD50 */ u8 images[2][32][32]; /* sourceImages with each row shifted, loaded each frame (st04_waveImages) */
     /* 0x1550 */ u8 sourceImages[2][32][32]; /* the images as read back from VRAM (st04_readImages) */
-    /* 0x1D50 */ u8 unk1D50[0x1D68 - 0x1D50];
+    /* 0x1D50 */ s32 driftOffset; /* how far the two drifting nodes are out (func_800D42B4, func_800D4700) */
+    /* 0x1D54 */ s32 driftState;  /* 0 out, 1 back (func_800D4700) */
+    /* 0x1D58 */ SVECTOR driftHomes[2]; /* by node: its y and z, with x +-0x380 (func_800D42B4) */
     /* 0x1D68 */ RECT clutRect;     /* 16 by 1 pixels at (0x330, 0xE6): a CLUT */
     /* 0x1D70 */ u16 shownClut[16]; /* clut with entry 15 pulsing, loaded to VRAM each frame (st04_loadPulsingClut) */
     /* 0x1D90 */ u16 clut[16]; /* that CLUT, read back from VRAM by st04_readClut */
-    /* 0x1DB0 */ u8 unk1DB0[0x1DC8 - 0x1DB0];
+    /* 0x1DB0 */ s32 swayFrames; /* the frames of the swing, out and back (func_800D44D4) */
+    /* 0x1DB4 */ s32 swayState;  /* 0 out, 1 back (func_800D44D4) */
+    /* 0x1DB8 */ SVECTOR swayHomes[2]; /* by node: where it swings from (func_800D43D4) */
     /* 0x1DC8 */ MeshScene *meshScene; /* Fight_getMeshScene's, at init (StageIceberg_startRound) */
     /* 0x1DCC */ VECTOR fighterPositions[2]; /* by side, each frame (StageIceberg_tickScenery) */
     /* by side, st04_tickLiftBack's: */
@@ -195,7 +200,7 @@ void st04_scrollTexture(StageIceberg *this);
 void st04_waveImages(StageIceberg *this);
 void st04_loadPulsingClut(StageIceberg *this);
 void st04_checkPlunge(StageIceberg *this);
-void func_800D44D4(StageIceberg *this);
+void func_800D44D4(s32 that);
 void func_800D4700(StageIceberg *this);
 void st04_tickLiftBack(StageIceberg *this);
 void st04_tickParts(StageIceberg *this);
@@ -221,7 +226,7 @@ void StageIceberg_tickScenery(StageIceberg *this) {
             st04_tickLiftBack(this);
             st04_checkPlunge(this);
             func_800D4700(this);
-            func_800D44D4(this);
+            func_800D44D4((s32)this);
             this->frames++;
         }
     }
@@ -398,13 +403,181 @@ void st04_clearLiftBack(StageIceberg *this) {
     this->liftBackPositions[1].pad = 0;
 }
 
-INCLUDE_ASM("st04/nonmatchings/st04", func_800D42B4);
+/* Keeps the two drifting nodes' places (their y and z, with x +-0x380) and clears the drift. */
+void func_800D42B4(StageIceberg *this) {
+    MATRIX m;
 
-INCLUDE_ASM("st04/nonmatchings/st04", func_800D43D4);
+    copy32BytesLocal(&m, meshSceneGetLocalMatrix(this->meshScene, 8));
+    this->driftHomes[0].vx = 0x380;
+    this->driftHomes[0].vy = m.t[1];
+    this->driftHomes[0].vz = m.t[2];
+    this->driftHomes[0].pad = 0;
+    meshSceneSetLocalMatrix(this->meshScene, &m, 8);
+    copy32BytesLocal(&m, meshSceneGetLocalMatrix(this->meshScene, 9));
+    this->driftHomes[1].vx = -0x380;
+    this->driftHomes[1].vy = m.t[1];
+    this->driftHomes[1].vz = m.t[2];
+    this->driftHomes[1].pad = 0;
+    meshSceneSetLocalMatrix(this->meshScene, &m, 9);
+    this->driftOffset = 0;
+    this->driftState = 0;
+}
 
-INCLUDE_ASM("st04/nonmatchings/st04", func_800D44D4);
+/* Keeps the two swaying nodes' places (all three coordinates) and clears the swing. */
+void func_800D43D4(StageIceberg *this) {
+    MATRIX m;
 
-INCLUDE_ASM("st04/nonmatchings/st04", func_800D4700);
+    copy32BytesLocal(&m, meshSceneGetLocalMatrix(this->meshScene, 0x10));
+    this->swayHomes[0].vx = m.t[0];
+    this->swayHomes[0].vy = m.t[1];
+    this->swayHomes[0].vz = m.t[2];
+    this->swayHomes[0].pad = 0;
+    copy32BytesLocal(&m, meshSceneGetLocalMatrix(this->meshScene, 0x11));
+    this->swayHomes[1].vx = m.t[0];
+    this->swayHomes[1].vy = m.t[1];
+    this->swayHomes[1].vz = m.t[2];
+    this->swayHomes[1].pad = 0;
+    this->swayFrames = 0;
+    this->swayState = 0;
+}
+
+/* Steps the two swaying nodes (0x10 and 0x11) and resets the third (0xF): swayState 0 counts swayFrames up, state 1
+ * down to 0; each of the first two moves its x by its home's x less swayFrames >> 1 (>> 2 for the second) and its
+ * y by its home's y plus a sine of swayFrames (>> 8), the sine shifted 0x100 for the second; the last takes the
+ * second's sine. fake match: the parameter is taken as an integer, so its register is not marked a pointer and
+ * sched1's alias check keeps the matrix's t[0] store (m.t[0] = y) before the swayHomes load that follows it; the
+ * last call loads the scene into a local before the sway's store for the same reason. */
+void func_800D44D4(s32 that) {
+    MATRIX m;
+    s32 swayA;
+    s32 swayB;
+    s32 y;
+    MeshScene *scene;
+
+    switch (((StageIceberg *)that)->swayState) {
+    case 0:
+        ((StageIceberg *)that)->swayFrames++;
+        break;
+    case 1:
+        ((StageIceberg *)that)->swayFrames--;
+        if (((StageIceberg *)that)->swayFrames < 0) {
+            ((StageIceberg *)that)->swayState = 0;
+        }
+        break;
+    }
+    swayA = COS_SIN_TABLE[(((StageIceberg *)that)->swayFrames << 5) & 0xFFF].sin >> 8;
+    swayB = COS_SIN_TABLE[((((StageIceberg *)that)->swayFrames + 0x100) << 5) & 0xFFF].sin >> 8;
+    copy32BytesLocal(&m, meshSceneGetLocalMatrix(((StageIceberg *)that)->meshScene, 0x10));
+    {
+        MATRIX *local = &m;
+        s32 x;
+
+        scene = ((StageIceberg *)that)->meshScene;
+        x = ((StageIceberg *)that)->swayFrames >> 1;
+        y = ((StageIceberg *)that)->swayHomes[0].vx;
+        y = y - x;
+        m.t[0] = y;
+        x = ((StageIceberg *)that)->swayHomes[0].vy;
+        x = x + swayA;
+        m.t[1] = x;
+        meshSceneSetLocalMatrix(scene, local, 0x10);
+    }
+    copy32BytesLocal(&m, meshSceneGetLocalMatrix(((StageIceberg *)that)->meshScene, 0x11));
+    {
+        MATRIX *local = &m;
+        s32 x;
+
+        scene = ((StageIceberg *)that)->meshScene;
+        x = ((StageIceberg *)that)->swayFrames >> 2;
+        y = ((StageIceberg *)that)->swayHomes[1].vx;
+        y = y - x;
+        m.t[0] = y;
+        x = ((StageIceberg *)that)->swayHomes[1].vy;
+        x = x + swayB;
+        m.t[1] = x;
+        meshSceneSetLocalMatrix(scene, local, 0x11);
+    }
+    copy32BytesLocal(&m, meshSceneGetLocalMatrix(((StageIceberg *)that)->meshScene, 0xF));
+    {
+        MeshScene *ms = ((StageIceberg *)that)->meshScene;
+
+        m.t[1] = swayB;
+        meshSceneSetLocalMatrix(ms, &m, 0xF);
+    }
+}
+
+/* fake match: the game keeps the four hoisted address pointers (the positions' x and y, the fighter positions'
+ * x and y) in stack slots 0x50, 0x54, 0x58 and 0x5C. The five repeated `dx = adx; dy = ady;` copies before the
+ * test are dead (the last pair folds into the test); they only change GCSE's expression buckets so those
+ * pointers land in the game's slots. */
+void func_800D4700(StageIceberg *this) {
+    MATRIX m;
+    VECTOR positions[2];
+    s32 step = 0;
+    s32 node;
+    s32 side;
+
+    switch (this->driftState) {
+    case 0:
+        this->driftOffset += 8;
+        step = 8;
+        if (this->driftOffset < 0x190) {
+            break;
+        }
+        this->driftState = 1;
+        /* fallthrough */
+    case 1:
+        this->driftOffset -= 8;
+        step = -8;
+        if (this->driftOffset < -0x190) {
+            this->driftState = 0;
+        }
+        break;
+    }
+    copy32BytesLocal(&m, meshSceneGetLocalMatrix(this->meshScene, 8));
+    {
+        MATRIX *local = &m;
+
+        m.t[0] = this->driftHomes[0].vx - this->driftOffset;
+        meshSceneSetLocalMatrix(this->meshScene, local, 8);
+        positions[0].vx = m.t[0];
+        positions[0].vy = m.t[1];
+        positions[0].vz = m.t[2];
+        copy32BytesLocal(local, meshSceneGetLocalMatrix(this->meshScene, 9));
+    }
+    m.t[0] = this->driftHomes[1].vx + this->driftOffset;
+    meshSceneSetLocalMatrix(this->meshScene, &m, 9);
+    positions[1].vx = m.t[0];
+    positions[1].vy = m.t[1];
+    positions[1].vz = m.t[2];
+    for (node = 0; node < 2; node++) {
+        step = -step;
+        for (side = 0; side < 2; side++) {
+            s32 dx = positions[node].vx - this->fighterPositions[side].vx;
+            s32 dy;
+            s32 adx;
+            s32 ady;
+
+            adx = ABS(dx);
+            dy = positions[node].vy - this->fighterPositions[side].vy;
+            ady = ABS(dy);
+            dx = adx;
+            dy = ady;
+            dx = adx;
+            dy = ady;
+            dx = adx;
+            dy = ady;
+            dx = adx;
+            dy = ady;
+            dx = adx;
+            dy = ady;
+            if (dx < 0x260 && (u32)(dy - 1) < 0xA1 && Fighter_isOnGround(Fight_getFighter(&this->base, side))) {
+                this->fighterPositions[side].vx += step;
+                Fighter_setPosition(Fight_getFighter(&this->base, side), (Vec3 *)&this->fighterPositions[side]);
+            }
+        }
+    }
+}
 
 St04SideSquare *St04SideSquare_init(St04SideSquare *this, StageIceberg *stage, u16 side);
 
@@ -480,9 +653,9 @@ void st04_tickLiftBack(StageIceberg *this) {
 
 INCLUDE_RODATA("st04/nonmatchings/st04", ST04_PART_HOMES);
 
-/* Sets up the six parts: each one's home (ST04_PART_HOMES) and position at its node of ST04_PART_NODES, a random scale
- * and its St04PartHit. */
-INCLUDE_ASM("st04/nonmatchings/st04", st04_initParts);
+extern const VECTOR ST04_PART_HOMES[6];
+struct St04PartHit;
+struct St04PartHit *St04PartHit_init(struct St04PartHit *this, StageIceberg *stage, Vec3 *position, s32 index);
 
 /* Clears the four words of a VECTOR. The match depends on this helper: it takes the vector's address once,
  * where the fields written out each add the offset to their store. */
@@ -491,6 +664,52 @@ static inline void clearVector(VECTOR *v) {
     v->vy = 0;
     v->vz = 0;
     v->pad = 0;
+}
+
+/* Sets up the six parts: each one's home (ST04_PART_HOMES) and position at its node of ST04_PART_NODES, a random scale
+ * and its St04PartHit. The match depends on the home table being const and the position pointer local: without them
+ * the compiler computes the position stores from addresses folded with their offsets, and reorders them. */
+void st04_initParts(StageIceberg *this) {
+    MatrixWords m;
+    VECTOR zero;
+    s32 part;
+
+    clearVector(&zero);
+    for (part = 0; part < 6; part++) {
+        copy32BytesLocal(&m, meshSceneGetLocalMatrix(this->meshScene, ST04_PART_NODES[part]));
+        this->partScales[part] = Fight_random(&this->base) & 0xFFF;
+        this->partPositions[part].vx = this->partHomes[part].vx = ST04_PART_HOMES[part].vx;
+        this->partPositions[part].vy = this->partHomes[part].vy = ST04_PART_HOMES[part].vy;
+        this->partPositions[part].vz = this->partHomes[part].vz = ST04_PART_HOMES[part].vz;
+        {
+            s32 scale = this->partScales[part];
+
+            m.words[1] = 0;
+            m.words[3] = 0;
+            m.words[0] = scale;
+            m.words[2] = scale;
+            m.words[4] = scale;
+        }
+        {
+            VECTOR *position = &this->partPositions[part];
+
+            m.m.t[0] = position->vx;
+            m.m.t[1] = position->vy;
+            m.m.t[2] = position->vz;
+        }
+        meshSceneSetLocalMatrix(this->meshScene, &m.m, ST04_PART_NODES[part]);
+        clearVector(&this->partForces[part]);
+        clearVector(&this->partVelocities[part]);
+        this->partAngles[part] = 0;
+        this->partStates[part] = 1;
+        {
+            Entity *entity = NEW_ENTITY(0xA0, St04PartHit_init, this, &zero, part);
+
+            if (entity != NULL) {
+                Fight_addStageEntity(&this->base, entity);
+            }
+        }
+    }
 }
 
 /* Resets one part's state: its force, velocity, scale, angle and frames cleared, its position set back home. */
@@ -574,7 +793,23 @@ s32 st04_stepPart(StageIceberg *this, s32 part) {
 }
 
 /* Sets up both sides' falls: each one's home and position from its node of ST04_FALL_NODES, which it shows. */
-INCLUDE_ASM("st04/nonmatchings/st04", st04_initFalls);
+void st04_initFalls(StageIceberg *this) {
+    MATRIX m;
+    s32 side;
+
+    for (side = 0; side < 2; side++) {
+        copy32BytesLocal(&m, meshSceneGetLocalMatrix(this->meshScene, ST04_FALL_NODES[side]));
+        this->fallPosition[side].vx = this->fallHome[side].vx = m.t[0];
+        this->fallPosition[side].vy = this->fallHome[side].vy = m.t[1];
+        this->fallPosition[side].vz = this->fallHome[side].vz = m.t[2];
+        clearVector(&this->fallForce[side]);
+        clearVector(&this->fallVelocity[side]);
+        this->fallAngles[side] = 0;
+        this->fallStates[side] = 0;
+        this->fallStrengths[side] = 0x1000;
+        meshSceneShowNode(this->meshScene, ST04_FALL_NODES[side]);
+    }
+}
 
 /* Resets one side's fall: its force, velocity, frames and angle cleared, its scale and strength set to 0x1000, its
  * position set back to its home. */
@@ -868,7 +1103,68 @@ void St04Snowfall_destroy(Entity *this, s32 flags) {
     }
 }
 
-INCLUDE_ASM("st04/nonmatchings/st04", St04Snowfall_tick);
+/* The match depends on the phases pointer local: loop.c sees its array base as invariant, leaving the loop's
+ * movable budget for the two points bases it strength-reduces. */
+void St04Snowfall_tick(St04Snowfall *this, Fight *fight) {
+    s32 i;
+    u16 *phases;
+
+    switch (this->state) {
+    case 0:
+        if (++this->timer < 0x200) {
+            break;
+        }
+        this->state++;
+        /* fallthrough */
+    case 1:
+        this->target.vx = ((Fight_random(fight) & 0x3F) - 0x1F) << 1;
+        this->target.vy = (Fight_random(fight) & 0x3F) - 0x1F;
+        this->state++;
+        /* fallthrough */
+    case 2: {
+        s32 targetX = this->target.vx - 7;
+        s32 targetY = this->target.vy - 7;
+
+        this->timer++;
+        this->drift.vx += (targetX - this->drift.vx) >> 3;
+        this->drift.vy += (targetY - this->drift.vy) >> 3;
+        if (this->timer < 0x400) {
+            break;
+        }
+        this->state++;
+        /* fallthrough */
+    }
+    case 3:
+        this->drift.vx -= (this->drift.vx + 7) >> 3;
+        this->drift.vy -= (this->drift.vy + 7) >> 3;
+        if (this->drift.vx == 0 && this->drift.vy == 0) {
+            this->target.vx = 0;
+            this->target.vy = 0;
+            this->target.vz = 0;
+            this->target.pad = 0;
+            this->drift.vx = 0;
+            this->drift.vy = 0;
+            this->drift.vz = 0;
+            this->drift.pad = 0;
+            this->timer = 0;
+            this->state = 0;
+        }
+        break;
+    }
+    phases = this->phases;
+    for (i = 0; i < 32; i++) {
+        s32 sine = COS_SIN_TABLE[phases[i] & 0xFFF].sin;
+
+        this->points[i].vx += (sine >> 9) + this->drift.vx;
+        this->points[i].vy += this->speeds[i];
+        if (this->points[i].vy >= 0x681) {
+            this->points[i].vx = this->startXs[i];
+            this->points[i].vy = -0x1100;
+        }
+        this->greys[i] = (COS_SIN_TABLE[(phases[i] << 1) & 0xFFE].sin >> 6) - 0x80;
+        phases[i] += this->speeds[i];
+    }
+}
 
 extern SVECTOR ST04_SNOWFLAKE_CORNERS[4];
 INCLUDE_RODATA("st04/nonmatchings/st04", ST04_SNOWFLAKE_CORNERS);
@@ -1021,7 +1317,55 @@ void St04PartImpact_tick(St04PartImpact *this) {
 VramPoint ST04_PART_IMPACT_PICTURES[3] = { { 0x228, 0x40 }, { 0x218, 0x40 }, { 0x228, 0x80 } };
 VramPoint ST04_PART_IMPACT_CLUTS[3] = { { 0x230, 0xF5 }, { 0x230, 0xFA }, { 0x230, 0xF4 } };
 
-INCLUDE_ASM("st04/nonmatchings/st04", St04PartImpact_draw);
+/* St04PartImpact's draw, when a sphere of radius 0xB4 at its position is in view: each of its two pictures
+ * with a grey (drawn over each other), in its grey, semi-transparent, with the 64 by 64 picture of
+ * ST04_PART_IMPACT_PICTURES and the CLUT of ST04_PART_IMPACT_CLUTS (the picture field picks the pair) on
+ * the texture page at x 0x200. */
+void St04PartImpact_draw(St04PartImpact *this, Camera *camera) {
+    PolyFT4Shape shape;
+    u8 grey;
+    u16 index;
+    u16 u;
+    u16 v;
+    s32 i;
+
+    Camera *cam = camera;
+
+    if (cameraIsSphereVisible(cam, &this->position, 0xB4)) {
+        gte_loadRotTrans(SCRATCH_VIEW_MATRIX);
+        for (i = 0; i < 2; i++) {
+            if (this->greys[i] != 0) {
+                PolyFT4Shape *p = &shape;
+
+                index = this->picture + i;
+                shape.flags = 0;
+                if (index >= 3) {
+                    index = 2;
+                }
+                grey = this->greys[i];
+                shape.corners[0] = (SVECTOR *)&this->corners[0];
+                shape.corners[1] = (SVECTOR *)&this->corners[1];
+                shape.corners[2] = (SVECTOR *)&this->corners[2];
+                shape.corners[3] = (SVECTOR *)&this->corners[3];
+                u = (ST04_PART_IMPACT_PICTURES[index].x - 0x200) << 2;
+                shape.color = grey | grey << 8 | grey << 16;
+                shape.tpage = getTPage(0, 1, 0x200, 0);
+                v = ST04_PART_IMPACT_PICTURES[index].y;
+                UV_BYTES(shape.uv0)[0] = u;
+                UV_BYTES(shape.uv0)[1] = v;
+                UV_BYTES(shape.uv1)[0] = u + 0x3F;
+                UV_BYTES(shape.uv1)[1] = v;
+                UV_BYTES(shape.uv2)[0] = u;
+                UV_BYTES(shape.uv2)[1] = v + 0x3F;
+                UV_BYTES(shape.uv3)[0] = u + 0x3F;
+                UV_BYTES(shape.uv3)[1] = v + 0x3F;
+                shape.flags = SPRITE_SEMI_TRANS | 1;
+                shape.clut = getClut(ST04_PART_IMPACT_CLUTS[index].x, ST04_PART_IMPACT_CLUTS[index].y);
+                PRIM_BUFFER_FREE = buildPolyFT4(p, PRIM_BUFFER_FREE, cam->ot.slots, cam->zShift);
+            }
+        }
+    }
+}
 
 /* Constructs an St04SideSquare for a side: its corners are +-2 * 0x2 of the character's record.
  * The match depends on the record taken as "table + index" (an index or a record pointer local swaps
@@ -1369,7 +1713,69 @@ void St04FallSplash_tick(St04FallSplash *this) {
 VramPoint ST04_FALL_SPLASH_PICTURES[3] = { { 0x208, 0x80 }, { 0x208, 0xA0 }, { 0x208, 0xC0 } };
 VramPoint ST04_FALL_SPLASH_CLUTS[3] = { { 0x230, 0xF9 }, { 0x230, 0xF8 }, { 0x230, 0xF7 } };
 
-INCLUDE_ASM("st04/nonmatchings/st04", St04FallSplash_draw);
+void St04FallSplash_draw(St04FallSplash *this, Camera *camera) {
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    s16 u;
+    s16 v;
+    s32 index;
+    s32 i;
+
+    Camera *cam = camera;
+
+    {
+        MATRIX *view = (MATRIX *)0x1F800000;
+
+        gte_setMatrixA2A1A0V1(view);
+    }
+    if (this->state < 4) {
+        shape.color = 0x808080;
+        shape.flags = SPRITE_SEMI_TRANS;
+        index = (0x200 - this->height) >> 8;
+        if (index < 0) {
+            index = 0;
+        }
+        shape.corners[0] = (SVECTOR *)&this->corners[0];
+        shape.corners[1] = (SVECTOR *)&this->corners[1];
+        shape.corners[2] = (SVECTOR *)&this->corners[2];
+        shape.corners[3] = (SVECTOR *)&this->corners[3];
+        shape.tpage = getTPage(0, 0, 0x200, 0);
+        u = (ST04_FALL_SPLASH_PICTURES[index].x - 0x200) << 2;
+        v = ST04_FALL_SPLASH_PICTURES[index].y;
+        UV_BYTES(shape.uv0)[0] = u;
+        UV_BYTES(shape.uv0)[1] = v;
+        UV_BYTES(shape.uv1)[0] = u + 0x7F;
+        UV_BYTES(shape.uv1)[1] = v;
+        UV_BYTES(shape.uv2)[0] = u;
+        UV_BYTES(shape.uv2)[1] = v + 0x1F;
+        UV_BYTES(shape.uv3)[0] = u + 0x7F;
+        UV_BYTES(shape.uv3)[1] = v + 0x1F;
+        shape.clut = getClut(ST04_FALL_SPLASH_CLUTS[index].x, ST04_FALL_SPLASH_CLUTS[index].y);
+        PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, cam->ot.slots, cam->zShift);
+        UV_BYTES(shape.uv0)[0] = 0x20;
+        UV_BYTES(shape.uv0)[1] = 0xC0;
+        UV_BYTES(shape.uv1)[0] = 0x9F;
+        UV_BYTES(shape.uv1)[1] = 0xC0;
+        UV_BYTES(shape.uv2)[0] = 0x20;
+        UV_BYTES(shape.uv2)[1] = 0xDF;
+        UV_BYTES(shape.uv3)[0] = 0x9F;
+        UV_BYTES(shape.uv3)[1] = 0xDF;
+        shape.tpage = getTPage(0, 0, 0x200, 0);
+        shape.clut = getClut(0x230, 0xF7);
+        for (i = 0; i < 2; i++) {
+            shape.corners[0] = &corners[0];
+            shape.corners[1] = &corners[1];
+            shape.corners[2] = &corners[2];
+            shape.corners[3] = &corners[3];
+            corners[0].vx = corners[2].vx = this->points[i].vx - 0x180;
+            corners[1].vx = corners[3].vx = this->points[i].vx + 0x180;
+            corners[0].vy = corners[1].vy = this->points[i].vy - this->pointsHeight;
+            corners[2].vy = corners[3].vy = this->points[i].vy;
+            corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = this->points[i].vz;
+            PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, cam->ot.slots, cam->zShift);
+        }
+    }
+}
 
 /* Semi-transparent Gouraud quads with a pulsing level (St04Glow_init, virtual table ST04_GLOW_VTABLE). */
 typedef struct St04Glow {
@@ -1383,12 +1789,48 @@ typedef struct St04Glow {
                                                * St04Glow_draw keeps each point's address with the 0x20/0x22 offsets */
 } St04Glow; /* size 0x3C8 */
 
-/* Not matched yet. Constructs the glow: virtual table, phase and unk1C 0, level 0x80, and the points of its three
- * grids of 3 rows of 13 (g, r, c): x = c * (r * 2 + 0x20 - c) - r * 0x10 + g * 0x32, z 0,
- * y = r * 0x28 + (COS_SIN_TABLE[(g * 0x800 + c * 0x200) & 0xFFF].sin >> 9) + c * (6 - r * 2) - g * 0x14. A draft
- * (fields written in place, x through a parabola(c, r * 2 + 0x20) inline, an angle stepped by 0x200 per column) has
- * the game's instructions and registers; only the order of the loop invariants differs (20 differences). */
-INCLUDE_ASM("st04/nonmatchings/st04", St04Glow_init);
+static inline s32 parabola(s32 x, s32 width) {
+    return x * (width - x);
+}
+
+/* Constructs the glow: virtual table, phase and unk1C 0, level 0x80, and the points of its three grids of 3 rows of
+ * 13 (g, r, c): x = c * (r * 2 + 0x20 - c) - r * 0x10 + g * 0x32, z 0,
+ * y = r * 0x28 + (COS_SIN_TABLE[(g * 0x800 + c * 0x200) & 0xFFF].sin >> 9) + c * (6 - r * 2) - g * 0x14. */
+/* fake match: writing 0x10 to vx and reading it back as the row term, reading vy through &vertices..., and the
+ * grid * 0x14 and grid * 0x800 temporaries force the loop preheader's scheduling and the row pointer reload; natural
+ * forms differ by 7 to 14 instructions. */
+Entity *St04Glow_init(Entity *entity, StageIceberg *stage) {
+    St04Glow *this = (St04Glow *)entity;
+    s32 grid;
+    s32 row;
+    s32 column;
+    s32 angle;
+    s32 yTerm;
+
+    entityInit(&this->entity, 0);
+    this->entity.vtable = &ST04_GLOW_VTABLE;
+    this->phase = 0;
+    this->unk1C = 0;
+    for (grid = 0; grid < 3; grid++) {
+        for (row = 0; row < 3; row++) {
+            for (column = 0; column < 13; column++) {
+                this->vertices[grid][row][column].vx = 0x10;
+                this->vertices[grid][row][column].vx = (parabola(column, row * 2 + 0x20)
+                                                        - row * this->vertices[grid][row][column].vx)
+                                                       + grid * 0x32;
+                yTerm = grid * 0x14;
+                angle = grid * 0x800;
+                (*(&this->vertices[grid][row][column])).vy = row * 0x28
+                                                              + (COS_SIN_TABLE[(angle + column * 0x200) & 0xFFF].sin
+                                                                 >> 9)
+                                                              + column * (6 - row * 2) - yTerm;
+                this->vertices[grid][row][column].vz = 0;
+            }
+        }
+    }
+    this->level = 0x80;
+    return &this->entity;
+}
 
 /* St04Glow's destructor. */
 void St04Glow_destroy(Entity *this, s32 flags) {
@@ -1572,8 +2014,100 @@ void St04PartHit_destroy(St04PartHit *this, s32 flags) {
 }
 
 /* St04PartHit's tick: its sphere follows the part and is in the stage's shapes only while the part falls; on a contact
- * with a fighter within 0x100 the part ends its fall (state 5) and an effect is made. */
-INCLUDE_ASM("st04/nonmatchings/st04", St04PartHit_tick);
+ * with a fighter within 0x100 the part ends its fall (state 5) and an effect is made.
+ * The match depends on the difference in the loop being worked out in a block of locals: the part's position is read
+ * first, then the fighter's position is subtracted from those locals and they are written out to the offset. */
+void St04PartHit_tick(St04PartHit *this) {
+    ListNode *link;
+    s32 i;
+    s32 touched;
+
+    if (this->stage->partStates[this->index] < 4) {
+        if (this->removed != 0) {
+            return;
+        }
+        this->sphere.flags.bits.disabled = 1;
+        link = &this->sphere.link;
+        this->sphere.link.next->prev = this->sphere.link.prev;
+        link->prev->next = this->sphere.link.next;
+        this->sphere.link.next = link;
+        this->sphere.link.prev = link;
+        this->removed = 1;
+        return;
+    }
+    if (this->removed != 0) {
+        Fight_addStageShape(&this->stage->base, &this->sphere.link);
+        this->sphere.flags.bits.disabled = 0;
+        this->removed = 0;
+    }
+    {
+        s32 x, y, z;
+        Vec3 *position;
+        u8 *p;
+
+        p = (u8 *)((s32)this->index * 16 + (s32)this->stage);
+        p += 0x1E6C;
+        position = (Vec3 *)p;
+        x = position->vx;
+        y = position->vy;
+        z = position->vz;
+        this->position.vx = x;
+        this->position.vz = z;
+        this->position.vy = y + 0x100;
+    }
+    if (this->index == 5) {
+        this->position.vx += this->stage->fallPosition[1].vx;
+        this->position.vy += this->stage->fallPosition[1].vy;
+    }
+    this->position.vz = 0;
+    this->sphere.position.vx = this->position.vx;
+    this->sphere.position.vy = this->position.vy;
+    this->sphere.position.vz = this->position.vz;
+    touched = this->sphere.flags.bits.touched;
+    if (touched) {
+        VECTOR zero;
+        VECTOR offset;
+        VECTOR *zeroPtr;
+        Entity *entity;
+
+        if (this->stage->partStates[this->index] < 4) {
+            return;
+        }
+        this->sphere.flags.bits.disabled = 1;
+        i = 0;
+        zeroPtr = &zero;
+        for (; i < 2; i++) {
+            s32 x0, y0, z0;
+            Vec3 *fighterPosition;
+            u8 *p;
+
+            x0 = this->position.vx;
+            y0 = this->position.vy;
+            z0 = this->position.vz;
+            p = (u8 *)((s32)i * 16 + (s32)this->stage);
+            p += 0x1DCC;
+            fighterPosition = (Vec3 *)p;
+            zero.vx = 0;
+            zero.vy = 0;
+            zero.vz = 0;
+            zero.pad = 0;
+            x0 -= fighterPosition->vx;
+            y0 -= fighterPosition->vy;
+            z0 -= fighterPosition->vz;
+            offset.vx = x0;
+            offset.vy = y0;
+            offset.vz = z0;
+            if (vecGetLength(&offset) < 0x100) {
+                this->stage->partStates[this->index] = 5;
+                entity = NEW_ENTITY(0x48, HitSpark_init, (Vec3 *)&this->stage->fighterPositions[i], zeroPtr, 0x80, 0x808080);
+                if (entity != NULL) {
+                    Fight_addEntity(&this->stage->base, entity);
+                }
+            }
+        }
+        this->sphere.flags.bits.touched = 0;
+    }
+}
 
 /* StageHit's destructor: CollisionOwner's, inlined. */
 void StageHit_destroy(CollisionOwner *this, s32 flags) {

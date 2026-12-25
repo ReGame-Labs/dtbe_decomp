@@ -249,7 +249,32 @@ void loadInputTim(void) {
     mainHeapFree(file);
 }
 
-INCLUDE_ASM("title/nonmatchings/name_entry", NameEntry_setGrid);
+/* Fills the entry's grid: its columns (of the first row, 20 pixels a cell), its rows, and the cursor's start, the
+ * 'A' of the last row that has one (20 pixels a cell, half a cell in). */
+void NameEntry_setGrid(NameEntry *entry, u8 **grid) {
+    u8 *cell;
+    s32 row;
+
+    entry->grid = grid;
+    entry->rows = 0;
+    entry->columns = 0;
+    for (cell = entry->grid[0]; *cell != 0; cell += 2) {
+        entry->columns++;
+    }
+    for (row = 0; *(cell = entry->grid[row]) != 0; row++) {
+        s32 column;
+        s16 c;
+
+        for (column = 0; (c = *cell) != 0; column++, cell += 2) {
+            if (c == 'A') {
+                entry->moveToX = (column + 1) * 20 + 10;
+                entry->moveToY = row * 20 + 10;
+                break;
+            }
+        }
+        entry->rows++;
+    }
+}
 
 /* The entry's update: fades in on its first frame, waits padDelay frames before reading the pad, closes
  * 11 frames after NameEntry_input confirms the name (fading out, then in again). */

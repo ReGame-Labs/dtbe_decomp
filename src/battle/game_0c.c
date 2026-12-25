@@ -4,7 +4,11 @@
 
 #include "common.h"
 #include "battle/game_classes.h"
+#include "engine/gfx/camera.h"
+#include "engine/gfx/prim/build_line_f3.h"
+#include "engine/gfx/prim_buffer.h"
 #include "engine/math/divide.h"
+#include "engine/math/matrix.h"
 #include "engine/math/sin_cos.h"
 #include "engine/system/memory.h"
 
@@ -82,10 +86,59 @@ const SVECTOR COLLISION_SPHERE_OUTLINE[9] = {
     { 0, 0x1000, 0, 0x1000 },
 };
 
-/* Draws the sphere's outline (slot 0x18, shapeListDraw). */
-void CollisionSphere_draw(CollisionSphere *this, s32 arg);
+/* the outline's storage: word-aligned, so the copy is the game's block move */
+typedef union {
+    /* 0x00 */ SVECTOR points[9];
+    /* 0x00 */ u32 words[18];
+} SphereOutline;
 
-INCLUDE_ASM("game/nonmatchings/game_0c", CollisionSphere_draw);
+/* Copies v into a matrix's translation, the three words read before any is stored. */
+static inline void setTranslation(long *t, Vec3 *v) {
+    s32 x = v->vx;
+    s32 y = v->vy;
+    s32 z = v->vz;
+
+    t[0] = x;
+    t[1] = y;
+    t[2] = z;
+}
+
+/* Draws the sphere's outline (slot 0x18, shapeListDraw): the collision points of COLLISION_SPHERE_OUTLINE,
+ * turned by the camera and scaled to the sphere's radius at its position; four LINE_F3 through them. The match
+ * depends on the radius taken as a local before matrixScale. */
+void CollisionSphere_draw(CollisionSphere *this, Camera *camera) {
+    SphereOutline outline;
+    union {
+        MATRIX matrix;
+        PolyG3Shape shape;
+    } u;
+    u8 *packet;
+    u_long *ot;
+    s32 radius;
+    s32 i;
+
+    outline = *(const SphereOutline *)COLLISION_SPHERE_OUTLINE;
+    u.matrix = camera->view->rotation;
+    setTranslation(u.matrix.t, &this->position);
+    radius = this->radius;
+    matrixScale(&u.matrix, radius, radius, radius);
+    setModelMatrix(&u.matrix);
+    u.shape.flags = 0;
+    u.shape.colors[0] = this->flags.bits.disabled ? 0xFFFF80 : 0xFFFFFF;
+    u.shape.corners[0] = &outline.points[0];
+    u.shape.corners[1] = &outline.points[1];
+    u.shape.corners[2] = &outline.points[2];
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    i = 4;
+    do {
+        packet = buildLineF3(&u.shape, packet, ot, 0x10);
+        PRIM_BUFFER_FREE = packet;
+        u.shape.corners[0] += 2;
+        u.shape.corners[1] += 2;
+        u.shape.corners[2] += 2;
+    } while (--i != 0);
+}
 
 /* Constructs a CollisionShape at this: unlinked, with owner and unk10, no entity, no hits added, neither
  * disabled nor touched. Written on CollisionSphere, which spells out the hit fields CollisionShape leaves as a

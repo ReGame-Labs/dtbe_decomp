@@ -6,11 +6,14 @@
 #include "battle/stage_objects.h"
 #include "engine/game/game_state.h"
 #include "engine/gfx/camera.h"
+#include "engine/gfx/prim/alloc_poly_ft4.h"
 #include "engine/gfx/prim/build_line_g2.h"
 #include "engine/gfx/prim_buffer.h"
 #include "engine/gfx/sprite.h"
+#include "engine/math/block_copy.h"
 #include "engine/math/matrix.h"
 #include "engine/math/random.h"
+#include "engine/math/sin_cos.h"
 #include "engine/math/vector.h"
 #include "engine/system/memory.h"
 #include "engine/sound/sound_control.h"
@@ -55,7 +58,8 @@ typedef struct StageBallShoot {
     /* 0xF88 */ u16 heldCharge[2]; /* by side: how long it was held, when let go (st07_updateCharge) */
     /* 0xF8C */ s16 goalFlash;       /* set to 1 by St07Ball_testGoal: the board's colours cycle (St07Board_draw) */
     /* 0xF8E */ u16 goalFlashFrames; /* counted up to 16 by st07_moveGoal, which then clears goalFlash */
-    /* 0xF90 */ u8 unkF90[0xF94 - 0xF90];
+    /* 0xF90 */ u16 unkF90;
+    /* 0xF92 */ u16 unkF92;
     /* 0xF94 */ VECTOR goalPoints[3]; /* the goal's home, its target this frame (St07Ball_testGoal tests against it)
                                        * and where it is drawn, eased to the target (st07_moveGoal) */
 } StageBallShoot;
@@ -297,7 +301,66 @@ void st07_createThrowers(Fight *this) {
     }
 }
 
-INCLUDE_ASM("st07/nonmatchings/st07", st07_createBoard);
+/* The board st07_createBoard puts on the stage's mesh: sixteen pieces, two more every 8 frames, each falling (its
+ * offset's vy grows by speed / 4) and fading until it is 0x100 down, then starting again (St07Board_tick). */
+typedef struct St07Board {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ StageBallShoot *owner;
+    /* 0x1C */ MeshScene *meshScene; /* the stage's, the board drawn on its node 3 */
+    /* 0x20 */ u16 frames;
+    /* 0x22 */ u16 count;           /* the pieces in play: + 2 every 8 frames, up to 16 */
+    /* 0x24 */ s16 speeds[16];      /* + 1 a frame while falling */
+    /* 0x44 */ u8 shades[16];       /* -0x80 - vy / 2: the piece's grey */
+    /* 0x54 */ u16 unk54[16];       /* while set, the piece does not fall */
+    /* 0x74 */ VECTOR offsets[16];
+} St07Board; /* size 0x174 */
+
+St07Board *St07Board_init(St07Board *this, StageBallShoot *owner, MeshScene *meshScene);
+
+/* Allocates the stage's board and constructs it of owner on the stage's mesh. */
+static inline Entity *newBoard(StageBallShoot *this) {
+    Entity *child = allocEntityMemory(sizeof(St07Board));
+
+    if (child != NULL) {
+        St07Board_init(entityOperatorNewAt(sizeof(St07Board), child), this, this->meshScene);
+    }
+    return child;
+}
+
+/* Creates the stage's board: resets the goal's three points, moves mesh node 0 to the middle point, clears the
+ * goal's flash and counters, and makes an St07Board on the stage. The match depends on this order of the goal
+ * points' stores, on copy32BytesLocal and on the matrix read through a pointer. */
+void st07_createBoard(StageBallShoot *this) {
+    MatrixWords matrix;
+    Entity *board;
+
+    copy32BytesLocal(&matrix.m, meshSceneGetLocalMatrix(this->meshScene, 0));
+    this->goalPoints[2].vy = -0x300;
+    this->goalPoints[0].vy = -0x300;
+    this->goalPoints[1].vy = -0x300;
+    this->goalPoints[2].vx = 0;
+    this->goalPoints[0].vx = 0;
+    this->goalPoints[1].vx = 0;
+    this->goalPoints[2].vz = 0;
+    this->goalPoints[0].vz = 0;
+    this->goalPoints[1].vz = 0;
+    {
+        VECTOR *point = &this->goalPoints[1];
+
+        matrix.m.t[0] = point->vx;
+        matrix.m.t[1] = point->vy;
+        matrix.m.t[2] = point->vz;
+    }
+    meshSceneSetLocalMatrix(this->meshScene, &matrix.m, 0);
+    this->goalFlash = 0;
+    this->goalFlashFrames = 0;
+    this->unkF92 = 0;
+    this->unkF90 = 0;
+    board = newBoard(this);
+    if (board != NULL) {
+        Fight_addStageEntity(&this->base.base, board);
+    }
+}
 
 
 /* Sets a side's gauge: BonusFight's setter, out of line in game.bin as BonusFight_setGauge. The match
@@ -329,11 +392,64 @@ void st07_updateCharge(StageBallShoot *this) {
     }
 }
 
-/* Not matched yet. Moves the goal: counts goalFlashFrames while goalFlash is set (clearing it at 16), swings
- * goalPoints[1] about goalPoints[0] on sines, wider as the two sides' hits add up (under 5, under 11, then more),
- * eases goalPoints[2] an eighth of the way to it and puts it on mesh node 0's local matrix, and turns node 5 with
- * the frames. */
-INCLUDE_ASM("st07/nonmatchings/st07", st07_moveGoal);
+/* Moves the goal: counts goalFlashFrames while goalFlash is set (clearing it at 16), swings goalPoints[1] about
+ * goalPoints[0] on sines (a bounce under 5 hits, sines on both axes under 11, a circle beyond), eases
+ * goalPoints[2] an eighth of the way to it and puts it on mesh node 0's local matrix, and turns nodes 5 and 6
+ * about y with the frames. The match depends on the nested ifs, the order of the added terms, the u16 cast of
+ * the frames, and the matrix read through a pointer only where it is kept in a saved register. */
+void st07_moveGoal(StageBallShoot *this) {
+    MatrixWords m;
+    MATRIX *matrix;
+    s16 total;
+    s32 x;
+    s32 y;
+
+    if (this->goalFlash != 0) {
+        if (this->goalFlash == 1) {
+            this->goalFlashFrames++;
+            if (this->goalFlashFrames >= 0x10) {
+                this->goalFlashFrames = 0;
+                this->goalFlash = 0;
+            }
+        }
+    }
+    total = this->hits[0] + this->hits[1];
+    if (total < 5) {
+        x = this->goalPoints[0].vx;
+        y = (COS_SIN_TABLE[(this->unkF92 << 3) & 0xFF8].sin >> 5) + this->goalPoints[0].vy;
+    } else {
+        if (total >= 11) {
+            x = (COS_SIN_TABLE[(this->unkF90 << 5) & 0xFE0].sin >> 4) + this->goalPoints[0].vx;
+            y = (COS_SIN_TABLE[(this->unkF90 << 5) & 0xFE0].cos >> 4) + this->goalPoints[0].vy;
+        } else {
+            x = (COS_SIN_TABLE[(this->unkF90 << 5) & 0xFE0].sin >> 4) + this->goalPoints[0].vx;
+            y = (COS_SIN_TABLE[(this->unkF92 << 4) & 0xFF0].sin >> 4) + this->goalPoints[0].vy;
+        }
+        this->unkF90++;
+    }
+    this->goalPoints[1].vx = x;
+    this->goalPoints[1].vy = y;
+    this->goalPoints[2].vx += (this->goalPoints[1].vx - this->goalPoints[2].vx) >> 3;
+    this->goalPoints[2].vy += (this->goalPoints[1].vy - this->goalPoints[2].vy) >> 3;
+    this->unkF92++;
+    copy32BytesLocal(&m.m, meshSceneGetLocalMatrix(this->meshScene, 0));
+    matrix = &m.m;
+    m.words[0] = 0x1000;
+    m.words[1] = 0;
+    m.words[2] = 0x1000;
+    m.words[3] = 0;
+    m.words[4] = 0x1000;
+    m.words[5] = this->goalPoints[2].vx;
+    m.words[6] = this->goalPoints[2].vy;
+    m.words[7] = this->goalPoints[2].vz;
+    meshSceneSetLocalMatrix(this->meshScene, matrix, 0);
+    copy32BytesLocal(matrix, meshSceneGetLocalMatrix(this->meshScene, 5));
+    matrixSetRotationY(&m.m, COS_SIN_TABLE[((u16)this->frames << 6) & 0xFC0].sin >> 5);
+    meshSceneSetLocalMatrix(this->meshScene, &m.m, 5);
+    copy32BytesLocal(&m.m, meshSceneGetLocalMatrix(this->meshScene, 6));
+    matrixSetRotationY(&m.m, -COS_SIN_TABLE[((u16)this->frames << 6) & 0xFC0].sin >> 5);
+    meshSceneSetLocalMatrix(this->meshScene, &m.m, 6);
+}
 
 /* The sound of a goal mark reaching the side's hit counter (St07GoalMark_tick). */
 #define ST07_SOUND_MARK 0x6E
@@ -442,10 +558,55 @@ void St07GoalMark_tick(St07GoalMark *this) {
     this->frames++;
 }
 
-/* Not matched yet. St07GoalMark's draw: PolyFT4s on the screen of its size, at its position and (by its state) at
- * its target. */
-void St07GoalMark_draw(St07GoalMark *this, Camera *camera);
-INCLUDE_ASM("st07/nonmatchings/st07", St07GoalMark_draw);
+/* St07GoalMark's draw: a semi-transparent sprite of its size at its position while it flies, else an opaque 16 by
+ * 16 square at its target. */
+void St07GoalMark_draw(St07GoalMark *this, Camera *camera) {
+    POLY_FT4 *poly;
+    u_long *ot;
+    SVECTOR position;
+
+    gte_loadRotTransA3A2A0V1(SCRATCH_VIEW_MATRIX);
+    ot = camera->ot.slots;
+    if (this->state < 2) {
+        poly = allocPolyFT4();
+        {
+            s16 x = this->position.vx >> 4;
+            s16 y = this->position.vy >> 4;
+            s16 z = this->position.vz >> 4;
+
+            position.vx = x;
+            position.vy = y;
+            position.vz = z;
+        }
+        setXY4(poly, position.vx - this->size, position.vy - this->size,
+               position.vx + this->size, position.vy - this->size,
+               position.vx - this->size, position.vy + this->size,
+               position.vx + this->size, position.vy + this->size);
+        setUVWH(poly, 0x50, 0x80, 0x1F, 0x1F);
+        setRGB0(poly, 0x20, 0x20, 0x80);
+        poly->tpage = 0x2B;
+        poly->clut = 0x3EAC;
+        setSemiTrans(poly, 1);
+        AddPrim(ot, poly);
+    } else {
+        poly = allocPolyFT4();
+        {
+            s16 x = this->target.vx >> 4;
+            s16 y = this->target.vy >> 4;
+            s16 z = this->target.vz >> 4;
+
+            position.vx = x;
+            position.vy = y;
+            position.vz = z;
+        }
+        setXYWH(poly, position.vx - 8, position.vy - 8, 16, 16);
+        setUVWH(poly, 0x28, 0, 0x3F, 0x3F);
+        setRGB0(poly, 0x80, 0x80, 0x80);
+        poly->tpage = 0x8A;
+        poly->clut = 0x7800;
+        AddPrim(ot, poly);
+    }
+}
 
 /* The ball a BonusThrower throws (St07Ball_init, virtual table ST07_BALL_VTABLE, 0x80 bytes). */
 typedef struct St07Ball {
@@ -789,10 +950,103 @@ void BonusThrower_throw(BonusThrower *this) {
 /* read by BonusThrower_place (fourth word 0x1000) */
 const VECTOR D_800D3844 = { 0, -0x40, 0xC8, 0x1000 };
 
-INCLUDE_ASM("st07/nonmatchings/st07", BonusThrower_place);
+/* The game's world <- local copy with the destination in a3 and the source in a2: copy32BytesFixedLow with its
+ * two addresses the other way round, which is what this function's allocation needs. */
+#define copyWorldFromLocal(dst, src) \
+    ({ \
+        __asm__ volatile( \
+            "lw $a1, 0(%1); lw $a0, 4(%1); lw $v1, 8(%1); lw $v0, 12(%1); " \
+            "sw $a1, 0(%0); sw $a0, 4(%0); sw $v1, 8(%0); sw $v0, 12(%0); " \
+            "lw $a1, 16(%1); lw $a0, 20(%1); lw $v1, 24(%1); lw $v0, 28(%1); " \
+            "sw $a1, 16(%0); sw $a0, 20(%0); sw $v1, 24(%0); sw $v0, 28(%0)" \
+            : \
+            : "r"(dst), "r"(src) \
+            : "$2", "$3", "$4", "$5", "memory"); \
+    })
 
-void BonusThrower_draw(BonusThrower *this, Camera *camera);
-INCLUDE_ASM("st07/nonmatchings/st07", BonusThrower_draw);
+/* transformGetWorld, inlined: the world matrix, from the parent's world and the local matrix when the transform
+ * changed; the local matrix at the root. The match depends on the parent read through the model pointer and on
+ * copyWorldFromLocal. */
+static inline MATRIX *modelGetWorld(Model *model) {
+    Transform *transform = &model->group.object.transform;
+    Transform *parent;
+
+    if (transform->valid != 0) {
+        return &transform->world;
+    }
+    parent = model->group.object.transform.parent;
+    if (parent == NULL || parent == transform) {
+        copyWorldFromLocal(&transform->world, &transform->local);
+        return &transform->world;
+    }
+    transform->valid = 1;
+    return matrixMul(&transform->world, transformGetWorld(parent), &transform->local.m);
+}
+
+/* Puts the thrower where its side's fighter is: the fighter's model's world matrix, transformed onto
+ * D_800D3844. */
+void BonusThrower_place(BonusThrower *this) {
+    MATRIX m = *modelGetWorld(Fight_getFighter(this->owner, this->side)->model);
+
+    matrixTransformVec(&m, (VECTOR *)&this->position, &D_800D3844);
+}
+
+/* copy32BytesLocal into a local, the destination's pointer declared before the source's: the declaration order
+ * gives BonusThrower_draw the game's saved registers. */
+#define drawCopyLocal(dst, src) \
+    ({ \
+        long w0_, w1_, w2_, w3_; \
+        long *dst_ = (long *)(dst); \
+        long *src_ = (long *)(src); \
+        __asm__ volatile("lw %0, 0(%4); lw %1, 4(%4); lw %2, 8(%4); lw %3, 12(%4)" \
+                         : "=&r"(w0_), "=&r"(w1_), "=&r"(w2_), "=&r"(w3_) \
+                         : "r"(src_)); \
+        __asm__ volatile("sw %0, 0(%5); sw %1, 4(%5); sw %2, 8(%5); sw %3, 12(%5); " \
+                         "lw %0, 16(%4); lw %1, 20(%4); lw %2, 24(%4); lw %3, 28(%4); " \
+                         "sw %0, 16(%5); sw %1, 20(%5); sw %2, 24(%5); sw %3, 28(%5)" \
+                         : \
+                         : "r"(w0_), "r"(w1_), "r"(w2_), "r"(w3_), "r"(src_), "r"(dst_)); \
+    })
+
+/* Copies a position into a matrix's translation t, the three words read before any is stored. */
+static inline void setTranslation(long *t, Vec3 *position) {
+    s32 x = position->vx;
+    s32 y = position->vy;
+    s32 z = position->vz;
+
+    t[0] = x;
+    t[1] = y;
+    t[2] = z;
+}
+
+/* BonusThrower's draw: its square scaled by its scale, turned and placed by the camera's view, with the 64 by 64
+ * picture at (0x28, 0) of the texture page 0x8A and the CLUT 0x7800. */
+void BonusThrower_draw(BonusThrower *this, Camera *camera) {
+    MatrixWords m;
+    PolyFT4Shape shape;
+
+    drawCopyLocal(&m.m, &camera->view->rotation);
+    matrixScale(&m.m, this->scale, this->scale, this->scale);
+    setTranslation(m.m.t, &this->position);
+    setModelMatrix(&m.m);
+    shape.flags = 0;
+    shape.color = 0x808080;
+    UV_BYTES(shape.uv0)[0] = 0x28;
+    UV_BYTES(shape.uv0)[1] = 0;
+    UV_BYTES(shape.uv1)[0] = 0x67;
+    UV_BYTES(shape.uv1)[1] = 0;
+    UV_BYTES(shape.uv2)[0] = 0x28;
+    UV_BYTES(shape.uv2)[1] = 0x3F;
+    UV_BYTES(shape.uv3)[0] = 0x67;
+    UV_BYTES(shape.uv3)[1] = 0x3F;
+    shape.tpage = 0x8A;
+    shape.clut = 0x7800;
+    shape.corners[0] = &this->corners[0];
+    shape.corners[1] = &this->corners[1];
+    shape.corners[2] = &this->corners[2];
+    shape.corners[3] = &this->corners[3];
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift + 1);
+}
 
 /* Constructs a BonusLandingMark of owner at pos: a 512 by 512 square. */
 BonusLandingMark *BonusLandingMark_init(BonusLandingMark *this, Fight *owner, Vec3 *pos) {
@@ -834,22 +1088,52 @@ void BonusLandingMark_tick(BonusLandingMark *this, s32 arg) {
     }
 }
 
-void BonusLandingMark_draw(BonusLandingMark *this, Camera *camera);
-INCLUDE_ASM("st07/nonmatchings/st07", BonusLandingMark_draw);
+/* BonusLandingMark's draw: its 512 by 512 square, flat in the world, its texture cell chosen by its frame, in two
+ * semi-transparent passes. */
+void BonusLandingMark_draw(BonusLandingMark *this, Camera *camera) {
+    MatrixWords m;
+    PolyFT4Shape shape;
+    u16 frame;
+    u8 u;
+    u8 v;
 
-/* The board st07_createBoard puts on the stage's mesh: sixteen pieces, two more every 8 frames, each falling (its
- * offset's vy grows by speed / 4) and fading until it is 0x100 down, then starting again (St07Board_tick). */
-typedef struct St07Board {
-    /* 0x00 */ Entity entity;
-    /* 0x18 */ StageBallShoot *owner;
-    /* 0x1C */ MeshScene *meshScene; /* the stage's, the board drawn on its node 3 */
-    /* 0x20 */ u16 frames;
-    /* 0x22 */ u16 count;           /* the pieces in play: + 2 every 8 frames, up to 16 */
-    /* 0x24 */ s16 speeds[16];      /* + 1 a frame while falling */
-    /* 0x44 */ u8 shades[16];       /* -0x80 - vy / 2: the piece's grey */
-    /* 0x54 */ u16 unk54[16];       /* while set, the piece does not fall */
-    /* 0x74 */ VECTOR offsets[16];
-} St07Board; /* size 0x174 */
+    shape.flags = 0;
+    shape.corners[0] = &this->corners[0];
+    shape.corners[1] = &this->corners[1];
+    shape.corners[2] = &this->corners[2];
+    shape.corners[3] = &this->corners[3];
+    frame = this->frame;
+    m.words[0] = 0x1000;
+    m.words[1] = 0;
+    m.words[2] = 0x1000;
+    m.words[3] = 0;
+    m.words[4] = 0x1000;
+    m.words[5] = 0;
+    m.words[6] = 0;
+    m.words[7] = 0;
+    u = (frame & 3) << 6;
+    v = ((frame >> 2) & 3) << 6;
+    UV_BYTES(shape.uv0)[0] = u;
+    UV_BYTES(shape.uv0)[1] = v;
+    UV_BYTES(shape.uv1)[0] = u + 0x3F;
+    UV_BYTES(shape.uv1)[1] = v;
+    UV_BYTES(shape.uv2)[0] = u;
+    UV_BYTES(shape.uv2)[1] = v + 0x3F;
+    UV_BYTES(shape.uv3)[0] = u + 0x3F;
+    UV_BYTES(shape.uv3)[1] = v + 0x3F;
+    setTranslation(m.m.t, &this->position);
+    setModelMatrix(&m.m);
+    shape.clut = 0x3FA8;
+    shape.tpage = 0x29;
+    shape.color = 0x808080;
+    shape.flags = (shape.flags & ~3) | 9;
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift + 1);
+    shape.clut = 0x3FE8;
+    shape.tpage = 0x49;
+    shape.color = 0x404040;
+    shape.flags = (shape.flags & ~3) | 0xA;
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift + 1);
+}
 
 /* vector_ops.c's vecClear, inlined: the match depends on clearing through a pointer. */
 static inline VECTOR *clearVector(VECTOR *v) {

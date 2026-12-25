@@ -10,8 +10,11 @@
 #include "engine/gfx/lights.h"
 #include "engine/gfx/mesh_scene.h"
 #include "engine/gfx/prim/alloc_dr_move.h"
+#include "engine/gfx/prim/alloc_poly_ft4.h"
 #include "engine/gfx/prim/alloc_sprt.h"
+#include "engine/gfx/prim/build_line_f3.h"
 #include "engine/gfx/prim/build_line_g2.h"
+#include "engine/gfx/prim/build_line_g4.h"
 #include "engine/gfx/prim_buffer.h"
 #include "engine/math/matrix.h"
 #include "engine/math/random.h"
@@ -233,7 +236,45 @@ typedef struct St06SpinGroup {
     /* 0x1C */ u32 children[4];
 } St06SpinGroup;
 
-INCLUDE_ASM("st06/nonmatchings/st06", StageBoss_createNodeEntity);
+St06Rings *St06Rings_init(St06Rings *this);
+St06SpinGroup *St06SpinGroup_init(St06SpinGroup *this, Fight *stage, MeshScene *scene);
+
+/* The stage's override of Fight_createNodeEntity: nodes 0, 1 and 3 hide their mesh and get one St06SpinGroup for
+ * all of them (kept as levels[1].handle); node 2's mesh leaves the scene's list and the node is hidden; node 4
+ * too, and gets an St06Rings (kept as levels[2].handle). Other nodes get no entity. */
+Entity *StageBoss_createNodeEntity(StageBoss *this, s32 node, MeshScene *meshScene) {
+    Entity *entity;
+    ListNode *link;
+
+    switch (node) {
+        case 0:
+        case 1:
+        case 3:
+            meshSceneHideNode(meshScene, node);
+            entity = &St06SpinGroup_init(entityOperatorNew(sizeof(St06SpinGroup)), &this->base, meshScene)->entity;
+            this->levels[1].handle = entityGetHandle(entity);
+            return entity;
+        case 2:
+            link = (ListNode *)meshScene->meshes[node];
+            link->next->prev = link->prev;
+            link->prev->next = link->next;
+            link->next = link;
+            link->prev = link;
+            meshSceneHideNode(meshScene, node);
+            return NULL;
+        case 4:
+            link = (ListNode *)meshScene->meshes[node];
+            link->next->prev = link->prev;
+            link->prev->next = link->next;
+            link->next = link;
+            link->prev = link;
+            meshSceneHideNode(meshScene, node);
+            entity = &St06Rings_init(entityOperatorNew(sizeof(St06Rings)))->entity;
+            this->levels[2].handle = entityGetHandle(entity);
+            return entity;
+    }
+    return NULL;
+}
 
 /* x kept within low to high. StageBoss_tick's match depends on this single expression on a local (an if/else chain,
  * or a clamp of the position field itself, allocates otherwise). */
@@ -477,7 +518,90 @@ void St06Background_drawFirstRound(St06Background *this, s32 arg) {
 INCLUDE_RODATA("st06/nonmatchings/st06", D_800D3848);
 INCLUDE_RODATA("st06/nonmatchings/st06", D_800D385C);
 
-INCLUDE_ASM("st06/nonmatchings/st06", St06Background_drawLaterRound);
+/* the uv, clut and tpage words of the two POLY_FT4 each of the five strips is drawn with, and the corners of the
+ * quads in the space of the frozen frame */
+extern u32 D_800D3848[5];
+extern VECTOR D_800D385C[0x12];
+
+/* St06Background's draw after the first round: while it has a level, ten quads of the frozen frame's texture, two per
+ * strip, in the camera's first-drawn slot, under the round's colour. The match depends on the forms: the frame
+ * corners walked by a pointer based at the strip's last corner (v[i + 13], negative offsets), the uv table read
+ * through a local base before indexing, scale's 0x1000 in its initial expression, and the u1 mask first. */
+void St06Background_drawLaterRound(St06Background *this, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    VECTOR vecs[0x12];
+    MatrixWords m;
+    CVECTOR rgb;
+    u_long *ot;
+    s32 sign;
+    s32 i;
+    s32 angle;
+    s32 scale;
+    u32 u;
+    POLY_FT4 *packet;
+    VECTOR *v;
+    VECTOR *p;
+
+    ot = camera->ot.firstDrawn;
+    sign = (this->frames & 0x100) ? 1 : -1;
+    angle = (this->level >> 4) * sign;
+    scale = (this->level >> 1) * sign + 0x1000;
+    m.words[0] = 0x1000;
+    m.words[1] = 0;
+    m.words[2] = 0x1000;
+    m.words[3] = 0;
+    m.words[4] = 0x1000;
+    m.m.t[0] = 0xA0;
+    m.m.t[1] = 0x50;
+    m.m.t[2] = 0;
+    matrixSetRotationZ(&m.m, angle);
+    matrixScale(&m.m, scale, scale, scale);
+    matrixTransformVecs(&m.m, vecs, D_800D385C, 0x12);
+    convertHsvToRgb(&rgb, this->hue, this->saturation, this->value);
+    v = vecs;
+    for (i = 0; i < 5; i++) {
+        u32 *d = D_800D3848;
+        u32 *uv = &d[i];
+        VECTOR *p = &v[i + 13];
+
+        u = 0x40;
+        if (i == 4) {
+            u = 0x3F;
+        }
+        packet = allocPolyFT4();
+        rgb.cd = packet->code;
+        *(u32 *)&packet->r0 = *(u32 *)&rgb;
+        packet->x0 = p[-13].vx;
+        packet->y0 = p[-13].vy;
+        packet->x1 = p[-12].vx;
+        packet->y1 = p[-12].vy;
+        packet->x2 = p[-7].vx;
+        packet->y2 = p[-7].vy;
+        packet->x3 = p[-6].vx;
+        packet->y3 = p[-6].vy;
+        *(u32 *)&packet->u0 = 0x200;
+        *(u32 *)&packet->u1 = (u | 0x200) | *uv;
+        *(u32 *)&packet->u2 = 0x7800;
+        *(u32 *)&packet->u3 = u | 0x7800;
+        AddPrim(ot, packet);
+        packet = allocPolyFT4();
+        rgb.cd = packet->code;
+        *(u32 *)&packet->r0 = *(u32 *)&rgb;
+        packet->x0 = p[-7].vx;
+        packet->y0 = p[-7].vy;
+        packet->x1 = p[-6].vx;
+        packet->y1 = p[-6].vy;
+        packet->x2 = p[-1].vx;
+        packet->y2 = p[-1].vy;
+        packet->x3 = p[0].vx;
+        packet->y3 = p[0].vy;
+        *(u32 *)&packet->u0 = 0x7800;
+        *(u32 *)&packet->u1 = (u | 0x7800) | *uv;
+        *(u32 *)&packet->u2 = 0xED00;
+        *(u32 *)&packet->u3 = u | 0xED00;
+        AddPrim(ot, packet);
+    }
+}
 
 extern EntityVtable ST06_RINGS_VTABLE;
 
@@ -555,7 +679,84 @@ void St06Rings_tick(St06Rings *this, StageBoss *stage) {
     }
 }
 
-INCLUDE_ASM("st06/nonmatchings/st06", St06Rings_draw);
+/* St06Rings's draw: while it has a level, the rings as 11 by 17 Gouraud line strips turned about x, at the stage's
+ * scroll, in the frame's primitive buffer. The match depends on the right-hand corner's reads: y3 as u16, and z3
+ * as s16 through point[1], keeping the signed reload the original makes instead of reusing z2. */
+void St06Rings_draw(St06Rings *this, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    MATRIX matrix;
+    SVECTOR corners[4];
+    PolyG4Shape shape;
+    HsvColor hsv;
+    s16 z3;
+    u_long *ot;
+    s32 shift;
+    u8 *packet;
+    s32 row;
+    s32 column;
+    s16 x0, y0, z0;
+    u16 y3;
+    s16 x1, y1, z1;
+    s16 x2, y2, z2;
+
+    if (this->level > 0) {
+        ot = camera->ot.slots;
+        shift = camera->zShift;
+        packet = PRIM_BUFFER_FREE;
+        matrixInitRotationX(&matrix, 0x100 - this->level);
+        matrixTranslate(&matrix, this->scrollX / 0x3C3 * 0x3C3, 0, 0);
+        matrixScale(&matrix, this->level << 4, 0x1000, this->level << 4);
+        setModelMatrix(&matrix);
+        shape.corners[0] = &corners[0];
+        shape.corners[1] = &corners[1];
+        shape.corners[2] = &corners[2];
+        shape.corners[3] = &corners[3];
+        shape.colors[3] = 0;
+        shape.flags = 9;
+        hsv = this->hsv;
+        column = 0;
+        do {
+            if (isPrimBufferNearlyFull()) {
+                break;
+            }
+            for (row = 0; row < 17; row++) {
+                St06RingPoint *point = &this->points[row][column];
+                St06RingPoint *below = &this->points[row + 1][column];
+                St06RingPoint *right = &this->points[row][column + 1];
+
+                x0 = point->position.vx;
+                y0 = point->position.vy;
+                z0 = point->position.vz;
+                corners[0].vx = x0;
+                corners[0].vy = y0;
+                corners[0].vz = z0;
+                x1 = below->position.vx;
+                y1 = below->position.vy;
+                z1 = below->position.vz;
+                corners[1].vx = x1;
+                corners[1].vy = y1;
+                corners[1].vz = z1;
+                x2 = right->position.vx;
+                y2 = right->position.vy;
+                z2 = right->position.vz;
+                corners[2].vx = x2;
+                corners[2].vy = y2;
+                corners[2].vz = z2;
+                y3 = right->position.vy;
+                z3 = point[1].position.vz;
+                corners[3].vx = x2;
+                corners[3].vy = y3 + 0x800;
+                corners[3].vz = z3;
+                shape.colors[0] = *(u32 *)&point->color;
+                shape.colors[1] = *(u32 *)&below->color;
+                shape.colors[2] = *(u32 *)&right->color;
+                packet = buildLineG4(&shape, packet, ot, shift);
+            }
+            column++;
+        } while (column < 11);
+        PRIM_BUFFER_FREE = packet;
+    }
+}
 
 /* One mesh of the stage, scaled and spun about a random axis (St06Spinner_init, virtual table ST06_SPINNER_VTABLE,
  * 0x38 bytes). */
@@ -731,10 +932,125 @@ void func_800D51BC(Unk800D5164 *this) {
     }
 }
 
+extern u32 D_800D398C[4];
+extern VECTOR D_800D399C[6];
+
 INCLUDE_RODATA("st06/nonmatchings/st06", D_800D398C);
 INCLUDE_RODATA("st06/nonmatchings/st06", D_800D399C);
 
-INCLUDE_ASM("st06/nonmatchings/st06", func_800D5254);
+/* The match depends on these empty asm statements: they give the ring UVs and
+ * the low byte of the color a pair of registers live across the UV loads, so
+ * the shared UV base is loaded into $a1 rather than $v1, and the byte is
+ * extended in $v0 as in the original. */
+#define st06_ringCarry(a, b, base) __asm__("" : "=r"(a), "=r"(b) : "r"(base))
+#define st06_ringTieCd(cd, a, b, c, x, y) \
+    __asm__("" : "+r"(cd) : "r"(a), "r"(b), "r"(c), "r"(x), "r"(y))
+#define st06_ringKeep(cd) __asm__("" : "+r"(cd))
+
+void func_800D5254(Unk800D5164 *this, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    VECTOR vecs[6];
+    SVECTOR scale;
+    s16 tmp;
+    CVECTOR rgb;
+    MatrixWords m;
+    s32 tx;
+    s32 ty;
+    s32 angle;
+    s32 rot;
+    u_long *ot;
+    s32 sign;
+    s32 shade;
+    s32 i;
+    u32 *uvs;
+    POLY_FT4 *packet;
+    MATRIX *matrix;
+    u32 uv0;
+    u32 uv1;
+    u32 uv2;
+    VECTOR *uvVecs;
+    u32 uv3;
+    ot = camera->ot.lastDrawn;
+    sign = this->unk20 ? -1 : 1;
+    i = 0;
+    tx = 0xA0;
+    ty = 0x50;
+    shade = this->unk1C * 0xFF / 0x46 / 4;
+    scale.vx = this->unk1C * sign;
+    tmp = this->unk1C;
+    scale.vy = tmp;
+    scale.vz = tmp;
+    matrix = &m.m;
+    rgb.r = shade;
+    rgb.g = shade;
+    rgb.b = (shade >> 1) - 0x80;
+    angle = (this->unk24 << 5) * sign;
+    rot = -this->unk18;
+    uv0 = D_800D398C[0];
+    for (; i < 7; i++) {
+        uvVecs = D_800D399C;
+        uvs = D_800D398C;
+        m.words[0] = 0x1000;
+        m.words[1] = 0;
+        m.words[2] = 0x1000;
+        m.words[3] = 0;
+        m.words[4] = 0x1000;
+        m.m.t[0] = tx;
+        m.m.t[1] = ty;
+        m.m.t[2] = 0;
+        matrixSetRotationZ(matrix, (i << 12) / 7 - angle);
+        matrixScale(matrix, scale.vx, scale.vy, scale.vz);
+        matrixTranslate(matrix, 0, 0xE6A, 0);
+        matrixRotateZ(matrix, rot);
+        matrixTransformVecs(matrix, vecs, uvVecs, 6);
+        packet = allocPolyFT4();
+        {
+            u32 d1; u32 d2;
+            st06_ringCarry(d1, d2, packet);
+            uv1 = uvs[1];
+            uv2 = uvs[2];
+            uv3 = uvs[3];
+            {
+                u32 cd = packet->code;
+                st06_ringTieCd(cd, uv1, uv2, uv3, d1, d2);
+                st06_ringKeep(cd);
+                rgb.cd = cd | 2;
+            }
+        }
+        *(u32 *)&packet->r0 = *(u32 *)&rgb;
+        packet->x0 = vecs[0].vx;
+        packet->y0 = vecs[0].vy;
+        packet->x1 = vecs[2].vx;
+        packet->y1 = vecs[2].vy;
+        packet->x2 = vecs[3].vx;
+        packet->y2 = vecs[3].vy;
+        packet->x3 = vecs[5].vx;
+        packet->y3 = vecs[5].vy;
+        *(u32 *)&packet->u0 = uv0;
+        *(u32 *)&packet->u1 = uv1;
+        *(u32 *)&packet->u2 = uv2;
+        *(u32 *)&packet->u3 = uv3;
+        AddPrim(ot, packet);
+        matrixRotateZ(matrix, -rot << 1);
+        matrixTransformVecs(matrix, vecs, D_800D399C, 6);
+        packet = allocPolyFT4();
+        rgb.cd = packet->code | 2;
+        *(u32 *)&packet->r0 = *(u32 *)&rgb;
+        packet->x0 = vecs[0].vx;
+        packet->y0 = vecs[0].vy;
+        packet->x1 = vecs[1].vx;
+        packet->y1 = vecs[1].vy;
+        packet->x2 = vecs[3].vx;
+        packet->y2 = vecs[3].vy;
+        packet->x3 = vecs[4].vx;
+        packet->y3 = vecs[4].vy;
+        *(u32 *)&packet->u0 = uv0;
+        *(u32 *)&packet->u1 = uv1;
+        *(u32 *)&packet->u2 = uv2;
+        *(u32 *)&packet->u3 = uv3;
+        AddPrim(ot, packet);
+    }
+}
 
 /* Constructs the sprite at (0, -0x200, 0x4000), unscaled and unturned. */
 Unk800D557C *func_800D557C(Unk800D557C *this) {

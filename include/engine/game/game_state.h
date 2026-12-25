@@ -211,29 +211,29 @@ extern GameState GAME_STATE;
 
 /* by character: the character it evolves to, itself for those that do not
  * (Agumon's is WarGreymon) */
-extern s32 CHARACTER_EVOLUTIONS[CHARACTER_COUNT];
+extern const s32 CHARACTER_EVOLUTIONS[CHARACTER_COUNT];
 /* by character: the arena of its home (gameStateGetArena), the boss's or one
  * past the bonus games'; 10 is 12 for a side whose tamer is 0 */
-extern u8 CHARACTER_HOMES[CHARACTER_COUNT];
+extern const u8 CHARACTER_HOMES[CHARACTER_COUNT];
 /* by character: the first of the FIGHTER_SOUND_COUNT sounds of a side whose
  * FighterSetup.tamer is 1, 0 for none */
-extern s16 FIGHTER_SOUNDS_TAMER_1[CHARACTER_COUNT];
+extern const s16 FIGHTER_SOUNDS_TAMER_1[CHARACTER_COUNT];
 /* the same, for a side whose tamer is 0 */
-extern s16 FIGHTER_SOUNDS_TAMER_0[CHARACTER_COUNT];
+extern const s16 FIGHTER_SOUNDS_TAMER_0[CHARACTER_COUNT];
 /* by character: its group (0 to 3), by whose preferences (ARENA_PREFERENCES)
  * a run orders its arenas and opponents */
-extern s8 CHARACTER_GROUPS[CHARACTER_COUNT];
+extern const s8 CHARACTER_GROUPS[CHARACTER_COUNT];
 /* the characters that can be picked from the start */
-extern u8 STARTING_CHARACTERS[STARTING_CHARACTER_COUNT];
+extern const u8 STARTING_CHARACTERS[STARTING_CHARACTER_COUNT];
 /* pairs of characters: a run won with the first unlocks the second */
-extern s8 CLEAR_UNLOCKS[CLEAR_UNLOCK_COUNT][2];
+extern const s8 CLEAR_UNLOCKS[CLEAR_UNLOCK_COUNT][2];
 /* the characters gameStateSetUpDemo picks from */
-extern u8 DEMO_CHARACTERS[DEMO_CHARACTER_COUNT];
+extern const u8 DEMO_CHARACTERS[DEMO_CHARACTER_COUNT];
 
 /* the MD5 of each code */
-extern u8 CODE_DIGESTS[CODE_COUNT][MD5_DIGEST_SIZE];
+extern const u8 CODE_DIGESTS[CODE_COUNT][MD5_DIGEST_SIZE];
 /* the preference of each group of characters for each kind of arena */
-extern s8 ARENA_PREFERENCES[4][4];
+extern const s8 ARENA_PREFERENCES[4][4];
 
 /* the kind of each of those arenas */
 extern s8 ARENA_KINDS[ARENA_PICK_COUNT];
@@ -259,7 +259,7 @@ void gameStatePickSounds(GameState *gameState);
 s16 gameStateGetSound(GameState *gameState, s32 character);
 void gameStatePickFighterSounds(GameState *gameState);
 s16 gameStateGetFighterSound(GameState *gameState, s32 side);
-void sortNodeInitList(SortNode *nodes, s8 *values, s32 count);
+void sortNodeInitList(SortNode *nodes, const s8 *values, s32 count);
 SortNode *sortNodeSortList(SortNode *nodes, SortCompare compare);
 s32 sortNodeCompareKeys(SortNode *a, SortNode *b);
 s32 sortNodeComparePreference(SortNode *a, SortNode *b);

@@ -7,11 +7,41 @@
 #include "engine/gfx/prim/build_line_g2.h"
 #include "engine/gfx/prim_buffer.h"
 #include "engine/math/sin_cos.h"
+#include "engine/math/block_copy.h"
 
 #define UV_BYTES(uv) ((u8 *)&(uv))
 
 static inline s16 getCosInline(s32 angle) { return COS_SIN_TABLE[angle & 0xFFF].cos; }
 static inline s16 getSinInline(s32 angle) { return COS_SIN_TABLE[angle & 0xFFF].sin; }
+
+/* transformGetWorld of a scene object's transform, inline. The match depends on the parent being read through object
+ * and the rest through transform. */
+static inline MATRIX *getWorldMatrix(SceneObject *object) {
+    Transform *transform = &object->transform;
+    MATRIX *world;
+
+    if (transform->valid) {
+        return &transform->world;
+    }
+    if (object->transform.parent == NULL || object->transform.parent == transform) {
+        world = copyMatrix(&transform->world, &transform->local.m);
+    } else {
+        transform->valid = 1;
+        world = matrixMul(&transform->world, transformGetWorld(object->transform.parent), &transform->local.m);
+    }
+    return world;
+}
+
+/* Copies v into a matrix's translation, the three words read before any is stored. */
+static inline void setTranslation(long *t, Vec3 *v) {
+    s32 x = v->vx;
+    s32 y = v->vy;
+    s32 z = v->vz;
+
+    t[0] = x;
+    t[1] = y;
+    t[2] = z;
+}
 
 Entity *DukemonSpecial1Effect_init(Entity *this, Fighter *arg, Fight *arg2);
 Entity *DukemonSpecial3Beam_init(Entity *this, Fighter *arg, Vec3 *vec);
@@ -498,7 +528,33 @@ void Dukemon_spawnAttack3Trails(Fighter *this) {
     Fighter_playSound(this, 0x7C);
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/dukemon", DukemonSpecial1Effect_init);
+typedef struct DukemonSpecial1Effect {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ Fighter *fighter;
+    /* 0x1C */ Fight *fight;
+    /* 0x20 */ MATRIX matrix;
+    /* 0x40 */ u16 unk40;
+    /* 0x42 */ u16 unk42;
+    /* 0x44 */ u16 vramY;
+} DukemonSpecial1Effect;
+
+void DukemonSpecial1Effect_tick(DukemonSpecial1Effect *this);
+
+/* Builds the special move 1's effect for a fighter: the world matrix of its model's part 18 and sound 0x79. */
+Entity *DukemonSpecial1Effect_init(Entity *entity, Fighter *fighter, Fight *fight) {
+    DukemonSpecial1Effect *this = (DukemonSpecial1Effect *)entity;
+
+    entityInit(entity, 0);
+    this->entity.vtable = &DUKEMON_SPECIAL1_EFFECT_VTABLE.entries;
+    this->vramY = Fighter_getVramY(fighter);
+    this->fighter = fighter;
+    this->fight = fight;
+    this->unk40 = 0x80;
+    this->unk42 = 0;
+    copyMatrix(&this->matrix, getWorldMatrix(&fighter->model->parts[18]->mesh.object));
+    Fighter_playSound(this->fighter, 0x79);
+    return this;
+}
 
 /* The special move 1 effect's destructor. */
 void DukemonSpecial1Effect_destroy(Entity *this, s32 flags) {
@@ -509,19 +565,19 @@ void DukemonSpecial1Effect_destroy(Entity *this, s32 flags) {
     }
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/dukemon", DukemonSpecial1Effect_tick);
-
-typedef struct DukemonSpecial1Effect {
-    /* 0x00 */ Entity entity;
-    /* 0x18 */ Fighter *fighter;
-    /* 0x1C */ Fight *fight;
-    /* 0x20 */ MATRIX matrix;
-    /* 0x40 */ u16 unk40;
-    /* 0x42 */ s16 unk42;
-    /* 0x44 */ u16 vramY;
-} DukemonSpecial1Effect;
-
-void DukemonSpecial1Effect_tick(DukemonSpecial1Effect *this);
+/* Ticks the special move 1's effect: it follows the fighter's part 18 until its 2nd tick, and its brightness eases
+ * to 0, deleting itself when it goes under 8. */
+void DukemonSpecial1Effect_tick(DukemonSpecial1Effect *this) {
+    if (this->unk42 == 0) {
+        copyMatrix(&this->matrix, getWorldMatrix(&this->fighter->model->parts[18]->mesh.object));
+    }
+    this->unk40 += (-(s16)this->unk40) >> 2;
+    if ((s16)this->unk40 < 8) {
+        entityDelete(&this->entity);
+    } else {
+        this->unk42++;
+    }
+}
 
 /* Draws the special move 1's effect as a 9-quad cone of PolyFT4 primitives around the X axis. */
 void DukemonSpecial1Effect_draw(DukemonSpecial1Effect *this, Camera *camera) {
@@ -1030,8 +1086,85 @@ void DukemonSpecial3Hitbox_hit(DukemonSpecial3Hitbox *this, CollisionSphere *sum
     this->parts.part.flags.bits.touched = 0;
 }
 
-void DukemonSpecial3Hitbox_draw(DukemonSpecial3Hitbox *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/dukemon", DukemonSpecial3Hitbox_draw);
+/* Draws the special move 3's hitbox: a 9-quad ring of PolyFT4 primitives at the position, turned 0x800 about y
+ * when facing forward, shaded by the shade and a quarter of it. */
+void DukemonSpecial3Hitbox_draw(DukemonSpecial3Hitbox *this, Camera *camera) {
+    MatrixWords matrix;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    MATRIX *mp = &matrix.m;
+    u16 vramY;
+    s32 j;
+    s32 vy;
+    s32 tpage;
+    s16 cv, cz;
+
+    corners[2].vx = -0x96;
+    corners[2].vy = 0;
+    corners[2].vz = 0;
+    corners[3].vx = -0x96;
+    corners[3].vy = 0;
+    corners[3].vz = 0;
+    shape.flags = 9;
+    matrix.words[0] = 0x1000;
+    matrix.words[1] = 0;
+    matrix.words[2] = 0x1000;
+    matrix.words[3] = 0;
+    matrix.words[4] = 0x1000;
+    matrix.words[5] = 0;
+    matrix.words[6] = 0;
+    matrix.words[7] = 0;
+    vy = this->vramY;
+    vramY = vy;
+    tpage = getTPage(0, 1, 0x1C0, vramY);
+    shape.tpage = tpage;
+    shape.clut = getClut(0x1C0, vramY + 0xF9);
+    if (this->facing > 0) {
+        matrixRotateY(mp, 0x800);
+    } else {
+        matrixRotateY(mp, 0);
+    }
+    setTranslation(matrix.m.t, (Vec3 *)&this->position);
+    setModelMatrix(mp);
+    if (this->unkA8 == 0) {
+        shape.color = this->shade | ((this->shade >> 2) << 8) | ((this->shade >> 2) << 16);
+    } else {
+        shape.color = (this->shade >> 2) | (this->shade << 8) | (this->shade << 16);
+    }
+    for (j = 0; j < 9; j++) {
+        s32 x;
+        s32 c1, s1, c2, s2;
+        s32 a2;
+
+        s1 = getSinInline(j << 9);
+        c1 = getCosInline(j << 9);
+        a2 = (j + 1) << 9;
+        s2 = getSinInline(a2);
+        c2 = getCosInline(a2);
+        x = -0x10;
+        cv = c1 >> 3;
+        corners[0].vy = cv;
+        cz = s1 >> 3;
+        corners[0].vz = cz;
+        corners[1].vy = c2 >> 3;
+        corners[1].vz = s2 >> 3;
+        UV_BYTES(shape.uv0)[0] = (s1 >> 7) - 0x71;
+        UV_BYTES(shape.uv0)[1] = (c1 >> 7) - 0x21;
+        UV_BYTES(shape.uv1)[0] = (s2 >> 7) - 0x71;
+        UV_BYTES(shape.uv1)[1] = (c2 >> 7) - 0x21;
+        corners[0].vx = x;
+        corners[1].vx = x;
+        shape.corners[0] = &corners[0];
+        shape.corners[1] = &corners[1];
+        shape.corners[2] = &corners[2];
+        shape.corners[3] = &corners[3];
+        UV_BYTES(shape.uv3)[0] = 0x8F;
+        UV_BYTES(shape.uv2)[0] = 0x8F;
+        UV_BYTES(shape.uv3)[1] = 0xDF;
+        UV_BYTES(shape.uv2)[1] = 0xDF;
+        PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift + 1);
+    }
+}
 
 const VtableEntry DUKEMON_SPECIAL3_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
     VTABLE_START(-0x18),

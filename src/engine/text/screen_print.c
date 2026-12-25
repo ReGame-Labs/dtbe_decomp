@@ -2,6 +2,7 @@
 #include "engine/text/screen_print.h"
 #include "engine/lib/format.h"
 #include "engine/lib/string.h"
+#include "libapi.h"
 #include "libgpu.h"
 
 /* the buffers screenVprint formats its text in, then turns it full-width in */
@@ -59,19 +60,63 @@ void screenVprint(const char *format, VaList args) {
 }
 
 /*
- * The area of VRAM screenPutChar (still asm) draws a character in: it moves
- * the corner and keeps the size.
+ * The area of VRAM screenPutChar draws a character in: it moves the corner
+ * and keeps the size.
  */
 RECT SCREEN_CHAR_RECT = { 0, 0, SCREEN_GLYPH_SIZE, SCREEN_GLYPH_SIZE };
 
 /*
  * Draws a character in bold into VRAM at (x, y): reads the area, ORs the
- * glyph's rows (each widened by a pixel) into it and writes it back. The C
- * (a row loop around a pixel loop that stops early) matches but for the
- * allocation: the original has x/y in s0/s1, the RECT in s2 and the glyph in
- * s3, and sets the RECT argument up before the row loop (39 lines differ).
- * That argument is a pseudo of its own in a0 across the loop, which shortens
- * the RECT's life so it gets s2 first; GCC sets a0 from the symbol, and GCSE
- * folds an explicit copy. Const parameters and C++ change nothing.
+ * glyph's rows (each widened by a pixel) into it and writes it back. The
+ * glyph's pixels are 4 VRAM pixels wide, so each row is 16 bits widened to 32
+ * by repeating it one bit over (bits |= bits >> 1), and the top bit of each
+ * shift is the mask that widens a pixel to two. The pixel loop breaks early
+ * on a zero row and after 16 pixels; the row loop holds the next row pointer
+ * because the pixel pointer walks along with the inner loop.
  */
-INCLUDE_ASM("main/nonmatchings/text/screen_print", screenPutChar);
+void screenPutChar(s16 x, s16 y, s32 code) {
+    u8 *glyph = (u8 *)Krom2RawAdd(code);
+    u16 buffer[SCREEN_GLYPH_SIZE * SCREEN_GLYPH_SIZE];
+    SCREEN_CHAR_RECT.x = x;
+    SCREEN_CHAR_RECT.y = y;
+    StoreImage2(&SCREEN_CHAR_RECT, (u_long *)buffer);
+    DrawSync(0);
+    {
+        s32 rows = SCREEN_GLYPH_ROWS;
+        u16 *pixels = buffer;
+
+        for (; rows != 0; rows--) {
+            u16 *next = pixels + SCREEN_GLYPH_SIZE;
+            s32 bits = (glyph[0] << 8) | glyph[1];
+
+            glyph += 2;
+            if (bits != 0) {
+                s32 count;
+                s32 mask;
+
+                bits <<= 16;
+                bits |= (u32)bits >> 1;
+                count = SCREEN_GLYPH_SIZE;
+                for (;;) {
+                    mask = bits >> 31;
+                    bits <<= 1;
+                    *pixels |= mask;
+                    pixels++;
+                    if (--count == 0) {
+                        break;
+                    }
+                    if (bits == 0) {
+                        break;
+                    }
+                }
+            }
+            pixels = next;
+        }
+    }
+    {
+        RECT *rect = &SCREEN_CHAR_RECT;
+
+        LoadImage2(rect, (u_long *)buffer);
+    }
+    DrawSync(0);
+}

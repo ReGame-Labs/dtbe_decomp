@@ -743,7 +743,83 @@ void SaintGargomonSpecial1Hitbox_tick(SaintGargomonSpecial1Hitbox *this) {
     }
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/saintgargomon", SaintGargomonSpecial1Hitbox_move);
+/* Steps the hitbox: position += velocity, unkBC += the velocity's length; state 0 turns to 1 past 0x300; state 1
+ * eases velocity a sixteenth of the way toward an eighth of the way to target, then turns to 2 once the speed is
+ * below 0x20; state 2 grows each velocity component by an eighth (or 1); detonates past 0x2000. The match depends on
+ * the position and velocity read into locals, on unkC2's u16 read shared by the two increments and on the 1 in a
+ * local (the unit's -fno-cse-follow-jumps keeps CSE from sharing them). */
+void SaintGargomonSpecial1Hitbox_move(SaintGargomonSpecial1Hitbox *this) {
+    s32 length;
+    s32 x, y, z, vx, vy, vz;
+    s32 distance;
+    u16 state;
+    s32 one;
+    s32 d[3];
+
+    length = vecGetLength((VECTOR *)&this->velocity);
+    x = this->position.vx;
+    y = this->position.vy;
+    z = this->position.vz;
+    vx = this->velocity.vx;
+    vy = this->velocity.vy;
+    vz = this->velocity.vz;
+    x += vx;
+    y += vy;
+    z += vz;
+    this->position.vx = x;
+    this->position.vy = y;
+    this->position.vz = z;
+    this->unkBC += length;
+    distance = this->unkBC;
+    state = this->unkC2;
+    one = 1;
+    switch (this->unkC2) {
+    case 0:
+        if (distance > 0x300) {
+            this->unkC2 = state + 1;
+        }
+        break;
+    case 1:
+        d[0] = (((this->target.vx - x) >> 3) - vx) >> 4;
+        d[1] = (((this->target.vy - y) >> 3) - vy) >> 4;
+        d[2] = (((this->target.vz - z) >> 3) - vz) >> 4;
+        this->velocity.vx = vx + d[0];
+        this->velocity.vy = vy + d[1];
+        this->velocity.vz = vz + d[2];
+        if (length < 0x20) {
+            this->unkC2 = state + 1;
+        }
+        break;
+    case 2:
+        d[0] = vx >> 3;
+        d[1] = vy >> 3;
+        d[2] = vz >> 3;
+        if (d[0] == 0) {
+            d[0] = one;
+        }
+        if (d[1] == 0) {
+            d[1] = one;
+        }
+        if (d[2] == 0) {
+            d[2] = one;
+        }
+        {
+            s32 vx2 = this->velocity.vx;
+            s32 vy2 = this->velocity.vy;
+            s32 vz2 = this->velocity.vz;
+            vx2 += d[0];
+            vy2 += d[1];
+            this->velocity.vx = vx2;
+            this->velocity.vy = vy2;
+            vz2 += d[2];
+            this->velocity.vz = vz2;
+        }
+        break;
+    }
+    if (this->unkBC > 0x2000) {
+        this->detonating = 1;
+    }
+}
 
 INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL1_HITBOX_CORNERS);
 

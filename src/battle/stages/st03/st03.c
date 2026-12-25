@@ -12,9 +12,11 @@
 #include "engine/gfx/prim/alloc_poly_f3.h"
 #include "engine/gfx/prim/alloc_sprt.h"
 #include "engine/gfx/prim/build_line_g2.h"
+#include "engine/gfx/prim/build_poly_f4.h"
 #include "engine/gfx/prim_buffer.h"
 #include "engine/gfx/scene_graph.h"
 #include "engine/gfx/sprite.h"
+#include "engine/math/block_copy.h"
 #include "engine/math/matrix.h"
 #include "engine/math/vector.h"
 #include "engine/math/sin_cos.h"
@@ -559,6 +561,7 @@ INCLUDE_RODATA("st03/nonmatchings/st03", D_800D3950);
 INCLUDE_RODATA("st03/nonmatchings/st03", D_800D3954);
 INCLUDE_RODATA("st03/nonmatchings/st03", ST03_PALETTE_LOADS);
 INCLUDE_RODATA("st03/nonmatchings/st03", ST03_SCREEN_CORNERS);
+extern const SVECTOR ST03_SCREEN_CORNERS[4];
 const VECTOR ST03_BOLT_POINTS[8] = {
     { -0xB00, -0xB00, 0, 0 },
     { -0xB00, -0x700, 0, 0 },
@@ -583,6 +586,7 @@ const SVECTOR ST03_HIT_EFFECT_CORNERS[4] = {
     { 0x1000, 0x1000, 0, 0 },
 };
 INCLUDE_RODATA("st03/nonmatchings/st03", D_800D3AA8);
+extern const VECTOR D_800D3AA8;
 
 /* The base's Fight_drawWorld, then the stage's own part (st03_drawScenery). */
 void StageShrine_drawWorld(void *this) {
@@ -688,11 +692,87 @@ HsvColor ST03_CYCLE_COLORS[6] = {
 /* The arena's two collision lines, built by StageShrine_init from ST03_TERRAIN_LINE_ENDS. */
 TerrainLine ST03_TERRAIN_LINES[2] = { { 0 } };
 
-/* Not matched yet (BLOCKED.md): St03PaletteLoad's tick. Works out the 15-bit colours each frame in the four runs the
- * loads upload (ST03_PALETTE_LOADS): 0-4 cycle five HSV colours, 6-8 turn their hue with frames, 10-23 pulse their
- * value on a sine, 24-39 fade fixed colours by the stage's brightness. */
-void St03PaletteLoad_tick(St03PaletteLoad *this, s32 arg);
-INCLUDE_ASM("st03/nonmatchings/st03", St03PaletteLoad_tick);
+extern const CVECTOR D_800D390C[16];
+extern const u8 D_800D394C[4];
+extern const u8 D_800D3950[4];
+extern const u8 D_800D3954[16];
+
+static inline u16 rgbToColor(u8 r, u8 g, u8 b, u8 cd) {
+    u16 color = r >> 3;
+    color |= (g >> 3) << 5;
+    color |= (b >> 3) << 10;
+    color |= (cd & 0xFF) << 15;
+    return color;
+}
+
+/* St03PaletteLoad's tick. Works out the 15-bit colours each frame in the four runs the loads upload
+ * (ST03_PALETTE_LOADS): 0-4 cycle five HSV colours, 6-8 turn their hue with frames, 10-23 pulse their value on a
+ * sine, 24-39 fade fixed colours by the stage's brightness. The match depends on the last run counting up (the
+ * loop pass reverses it and makes the countdown), the u16 locals making the loop big enough that loop.c leaves the
+ * 255 of 255 - rgb.r inside it, and the output pointer copy keeping the last run's colours in one register. */
+void St03PaletteLoad_tick(St03PaletteLoad *this, s32 arg) {
+    CVECTOR rgb;
+    HsvColor *color;
+    s32 i;
+    s32 dim;
+    s16 sin;
+    u16 *dst;
+    u16 *colors6 = &this->palette.colors[6];
+    u16 *colors10 = &this->palette.colors[10];
+    u16 *colors24 = &this->palette.colors[24];
+    u8 brightness;
+    CVECTOR *rgbPtr;
+
+    i = 0;
+    rgbPtr = &rgb;
+    brightness = ((StageShrine *)arg)->brightness;
+    dst = this->palette.colors;
+    for (; i < 5; i++) {
+        HsvColor *cycle = ST03_CYCLE_COLORS;
+
+        color = &cycle[(u32)((-this->frames >> 1) + i) % 5];
+        color->hue += 8;
+        convertHsvToRgb(rgbPtr, color->hue, color->saturation, color->value);
+        rgb.cd = 1;
+        dst[i] = rgbToColor(rgb.r, rgb.g, rgb.b, rgb.cd);
+    }
+    dst = colors6;
+    for (i = 0; i < 3; i++) {
+        convertHsvToRgb(&rgb, this->frames << 3, 0x80, D_800D394C[i]);
+        rgb.cd = D_800D3950[i];
+        dst[i] = rgbToColor(rgb.r, rgb.g, rgb.b, rgb.cd);
+    }
+    rgb.cd = 1;
+    dst = colors10;
+    for (i = 0; i < 14; i++) {
+        sin = COS_SIN_TABLE[(this->frames << 6) & 0xFC0].sin;
+        convertHsvToRgb(&rgb, 0, 0xBD, ((D_800D3954[i] * (sin + 0x1000)) >> 13) & 0xFF);
+        dst[i] = rgbToColor(rgb.r, rgb.g, rgb.b, rgb.cd);
+    }
+    dim = 0x80 - brightness;
+    dst = colors24;
+    for (i = 0; i < 16; i++) {
+        s32 r, g, b;
+        u16 packed, cd16, r16, g16, b16;
+        u16 *out = dst;
+
+        rgb = D_800D390C[i];
+        r = rgb.r + (255 - rgb.r) * dim / 0x60;
+        g = rgb.g - ((rgb.g >> 1) * dim) / 0x60;
+        b = rgb.b - ((rgb.b >> 1) * dim) / 0x60;
+        cd16 = rgb.cd;
+        r16 = r;
+        g16 = g;
+        b16 = b;
+        packed = (((u32)r16 & 0xFF) >> 3) | ((g16 << 2) & 0x3E0) | ((b16 << 7) & 0x7C00) | ((cd16 & 0xFF) << 15);
+        *out++ = packed;
+        dst = out;
+        rgb.r = r;
+        rgb.g = g;
+        rgb.b = b;
+    }
+    this->frames++;
+}
 
 /* One VRAM upload of St03PaletteLoad_draw: the rectangle, the first halfword of the entity's colours (0x18) and
  * how many words to copy from there. */
@@ -1049,11 +1129,75 @@ void St03Screen_tick(St03Screen *this) {
     this->frame++;
 }
 
-/* Not matched yet. St03Screen's draw: at the mesh's world matrix, a quad (ST03_SCREEN_CORNERS) textured with 0xC0 of
- * the shown frame buffer (getShownBufferRect), tinted by convertHsvToRgb of hue, saturation and value, over a black
- * one (buildPolyF4). */
-void St03Screen_draw(St03Screen *this, Camera *camera);
-INCLUDE_ASM("st03/nonmatchings/st03", St03Screen_draw);
+/* transformGetWorld of a scene object's transform, inline. The match depends on the parent being read through object
+ * and the rest through transform. */
+static inline MATRIX *st03_getWorldMatrix(SceneObject *object) {
+    Transform *transform = &object->transform;
+
+    if (transform->valid) {
+        return &transform->world;
+    }
+    if (object->transform.parent == NULL || object->transform.parent == transform) {
+        return copyMatrix(&transform->world, &transform->local.m);
+    }
+    transform->valid = 1;
+    return matrixMul(&transform->world, transformGetWorld(object->transform.parent), &transform->local.m);
+}
+
+/* The shape buildPolyF4 projects: four corners and a color. */
+typedef struct PolyF4Shape {
+    /* 0x00 */ u32 flags;
+    /* 0x04 */ const SVECTOR *corners[4];
+    /* 0x14 */ u32 color;
+} PolyF4Shape;
+
+/* St03Screen's draw: at the mesh's world matrix, a quad (ST03_SCREEN_CORNERS) textured with 0xC0 of the shown frame
+ * buffer (getShownBufferRect), tinted by convertHsvToRgb of hue, saturation and value, over a black one
+ * (buildPolyF4). */
+void St03Screen_draw(St03Screen *this, Camera *camera) {
+    MatrixWords m;
+    CVECTOR rgb;
+    PolyFT4Shape shape;
+    PolyF4Shape black;
+    MATRIX *matrix;
+    RECT *shown;
+    u_long *ot;
+    void *packet;
+    s32 depth;
+    s16 vramY;
+    u8 v;
+
+    matrix = st03_getWorldMatrix(&this->mesh->object);
+    m = *(MatrixWords *)matrix;
+    setModelMatrix(&m.m);
+    ot = camera->ot.slots;
+    depth = camera->zShift;
+    packet = PRIM_BUFFER_FREE;
+    shown = getShownBufferRect();
+    vramY = (shown->y + 0xFF) & ~0xFF;
+    v = (u8)shown->y + 0x3A;
+    convertHsvToRgb(&rgb, this->hue, this->saturation, this->value);
+    rgb.cd = 0;
+    shape.flags = 0;
+    shape.corners[0] = &ST03_SCREEN_CORNERS[0];
+    shape.corners[1] = &ST03_SCREEN_CORNERS[1];
+    shape.corners[2] = &ST03_SCREEN_CORNERS[2];
+    shape.corners[3] = &ST03_SCREEN_CORNERS[3];
+    shape.color = *(u32 *)&rgb;
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0xC0;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = v;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = v + 0x7C;
+    shape.tpage = getTPage(2, 0, 0x40, vramY);
+    packet = buildPolyFT4(&shape, packet, ot, depth);
+    black.flags = 0;
+    black.corners[0] = shape.corners[0];
+    black.corners[1] = shape.corners[1];
+    black.corners[2] = shape.corners[2];
+    black.corners[3] = shape.corners[3];
+    black.color = 0;
+    PRIM_BUFFER_FREE = buildPolyF4(&black, packet, ot, depth);
+}
 
 extern const EntityVtableData ST03_SPINNER_VTABLE;
 
@@ -1453,7 +1597,30 @@ void St03DropBlock_tick(St03DropBlock *this, StageShrine *stage) {
     this->ticks++;
 }
 
-INCLUDE_ASM("st03/nonmatchings/st03", St03DropBlock_checkRiders);
+/* The riders of the block: for each side, the fighter standing on the node's world matrix (Fighter_isStandingOn) gets
+ * its standFrames set to 20 and is kept in riders, else the slot is cleared; riddenFrames counts the ticks with a
+ * rider (returns whether there is one). */
+s32 St03DropBlock_checkRiders(St03DropBlock *this, StageShrine *stage) {
+    MATRIX *matrix = st03_getWorldMatrix(&this->mesh->object);
+    s32 i;
+
+    for (i = 0; i < 2; i++) {
+        Fighter *fighter = Fight_getFighter(&stage->base, i);
+
+        if (Fighter_isStandingOn(fighter, matrix)) {
+            this->standFrames[i] = 20;
+            this->riders[i] = fighter;
+        } else {
+            this->riders[i] = NULL;
+        }
+    }
+    if (this->riders[0] != NULL || this->riders[1] != NULL) {
+        this->riddenFrames++;
+        return 1;
+    }
+    this->riddenFrames = 0;
+    return 0;
+}
 
 void St03DropBlock_push(St03DropBlock *this, s32 speed);
 void St03DropBlock_spawnBurst(St03DropBlock *this);
@@ -2465,7 +2632,74 @@ void func_800D83C0(Unk800D8374 *this, StageShrine *stage) {
     this->unk118.vz++;
 }
 
-INCLUDE_ASM("st03/nonmatchings/st03", func_800D849C);
+/* Unk800D8374's draw: an 8 by 6 grid of grey quads, each cell coloured by the four colours around it in colors,
+ * a row at a time at x -0x1800 stepping 0x600 and z -0xC00 stepping 0x400, while its center (D_800D3AA8 moved
+ * 0x600 in x a row) is visible; the 0x3F square picture at (u, v) of the 4-bit texture page at x 512 and the
+ * CLUT at (0x3FE1). The match depends on z stepped in the inner loop's increment with column. */
+void func_800D849C(Unk800D8374 *this, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    MatrixWords m;
+    SVECTOR corners[4];
+    PolyGT4Shape shape;
+    VECTOR center;
+    u_long *ot;
+    s32 zShift;
+    s32 row;
+    s32 column;
+    s32 x;
+    s32 z;
+    void *packet;
+    u8 u;
+    u8 v;
+
+    packet = PRIM_BUFFER_FREE;
+    m.words[0] = 0x1000;
+    m.words[1] = 0;
+    m.words[2] = 0x1000;
+    m.words[3] = 0;
+    m.words[4] = 0x1000;
+    m.m.t[0] = 0x80;
+    m.m.t[1] = 0x100;
+    m.m.t[2] = 0x580;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    setModelMatrix(&m.m);
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    corners[0].vy = corners[1].vy = corners[2].vy = corners[3].vy = 0;
+    shape.flags = 0;
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    shape.clut = 0x3FE1;
+    shape.tpage = 0x28;
+    u = 0x80 | ((this->unk118.vx >> 11) & 0x3F);
+    v = 0x80 | ((this->unk118.vy >> 10) & 0x3F);
+    shape.u0 = shape.u2 = u;
+    shape.u1 = shape.u3 = u + 0x3F;
+    shape.v0 = shape.v1 = v;
+    shape.v2 = shape.v3 = v + 0x3F;
+    center = D_800D3AA8;
+    x = -0x1800;
+    for (row = 0; row < 8; row++) {
+        center.vx += 0x600;
+        if (cameraIsSphereVisible(camera, &center, 0x600)) {
+            z = -0xC00;
+            for (column = 0; column < 6; column++, z += 0x400) {
+                corners[0].vx = corners[2].vx = x;
+                corners[1].vx = corners[3].vx = x + 0x600;
+                corners[0].vz = corners[1].vz = z;
+                corners[2].vz = corners[3].vz = z + 0x400;
+                shape.colors[0] = this->colors[row][column];
+                shape.colors[1] = this->colors[row + 1][column];
+                shape.colors[2] = this->colors[row][column + 1];
+                shape.colors[3] = this->colors[row + 1][column + 1];
+                packet = buildPolyGT4(&shape, packet, ot, zShift);
+            }
+        }
+        x += 0x600;
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* The stage's destructor: the group, the sprite, unlinks its collision link, then Fight's destructor. */
 void StageShrine_destroy(StageShrine *this, s32 flags) {

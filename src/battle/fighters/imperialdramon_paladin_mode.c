@@ -4,6 +4,11 @@
 
 #include "common.h"
 #include "battle/game_classes.h"
+#include "engine/gfx/camera.h"
+#include "engine/gfx/prim/build_line_g2.h"
+#include "engine/gfx/prim_buffer.h"
+#include "engine/gfx/scene_graph.h"
+#include "engine/math/matrix.h"
 
 /* The intro's effect: two textured quads on the fighter's model, a base and a narrower one that stretches out of its
  * far end, holds, then shrinks back until the effect deletes itself. */
@@ -25,7 +30,7 @@ typedef struct ImperialdramonPaladinModeSpecial3Hitbox {
     /* 0x80 */ Imperialdramon *fighter;
     /* 0x84 */ Fight *fight;
     /* 0x88 */ u16 frames;     /* counts the ticks; the sphere is enabled at 20, the hitbox deleted after 50 */
-    /* 0x8A */ s16 vramY;      /* Fighter_getVramY of the fighter */
+    /* 0x8A */ u16 vramY;      /* Fighter_getVramY of the fighter */
     /* 0x8C */ u16 unk8C;      /* while set, the length stays */
     /* 0x8E */ s16 length;     /* 0x140 at first, + 0x18 a tick up to 0x2C0 */
     /* 0x90 */ Vec3 position;  /* the fighter's node 1 (offset D_800694E4) */
@@ -326,8 +331,105 @@ void ImperialdramonPaladinModeSpecial3Hitbox_hit(ImperialdramonPaladinModeSpecia
     }
 }
 
-void ImperialdramonPaladinModeSpecial3Hitbox_draw(ImperialdramonPaladinModeSpecial3Hitbox *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/imperialdramon_paladin_mode", ImperialdramonPaladinModeSpecial3Hitbox_draw);
+/* copy32BytesFixedLow with dst and src given the other way round: GCC then puts the world in $a3 and the local in
+ * $a2, the registers these draws' copy uses. */
+#define copyWorldBlock(dst, src) \
+    ({ \
+        __asm__ volatile( \
+            "lw $a1, 0(%1); lw $a0, 4(%1); lw $v1, 8(%1); lw $v0, 12(%1); " \
+            "sw $a1, 0(%0); sw $a0, 4(%0); sw $v1, 8(%0); sw $v0, 12(%0); " \
+            "lw $a1, 16(%1); lw $a0, 20(%1); lw $v1, 24(%1); lw $v0, 28(%1); " \
+            "sw $a1, 16(%0); sw $a0, 20(%0); sw $v1, 24(%0); sw $v0, 28(%0)" \
+            : \
+            : "r"(dst), "r"(src) \
+            : "$2", "$3", "$4", "$5", "memory"); \
+    })
+
+/* The world matrix of a scene object, transformGetWorld's body as the game inlines it: the parent's world times the
+ * local one, or the local one at the root. The object is read through its own pointer so the transform's address is
+ * worked out early, which keeps the game's block layout. */
+static inline MATRIX *sceneObjectGetWorld(SceneObject *object) {
+    MATRIX *world;
+    Transform *parent;
+    Transform *transform;
+
+    transform = &object->transform;
+    if (object->transform.valid) {
+        world = &object->transform.world;
+    } else {
+        parent = object->transform.parent;
+        if (parent == NULL || parent == transform) {
+            copyWorldBlock(&object->transform.world, &object->transform.local);
+            world = &object->transform.world;
+        } else {
+            object->transform.valid = 1;
+            world = matrixMul(&object->transform.world, transformGetWorld(parent), &object->transform.local.m);
+        }
+    }
+    return world;
+}
+
+/* Draws the special move 3's hitbox: the fighter's node 1's two quads, the base at (0x7F, 0x40) and the stretch at
+ * (0xDF, 0xC0), semi-transparent. */
+void ImperialdramonPaladinModeSpecial3Hitbox_draw(ImperialdramonPaladinModeSpecial3Hitbox *this, Camera *camera) {
+    MeshPart *part;
+    MATRIX *world;
+    MATRIX m;
+    PolyFT4Shape shape;
+    SVECTOR *c0;
+    SVECTOR *c1;
+    SVECTOR *c2;
+    SVECTOR *c3;
+    PolyFT4Shape *shapePtr;
+    s32 i;
+
+    part = this->fighter->base.model->parts[1];
+    world = sceneObjectGetWorld(&part->mesh.object);
+    m = *world;
+    setModelMatrix(&m);
+
+    shapePtr = &shape;
+    shape.flags = 0;
+    c3 = &this->quads[0][3];
+    c2 = &this->quads[0][2];
+    c1 = &this->quads[0][1];
+    c0 = &this->quads[0][0];
+    for (i = 0; i < 2; i++) {
+        shape.corners[0] = c0;
+        shape.corners[1] = c1;
+        shape.corners[2] = c2;
+        shape.corners[3] = c3;
+        shape.color = 0x808080;
+        if (i == 0) {
+            UV_BYTES(shape.uv0)[0] = 0x7F;
+            UV_BYTES(shape.uv0)[1] = 0xFF;
+            UV_BYTES(shape.uv1)[0] = 0x40;
+            UV_BYTES(shape.uv1)[1] = 0xFF;
+            UV_BYTES(shape.uv2)[0] = 0x7F;
+            UV_BYTES(shape.uv2)[1] = 0xC0;
+            UV_BYTES(shape.uv3)[0] = 0x40;
+            UV_BYTES(shape.uv3)[1] = 0xC0;
+            shape.tpage = getTPage(0, 0, 0x1C0, this->vramY);
+            shape.clut = getClut(0x1C0, this->vramY + 0xF5);
+        } else {
+            UV_BYTES(shape.uv0)[0] = 0xDF;
+            UV_BYTES(shape.uv0)[1] = 0xFF;
+            UV_BYTES(shape.uv1)[0] = 0xC0;
+            UV_BYTES(shape.uv1)[1] = 0xFF;
+            UV_BYTES(shape.uv2)[0] = 0xDF;
+            UV_BYTES(shape.uv2)[1] = 0x80;
+            UV_BYTES(shape.uv3)[0] = 0xC0;
+            UV_BYTES(shape.uv3)[1] = 0x80;
+            shape.tpage = getTPage(0, 0, 0x1C0, this->vramY);
+            shape.clut = getClut(0x1C0, this->vramY + 0xF6);
+        }
+        PRIM_BUFFER_FREE = buildPolyFT4(shapePtr, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift);
+        c3 += 4;
+        c2 += 4;
+        c1 += 4;
+        c0 += 4;
+    }
+}
 
 /* Builds the intro's effect on the fighter: the base quad, and the second quad still flat at the base's far end. The
  * match depends on the chained corner assignments (their store order) and on reading position's three words before
@@ -395,8 +497,67 @@ void ImperialdramonPaladinModeIntroEffect_tick(ImperialdramonPaladinModeIntroEff
     }
 }
 
-void ImperialdramonPaladinModeIntroEffect_draw(ImperialdramonPaladinModeIntroEffect *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/imperialdramon_paladin_mode", ImperialdramonPaladinModeIntroEffect_draw);
+/* Draws the intro's effect: the fighter's model's node 1's two quads, the base at (0x40, 0x7F) and the stretch at
+ * (0xC0, 0xDF), semi-transparent. */
+void ImperialdramonPaladinModeIntroEffect_draw(ImperialdramonPaladinModeIntroEffect *this, Camera *camera) {
+    MeshPart *part;
+    MATRIX *world;
+    MATRIX m;
+    PolyFT4Shape shape;
+    SVECTOR *c0;
+    SVECTOR *c1;
+    SVECTOR *c2;
+    SVECTOR *c3;
+    PolyFT4Shape *shapePtr;
+    s32 i;
+
+    part = this->fighter->model->parts[1];
+    world = sceneObjectGetWorld(&part->mesh.object);
+    m = *world;
+    setModelMatrix(&m);
+
+    shapePtr = &shape;
+    shape.flags = 0;
+    c3 = &this->quads[0][3];
+    c2 = &this->quads[0][2];
+    c1 = &this->quads[0][1];
+    c0 = &this->quads[0][0];
+    for (i = 0; i < 2; i++) {
+        shape.corners[0] = c0;
+        shape.corners[1] = c1;
+        shape.corners[2] = c2;
+        shape.corners[3] = c3;
+        shape.color = 0x808080;
+        if (i == 0) {
+            UV_BYTES(shape.uv0)[0] = 0x40;
+            UV_BYTES(shape.uv0)[1] = 0xFF;
+            UV_BYTES(shape.uv1)[0] = 0x40;
+            UV_BYTES(shape.uv1)[1] = 0xC0;
+            UV_BYTES(shape.uv2)[0] = 0x7F;
+            UV_BYTES(shape.uv2)[1] = 0xFF;
+            UV_BYTES(shape.uv3)[0] = 0x7F;
+            UV_BYTES(shape.uv3)[1] = 0xC0;
+            shape.tpage = getTPage(0, 0, 0x1C0, this->vramY);
+            shape.clut = getClut(0x1C0, this->vramY + 0xF5);
+        } else {
+            UV_BYTES(shape.uv0)[0] = 0xC0;
+            UV_BYTES(shape.uv0)[1] = 0xFF;
+            UV_BYTES(shape.uv1)[0] = 0xC0;
+            UV_BYTES(shape.uv1)[1] = 0x80;
+            UV_BYTES(shape.uv2)[0] = 0xDF;
+            UV_BYTES(shape.uv2)[1] = 0xFF;
+            UV_BYTES(shape.uv3)[0] = 0xDF;
+            UV_BYTES(shape.uv3)[1] = 0x80;
+            shape.tpage = getTPage(0, 0, 0x1C0, this->vramY);
+            shape.clut = getClut(0x1C0, this->vramY + 0xF6);
+        }
+        PRIM_BUFFER_FREE = buildPolyFT4(shapePtr, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift);
+        c3 += 4;
+        c2 += 4;
+        c1 += 4;
+        c0 += 4;
+    }
+}
 
 const EntityVtableData IMPERIALDRAMON_PALADIN_MODE_INTRO_EFFECT_VTABLE VTABLE_ALIGN = {
     {

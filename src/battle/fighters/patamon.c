@@ -8,6 +8,8 @@
 #include "engine/gfx/display.h"
 #include "engine/gfx/prim/build_line_g2.h"
 #include "engine/gfx/prim_buffer.h"
+#include "engine/gfx/scene_graph.h"
+#include "engine/math/matrix.h"
 #include "engine/math/sin_cos.h"
 #include "gte.h"
 
@@ -45,6 +47,7 @@ s16 PATAMON_THROW_OFFSETS[CHARACTER_COUNT][4] = {
     { 0xC, 0x199, 0x19, 0x199 },   /* BLACKWARGREYMON */
 };
 
+Model *Fighter_getModel(Fighter *this);
 extern const VECTOR D_8006A774;
 void Patamon_moveAlongLine(Patamon *this, Fighter *fighter);
 struct PatamonSpecial1Hitbox *PatamonSpecial1Hitbox_init(struct PatamonSpecial1Hitbox *this, Fighter *fighter,
@@ -844,8 +847,117 @@ void PatamonSpecial1Effect_draw(PatamonSpecial1Effect *this, Camera *camera) {
     PRIM_BUFFER_FREE = packet;
 }
 
-void PatamonSpecial2Effect_draw(Entity *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/patamon", PatamonSpecial2Effect_draw);
+/* The special move 2's effect (0x120 bytes), which derives from WarGreymon's special move 2's effect: a band of eight
+ * points, the model matrix and the shade and VRAM row of its quads. */
+typedef struct PatamonSpecial2Effect {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ Fighter *fighter;
+    /* 0x1C */ MATRIX matrix;
+    /* 0x3C */ SVECTOR band[8][2]; /* the band's points, two per step */
+    /* 0xBC */ VECTOR unkBC;
+    /* 0xCC */ VECTOR unkCC[4];
+    /* 0x10C */ s32 unk10C;
+    /* 0x110 */ s32 unk110; /* the turn about y */
+    /* 0x114 */ s32 shade;
+    /* 0x118 */ s32 unk118;
+    /* 0x11C */ s32 vramY;
+} PatamonSpecial2Effect;
+
+/* copy32BytesFixedLow with dst and src given the other way round: GCC then puts the world in $a3 and the local in
+ * $a2, the registers this function's copy uses. */
+#define copyWorldBlock(dst, src) \
+    ({ \
+        __asm__ volatile( \
+            "lw $a1, 0(%1); lw $a0, 4(%1); lw $v1, 8(%1); lw $v0, 12(%1); " \
+            "sw $a1, 0(%0); sw $a0, 4(%0); sw $v1, 8(%0); sw $v0, 12(%0); " \
+            "lw $a1, 16(%1); lw $a0, 20(%1); lw $v1, 24(%1); lw $v0, 28(%1); " \
+            "sw $a1, 16(%0); sw $a0, 20(%0); sw $v1, 24(%0); sw $v0, 28(%0)" \
+            : \
+            : "r"(dst), "r"(src) \
+            : "$2", "$3", "$4", "$5", "memory"); \
+    })
+
+/* The world matrix of a scene object, transformGetWorld's body as the game inlines it: the parent's world times the
+ * local one, or the local one at the root. The object is read through its own pointer so the transform's address is
+ * worked out early, which keeps the game's block layout. */
+static inline MATRIX *sceneObjectGetWorld(SceneObject *object) {
+    MATRIX *world;
+    Transform *parent;
+    Transform *transform;
+
+    transform = &object->transform;
+    if (object->transform.valid) {
+        world = &object->transform.world;
+    } else {
+        parent = object->transform.parent;
+        if (parent == NULL || parent == transform) {
+            copyWorldBlock(&object->transform.world, &object->transform.local);
+            world = &object->transform.world;
+        } else {
+            object->transform.valid = 1;
+            world = matrixMul(&object->transform.world, transformGetWorld(parent), &object->transform.local.m);
+        }
+    }
+    return world;
+}
+
+/* Draws the special move 2's effect: 8 quads around the band, each from a step's first point to the next step's two
+ * points and the second point of the step after, with the 32 by 32 picture at (0xA0, 0xC0) and a shade fading from
+ * black, semi-transparent. */
+void PatamonSpecial2Effect_draw(PatamonSpecial2Effect *this, Camera *camera) {
+    Model *model;
+    MATRIX *world;
+    MATRIX m;
+    PolyGT4Shape shape;
+    void *packet;
+    u_long *ot;
+    s32 zShift;
+    s32 vramY;
+    s32 shade;
+    s32 half;
+    s32 i;
+    s32 next;
+    s32 after;
+
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    model = Fighter_getModel(this->fighter);
+    world = sceneObjectGetWorld(&model->group.object);
+    m = *world;
+    matrixRotateY(&m, this->unk110);
+    matrixScale(&m, 0xCCC, 0x666, 0x999);
+    setModelMatrix(&m);
+
+    shape.u0 = shape.u2 = 0xA0;
+    shape.u1 = shape.u3 = 0xBF;
+    shape.v0 = shape.v1 = 0xC0;
+    shape.v2 = shape.v3 = 0xDF;
+    shape.colors[0] = shape.colors[1] = 0;
+    shape.flags = 9;
+    shade = this->shade;
+    half = shade >> 1;
+    shape.colors[2] = shape.colors[3] = half | (shade << 8) | (half << 16);
+    vramY = this->vramY;
+    shape.clut = getClut(0x1D0, vramY + 0xFE);
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
+    for (i = 0; i < 8; i++) {
+        next = i + 1;
+        after = i + 2;
+        if (next >= 8) {
+            next -= 8;
+        }
+        if (after >= 8) {
+            after -= 8;
+        }
+        shape.corners[0] = &this->band[i][0];
+        shape.corners[1] = &this->band[next][0];
+        shape.corners[2] = &this->band[next][1];
+        shape.corners[3] = &this->band[after][1];
+        packet = buildPolyGT4(&shape, packet, ot, zShift);
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* The special move 2's effect's destructor, which Patamon_spawnSpecial2Effect and PatamonSpecial2Effect_init install.
  */

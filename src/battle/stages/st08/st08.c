@@ -3,6 +3,7 @@
 #include "battle/game_classes.h"
 #include "psyq.h"
 #include "engine/game/game_state.h"
+#include "engine/math/block_copy.h"
 #include "engine/math/random.h"
 #include "engine/sound/sound_control.h"
 #include "engine/system/memory.h"
@@ -35,6 +36,7 @@ typedef struct StageEvolution {
     /* 0xFD8 */ MeshScene *meshScene; /* Fight_getMeshScene's, at the round's start */
     /* 0xFDC */ u16 presses[2]; /* by side: button 0x80 presses in the current 31 frames, shown in the gauge */
     /* 0xFE0 */ s16 meters[2]; /* by side: ST08_METER_START at the round's start, copied to BonusFight.counts */
+    /* 0xFE4 */ VECTOR nodePositions[2]; /* by side: the world position of its node 3 or 4 (func_800D4390) */
 } StageEvolution;
 
 /* A side's meter at the round's start (st08_resetMeters), also BonusFight.countMax. */
@@ -322,12 +324,71 @@ void st08_resetCounts(StageEvolution *this) {
 /* the node of each side the sparks of st08_countPresses rise from */
 const s32 ST08_SPARK_NODES[2] = { 0, 1 };
 
-/* Not matched yet. Unless hudHidden, counts pressFrames and, for each side whose input has button 0x80 pressed, one
- * more press and one less on its meter (down to 0); unless the side is holding, holds its fighter
- * (BonusFight_holdFighter), plays sound 1 and 0x70 (kept in sounds) and adds a HitSpark 0x40 above its node
- * (ST08_SPARK_NODES). Once pressFrames reaches 31, each side's presses go to bestPresses when higher and start
- * again. */
-INCLUDE_ASM("st08/nonmatchings/st08", st08_countPresses);
+/* Unless hudHidden, counts pressFrames and, for each side whose input has button 0x80 pressed, one more press and
+ * one less on its meter (down to 0); unless the side is holding, holds its fighter (BonusFight_holdFighter), plays
+ * sound 1 and 0x70 (kept in sounds) and adds a HitSpark 0x40 above its node (ST08_SPARK_NODES). Once pressFrames
+ * reaches 31, each side's presses go to bestPresses when higher and start again.
+ * The match depends on the local copies of the tables, on holding indexed by the u16 side, on copyMatrix for the
+ * node's matrix, and on the gauge read through an s16. */
+void st08_countPresses(StageEvolution *this) {
+    s32 nodes[2];
+    MATRIX matrix;
+    VECTOR position;
+    struct InputHistory *pads[2];
+    u32 buttons[2];
+    VECTOR dir;
+    s32 i;
+
+    nodes[0] = ST08_SPARK_NODES[0];
+    nodes[1] = ST08_SPARK_NODES[1];
+    if (this->base.hudHidden != 0) {
+        return;
+    }
+    this->pressFrames++;
+    for (i = 0; i < 2; i++) {
+        pads[i] = Fight_getInput(&this->base.base, i);
+        buttons[i] = InputHistory_getPressed(pads[i]);
+        if (buttons[i] & 0x80) {
+            Entity *spark;
+
+            this->presses[i]++;
+            if (--this->meters[i] < 0) {
+                this->meters[i] = 0;
+            }
+            if (this->base.holding[(u16)i] == 0) {
+                BonusFight_holdFighter(&this->base, i);
+                this->sounds[i] = soundControlPlaySound(&SOUND_CONTROL, 1, 0);
+                soundControlPlaySound(&SOUND_CONTROL, 0x70, 0);
+                copyMatrix(&matrix, meshSceneGetWorldMatrix(this->meshScene, nodes[i]));
+                position.vx = matrix.t[0];
+                position.vy = matrix.t[1] - 0x40;
+                position.vz = matrix.t[2];
+                dir.vx = 0;
+                dir.vy = 0;
+                dir.vz = 0;
+                dir.pad = 0;
+                spark = NEW_ENTITY(sizeof(HitSpark), HitSpark_init, (Vec3 *)&position, &dir, 0x60, 0x808080);
+                if (spark != NULL) {
+                    Fight_addEntity(&this->base.base, spark);
+                }
+            }
+        }
+    }
+    if (this->pressFrames >= 0x1F) {
+        for (i = 0; i < 2; i++) {
+            if (this->presses[i] >= this->bestPresses[i]) {
+                this->bestPresses[i] = this->presses[i];
+            }
+            this->presses[i] = 0;
+        }
+        this->pressFrames = 0;
+    }
+    for (i = 0; i < 2; i++) {
+        s16 gauge = this->presses[i];
+
+        this->base.gauges[i] = gauge;
+    }
+}
 
 /* by side, read by func_800D4390 */
 const s32 D_800D384C[2] = { 6, 7 };
@@ -339,9 +400,43 @@ INCLUDE_ASM("st08/nonmatchings/st08", func_800D4390);
 /* the two nodes of each side st08_turnSideNodes turns */
 const s32 ST08_TURN_NODES[2][2] = { { 2, 3 }, { 5, 4 } };
 
-/* Not matched yet. For each side: nodeAngles grows by its presses (32 each) and eases back by a quarter, 0 while the
- * HUD is hidden; its two ST08_TURN_NODES turn about z by half of it and by all of it, the other way for side 1. */
-INCLUDE_ASM("st08/nonmatchings/st08", st08_turnSideNodes);
+/* For each side: nodeAngles grows by its presses (32 each) and eases back by a quarter, 0 while the HUD is hidden;
+ * its two ST08_TURN_NODES turn about z by half of it and by all of it, the other way for side 1.
+ * The match depends on the local copy of ST08_TURN_NODES and on copy32BytesFixed. */
+void st08_turnSideNodes(StageEvolution *this) {
+    s32 nodes[2][2];
+    MATRIX matrix;
+    s32 i;
+
+    nodes[0][0] = ST08_TURN_NODES[0][0];
+    nodes[0][1] = ST08_TURN_NODES[0][1];
+    nodes[1][0] = ST08_TURN_NODES[1][0];
+    nodes[1][1] = ST08_TURN_NODES[1][1];
+    for (i = 0; i < 2; i++) {
+        s32 angle;
+
+        angle = this->nodeAngles[i] + (this->presses[i] << 5);
+        angle += (0 - angle) >> 2;
+        this->nodeAngles[i] = angle;
+        if (this->base.hudHidden != 0 || (this->frames & 1) != 0) {
+            this->nodeAngles[i] = 0;
+        }
+        copy32BytesFixed(&matrix, meshSceneGetLocalMatrix(this->meshScene, nodes[i][0]));
+        if (i == 0) {
+            matrixSetRotationZ(&matrix, this->nodeAngles[0] >> 1);
+        } else {
+            matrixSetRotationZ(&matrix, -this->nodeAngles[i] >> 1);
+        }
+        meshSceneSetLocalMatrix(this->meshScene, &matrix, nodes[i][0]);
+        copy32BytesFixed(&matrix, meshSceneGetLocalMatrix(this->meshScene, nodes[i][1]));
+        if (i == 0) {
+            matrixSetRotationZ(&matrix, this->nodeAngles[0]);
+        } else {
+            matrixSetRotationZ(&matrix, -this->nodeAngles[i]);
+        }
+        meshSceneSetLocalMatrix(this->meshScene, &matrix, nodes[i][1]);
+    }
+}
 
 /* Sets both sides' meters and BonusFight.countMax to ST08_METER_START (StageEvolution_startRound calls it).
  * The match depends on the sides' value in a local set before the loop (its 120 is loaded first). */

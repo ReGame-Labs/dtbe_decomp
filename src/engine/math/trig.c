@@ -1,13 +1,17 @@
 #include "common.h"
 #include "engine/math/trig.h"
+#include "engine/math/divide.h"
+#include "engine/math/sin_cos.h"
 #include "libgte.h"
 
-/* getTan (returns the tangent of an angle in 4096ths of a turn, in
- * 4.12: sin / cos from COS_SIN_TABLE, through divide12's divide inlined,
- * with gte_leadingZeros) is compiled, but has the same divide as
- * divide12: no divide-by-zero break and the div before the test of the
- * denominator, which the C does not give (see math/divide.c). */
-INCLUDE_ASM("main/nonmatchings/math/trig", getTan);
+/* Returns the tangent of an angle in 4096ths of a turn, in 4.12 fixed
+ * point. */
+s32 getTan(s32 angle) {
+    s32 cos = COS_SIN_TABLE[angle & 0xFFF].cos;
+    s32 sin = COS_SIN_TABLE[angle & 0xFFF].sin;
+
+    return divideFixed(sin, cos, 12);
+}
 
 /* Returns the arc cosine of cos (4.12 fixed point) as an angle in 4096ths of
  * a turn, clamping cos to -1..1. */

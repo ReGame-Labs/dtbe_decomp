@@ -1912,8 +1912,79 @@ void BeelzebumonSpecial3Blast_tick(BeelzebumonSpecial3Blast *this, void *arg) {
     this->ticks++;
 }
 
-void BeelzebumonSpecial3Blast_draw(BeelzebumonSpecial3Blast *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/beelzebumon", BeelzebumonSpecial3Blast_draw);
+void BeelzebumonSpecial3Blast_draw(BeelzebumonSpecial3Blast *this, Camera *camera) {
+    VECTOR position;
+    u16 *new_var2;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    void *packet;
+    u_long *ot;
+    s32 zShift;
+    s32 size;
+    s32 big;
+    s32 direction;
+    s32 shade;
+    s32 bx;
+    s32 y;
+    u16 vramY;
+    int new_var3;
+    s16 unkB6;
+    Camera **new_var;
+
+    gte_loadRotTransKeepA1A3(SCRATCH_VIEW_MATRIX);
+    new_var = &camera;
+    ot = (*new_var)->ot.slots;
+    zShift = camera->zShift;
+    packet = PRIM_BUFFER_FREE;
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    shape.flags = 8;
+    size = this->size;
+    direction = this->direction;
+    vramY = this->vramY;
+    unkB6 = this->unkB6;
+    shade = this->shade;
+    new_var3 = unkB6 ^ 1;
+    position = *(VECTOR *)&this->position;
+    big = size + (size >> 1);
+    bx = direction * big * 2;
+    new_var2 = &shape.uv1;
+    corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = position.vz;
+    corners[0].vx = corners[2].vx = position.vx - bx;
+    corners[1].vx = corners[3].vx = position.vx + bx;
+    corners[0].vy = corners[1].vy = position.vy - big;
+    corners[2].vy = corners[3].vy = position.vy + big;
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0x80;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0xBF;
+    {
+        s32 uv0 = (unkB6 << 5) + 0xA0;
+        s32 uv1 = (unkB6 << 5) + 0xBF;
+
+        UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = uv0;
+        UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = uv1;
+    }
+    shape.color = (shade >> 1) | ((shade >> 1) << 8) | ((shade >> 1) << 16);
+    y = (s16)vramY + 0xF7;
+    shape.clut = ((new_var3 + y) << 6) | 0x1C;
+    shape.tpage = (((vramY & 0x100) >> 4) | 0x27) | ((vramY & 0x200) << 2);
+    packet = buildPolyFT4(&shape, packet, ot, zShift);
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0xC0;
+    UV_BYTES(*new_var2)[0] = UV_BYTES(shape.uv3)[0] = 0xFF;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0xA0;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0xBF;
+    shape.color = shade | (shade << 8) | (shade << 16);
+    shape.clut = ((vramY + 0xF9) << 6) | 0x1C;
+    shape.tpage = (((vramY & 0x100) >> 4) | 0x27) | ((vramY & 0x200) << 2);
+    bx = direction * size * 2;
+    corners[0].vy = corners[1].vy = position.vy - size;
+    corners[2].vy = corners[3].vy = position.vy + size;
+    corners[0].vx = corners[2].vx = position.vx - bx;
+    corners[1].vx = corners[3].vx = position.vx + bx;
+    packet = buildPolyFT4(&shape, packet, ot, zShift);
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* The entity class of vtable D_80069A04 (0x54 bytes, func_8009918C spawns it, constructor func_8009921C). */
 typedef struct Unk8009921C {

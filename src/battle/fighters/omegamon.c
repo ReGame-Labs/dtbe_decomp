@@ -734,6 +734,23 @@ void OmegamonSpecial1GrowingFlash_draw(OmegamonSpecial1Flash *this, Camera *came
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, ot, camera->zShift + 1);
 }
 
+/* The special move 2 hitbox (vtable OMEGAMON_SPECIAL2_HITBOX_VTABLE, 0xC0 bytes). */
+typedef struct OmegamonSpecial2Hitbox {
+    /* 0x00 */ UnkPartsEntity3C parts;
+    /* 0x84 */ Fighter *owner;
+    /* 0x88 */ Fight *fight;
+    /* 0x8C */ VECTOR position;
+    /* 0x9C */ s32 facing;
+    /* 0xA0 */ s32 unkA0;
+    /* 0xA4 */ s32 duration;
+    /* 0xA8 */ s32 unkA8;
+    /* 0xAC */ s32 unkAC;
+    /* 0xB0 */ s32 unkB0;
+    /* 0xB4 */ s32 unkB4;
+    /* 0xB8 */ s32 ticks;
+    /* 0xBC */ s16 unkBC;
+} OmegamonSpecial2Hitbox;
+
 INCLUDE_ASM("game/nonmatchings/fighters/omegamon", OmegamonSpecial2Hitbox_init);
 
 /* The special move 2 hitbox's destructor. */
@@ -754,23 +771,6 @@ void OmegamonSpecial2Hitbox_destroy(UnkPartsEntity3C *this, s32 flags) {
         entityOperatorDelete(this);
     }
 }
-
-/* The special move 2 hitbox (vtable OMEGAMON_SPECIAL2_HITBOX_VTABLE, 0xC0 bytes). */
-typedef struct OmegamonSpecial2Hitbox {
-    /* 0x00 */ UnkPartsEntity3C parts;
-    /* 0x84 */ Fighter *owner;
-    /* 0x88 */ Fight *fight;
-    /* 0x8C */ VECTOR position;
-    /* 0x9C */ s32 facing;
-    /* 0xA0 */ s32 unkA0;
-    /* 0xA4 */ s32 duration;
-    /* 0xA8 */ s32 unkA8;
-    /* 0xAC */ s32 unkAC;
-    /* 0xB0 */ s32 unkB0;
-    /* 0xB4 */ s32 unkB4;
-    /* 0xB8 */ s32 ticks;
-    /* 0xBC */ s32 unkBC;
-} OmegamonSpecial2Hitbox;
 
 /* Ticks the special move 2 hitbox: sweeps its collision sphere along an arc over frames 1..5, applies knockback on a
  * non-guarded hit, and deletes itself once ticks reaches duration. */

@@ -114,13 +114,54 @@ s32 findMountedFile(CdfsFile *file, char *name) {
     return result;
 }
 
-/* Finds a path in a VFS archive's directory tree. A loop written with gotos
- * gives the game's block layout and registers (52 diffs): a structured loop
- * has loop.c move the -2 return after it. What is left: the game keeps the
- * block of the vfsEntryFind call unscheduled (as if a loop note sat before
- * it), and its first vfs->entries load sets a pseudo of its own; no natural
- * source was found for either. */
-INCLUDE_ASM("main/nonmatchings/cd/read", findVfsFile);
+/* Finds a path in a VFS archive's directory tree. */
+s32 findVfsFile(CdfsFile *file, Vfs *vfs, char *path) {
+    VfsEntry *entry;
+    s32 length;
+    s32 directory;
+    s32 tmp;
+
+    for (;;) {
+        break;
+    }
+    entry = vfs->entries;
+    length = getPathElementLength(path);
+    goto test;
+directoryLoop:
+    if (!(entry->flags & VFS_DIRECTORY)) {
+        return -2;
+    }
+    path += length + 1;
+    length = getPathElementLength(path);
+    if (length == 0) {
+        return -3;
+    }
+test:
+    for (directory = ((u8 *)path)[length] == 0x2F;;) {
+        break;
+    }
+    /* The dead branch splits the block before the lookup; the game schedules
+     * the call without the directory test's load in it. */
+    tmp = directory + 1;
+    if (tmp == 0) {
+        tmp += 1;
+    }
+    entry = vfsEntryFind(entry, vfs->names, path, length);
+    if (entry == NULL) {
+        return -4;
+    }
+    if (directory) {
+        goto directoryLoop;
+    }
+    if (entry->flags & VFS_DIRECTORY) {
+        return -1;
+    }
+    DsIntToPos(entry->at.sector, &file->position.loc);
+    file->size = entry->size;
+    strcpy(file->name, vfs->names + entry->nameOffset);
+    file->offset = entry->flags & VFS_OFFSET_MASK;
+    return 0;
+}
 
 /* Finds the entry of the directory named by the length characters at name
  * (its entries are sorted); returns NULL if there is none. */
@@ -395,16 +436,60 @@ s32 loadFileSync(void *buffer, char *name, u32 offset, u32 size) {
     return CDFS.result;
 }
 
-/* Queues a read request. The C written from the assembly differs only in
- * how CDFS is addressed: the original reaches done and user at
- * negative offsets from &CDFS.requests, the pool it just passed, and
- * makes CDFS's own address only for the last read; GCC makes it at
- * once. What in the source decides that is not known. */
-INCLUDE_ASM("main/nonmatchings/cd/read", queueFileLoad);
+/* Queues a read request. The done and user reads are cast through u32 and
+ * the Cdfs pointer is taken between them so that GCC keeps CDFS's fields at
+ * negative offsets from &CDFS.requests and reuses that base for the count,
+ * as the game does. */
+s32 queueFileLoad(void *buffer, char *name, u32 offset, u32 size) {
+    CdfsRequest *request = (CdfsRequest *)nodePoolAlloc(&CDFS.requests);
+    Cdfs *cdfs;
+    s32 result;
+
+    if (request == NULL) {
+        return -1;
+    }
+    request->buffer = buffer;
+    request->offset = offset;
+    request->size = size;
+    request->done = (CdfsDoneFunc)(*(u32 *)&CDFS.done);
+    cdfs = &CDFS;
+    request->user = (s32)(*(u32 *)&CDFS.user);
+    request->flags = 0;
+    getFullPath(request->name, name);
+    nodePoolPushBack(&CDFS.requests, &request->link);
+    if ((CDFS.flags & CDFS_READY) == CDFS_READY && cdfs->requests.used.count == 1) {
+        result = cdfsRequestStart(request);
+        if (result < 0) {
+            return result;
+        }
+    }
+    return CDFS.requests.used.count;
+}
 
 /* Services the request queue, and unless noWait, until it is empty or the
- * drive stops. Same base register sharing as queueFileLoad (26 diffs). */
-INCLUDE_ASM("main/nonmatchings/cd/read", syncCdfs);
+ * drive stops. The Cdfs pointer shares the queue's base as queueFileLoad
+ * does; the volatile count in the loop keeps GCC from folding it into the
+ * converted Cdfs base before the loop is entered. */
+s32 syncCdfs(s32 noWait) {
+    LinkList *requests = &CDFS.requests.used;
+
+    if (requests->count == 0) {
+        return 0;
+    }
+    ((Cdfs *)((u8 *)requests - 0x30))->idle(((Cdfs *)((u8 *)requests - 0x30))->idleArg);
+    updateCdfs();
+    if (noWait) {
+        return requests->count;
+    }
+    while (*(volatile s32 *)&CDFS.requests.used.count != 0) {
+        if ((CDFS.flags & CDFS_READY) != CDFS_READY && CDFS.current == NULL) {
+            return CDFS.requests.used.count;
+        }
+        CDFS.idle(CDFS.idleArg);
+        updateCdfs();
+    }
+    return 0;
+}
 
 /* Runs the queue. */
 void resumeCdfs(void) {

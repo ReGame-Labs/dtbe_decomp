@@ -12,6 +12,7 @@
 #include "engine/gfx/camera.h"
 #include "engine/gfx/display.h"
 #include "engine/gfx/fade.h"
+#include "engine/gfx/prim/alloc_dr_mode.h"
 #include "engine/gfx/prim/alloc_poly_ft4.h"
 #include "engine/gfx/prim/alloc_sprt.h"
 #include "engine/lib/string.h"
@@ -283,7 +284,37 @@ extern const VECTOR GUIDE_CAMERA_UP = { 0, ONE, 0, ONE };
 extern const VECTOR GUIDE_CAMERA_TARGET = { 0, 0, 0, ONE };
 extern const VECTOR GUIDE_CAMERA_EYE = { 0, 0, -0xA00, ONE };
 
-INCLUDE_ASM("title/nonmatchings/guide", GuideLogoTask_tick);
+/* Runs the guide's frame on the scratchpad stack: the original saves $fp and $sp at 0x1F8003F8 and points both
+ * there, which C cannot say. The match depends on the asm taking this as a read-write operand: it then treats
+ * the task as changed and recomputes the task's addresses after each switch. */
+#define scratchStackEnter()                                                                                  \
+    __asm__ volatile("lui $v0, 0x1F80; ori $v0, $v0, 0x400; addiu $v0, $v0, -8; sw $fp, 0($v0); "             \
+                     "sw $sp, 4($v0); addu $sp, $v0, $zero; addu $fp, $sp, $zero"                             \
+                     : "+r"(this)                                                                             \
+                     :                                                                                        \
+                     : "memory")
+#define scratchStackLeave() __asm__ volatile("lw $fp, 0($sp); lw $sp, 4($sp)" : "+r"(this) : : "memory")
+
+/* The guide's frame: looks at the host, reads the pads, ticks and draws the entities, draws the explanation and
+ * the screen, then links the camera's ordering table after the frame's. */
+void GuideLogoTask::tick(s32 arg) {
+    matrixInitLookAt(&this->view.m, (VECTOR *)&GUIDE_CAMERA_EYE, (VECTOR *)&GUIDE_CAMERA_TARGET,
+                     (VECTOR *)&GUIDE_CAMERA_UP);
+    cameraSetView(&this->camera, &this->view.m);
+    cameraClearOt(&this->camera);
+    GuideLogoTask_readPads(this);
+    GuideLogoTask_tickLeaving(this);
+    scratchStackEnter();
+    entityGroupTick(&this->entities, (s32)this);
+    scratchStackLeave();
+    scratchStackEnter();
+    entityGroupDraw(&this->entities, (s32)this);
+    scratchStackLeave();
+    GuideLogoTask_drawExplanation(this);
+    GuideLogoTask_drawScreen(this);
+    orderingTableLinkAfter(&this->camera.ot, FRAME_OT.firstDrawn + 5);
+    this->frame++;
+}
 
 /* Reads both pads: the cancel button starts leaving (fade out, the host's action 1); the confirm button sets
  * typeAll or plays the host's action 9, and leaves too once textDone is set. */

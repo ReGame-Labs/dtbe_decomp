@@ -3,7 +3,14 @@
 #include "battle/game.h"
 #include "battle/stage_objects.h"
 #include "engine/gfx/mesh_scene.h"
+#include "engine/gfx/prim/build_line_f3.h"
+#include "engine/gfx/prim/build_line_f4.h"
+#include "engine/gfx/prim/build_line_g2.h"
+#include "engine/gfx/prim_buffer.h"
+#include "engine/gfx/scene_graph.h"
+#include "engine/math/block_copy.h"
 #include "engine/math/random.h"
+#include "engine/math/sin_cos.h"
 #include "engine/math/vector.h"
 #include "engine/sound/sound_control.h"
 #include "engine/system/memory.h"
@@ -18,6 +25,17 @@ typedef struct St02Grid {
 } St02Grid;
 
 extern const EntityVtableData ST02_GRID_VTABLE;
+
+/* Sets a matrix's translation t to v (game_0g.c's). */
+static inline void setTranslation(long *t, Vec3 *v) {
+    s32 x = v->vx;
+    s32 y = v->vy;
+    s32 z = v->vz;
+
+    t[0] = x;
+    t[1] = y;
+    t[2] = z;
+}
 
 /* The text terminal on the stage's mesh 15 (St02Terminal_init, virtual table ST02_TERMINAL_VTABLE, 0x1F8 bytes).
  * Strings go into a ring of 0x100 characters (St02Terminal_print), which St02Terminal_putNextChar moves into a
@@ -98,11 +116,64 @@ StageTurn *StageTurn_init(StageTurn *this) {
     return this;
 }
 
-/* Not matched yet. A round's start: Fight_startRound, the node entities, the bounds, the St02Terminal on mesh 15
- * (its handle in terminal), its own fields cleared (angle 0, Fight_setMapAngle), six St02SpinningSprite in a ring, the
- * St02Grid and the item spawner (createItemSpawner, ST02_ITEM_SPAWN_POINTS, 3 items). */
-void StageTurn_startRound(StageTurn *this);
-INCLUDE_ASM("st02/nonmatchings/st02", StageTurn_startRound);
+St02Grid *St02Grid_init(St02Grid *this);
+St02Terminal *St02Terminal_init(St02Terminal *this, Mesh *mesh);
+struct St02SpinningSprite *St02SpinningSprite_init(struct St02SpinningSprite *this, Vec3 *position, s32 angle,
+                                                   s32 look);
+
+/* A round's start: Fight_startRound, the node entities, the bounds, the St02Terminal on mesh 15 (its handle in
+ * terminal), its own fields cleared (angle 0, Fight_setMapAngle), six St02SpinningSprite in a ring, the St02Grid and
+ * the item spawner. */
+void StageTurn_startRound(StageTurn *this) {
+    Mesh *screen;
+    St02Terminal *terminal;
+    VECTOR position;
+    Vec3 *pos;
+    s32 angle;
+    s32 look;
+    s32 z;
+
+    Fight_startRound(&this->base);
+    Fight_createNodeEntities(&this->base);
+    this->base.hasBackground = 0;
+    Fight_setBounds(&this->base, -0x1000, 0x1000, -0x1000, 0x1000, 0);
+    screen = meshSceneGetMesh(Fight_getMeshScene(&this->base), 0xF);
+    terminal = St02Terminal_init(entityOperatorNew(sizeof(St02Terminal)), screen);
+    Fight_addStageEntity(&this->base, &terminal->entity);
+    this->terminal = entityGetHandle(&terminal->entity);
+    this->phase = 0;
+    this->angle = 0;
+    this->turnLeft = 0;
+    this->phaseFrames = 0;
+    this->roundOver = 0;
+    this->fighterPoints[0].vx = 0;
+    this->fighterPoints[0].vy = 0;
+    this->fighterPoints[0].vz = 0;
+    this->fighterPoints[0].pad = 0;
+    this->fighterPoints[1].vx = 0;
+    this->fighterPoints[1].vy = 0;
+    this->fighterPoints[1].vz = 0;
+    this->fighterPoints[1].pad = 0;
+    Fight_setMapAngle(&this->base, 0);
+    this->shakeFrames = 0;
+    this->cameraWeight = 0;
+    look = 0;
+    angle = 0;
+    pos = (Vec3 *)&position;
+    for (; angle < 0x1000; angle += 0x2AB) {
+        /* 0x34: the size of a St02SpinningSprite */
+        struct St02SpinningSprite *sprite = entityOperatorNew(0x34);
+
+        position.vx = COS_SIN_TABLE[angle & 0xFFF].sin;
+        z = 0x400;
+        position.vy = COS_SIN_TABLE[angle & 0xFFF].cos;
+        position.vz = z;
+        Fight_addStageEntity(&this->base, (Entity *)St02SpinningSprite_init(sprite, pos,
+                                                                          Fight_random(&this->base) & 0xFFF, look ^= 1));
+    }
+    Fight_addStageEntity(&this->base, &St02Grid_init(entityOperatorNew(sizeof(St02Grid)))->entity);
+    createItemSpawner(&this->base, ST02_ITEM_SPAWN_POINTS, 3);
+}
 
 /* A block of the scenery (St02Block_init, virtual table ST02_BLOCK_VTABLE, 0x78 bytes), made for a node of the
  * stage's mesh scene (StageTurn_createNodeEntity): St02Block_tick hides the node and shows it again, telling the
@@ -440,10 +511,98 @@ s32 StageTurn_isFallen(StageTurn *this, Vec3 *position) {
     return position->vy > 0x1200;
 }
 
+extern const VECTOR D_800D3A2C;
+extern const VECTOR D_800D3A3C;
 INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3A2C);
 INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3A3C);
-void StageTurn_updateCamera(StageTurn *this);
-INCLUDE_ASM("st02/nonmatchings/st02", StageTurn_updateCamera);
+
+/* The stage's override of Fight_updateCamera: unless the continue screen is shown, in the camera's state 0 eases the
+ * eye back towards the camera's own (0x16 a frame), in its state 3 the swing's (0x44 a frame) from D_800D3A2C and
+ * D_800D3A3C, in the others the camera's; then shakes the target by up to twice shakeFrames and hands the eye and
+ * the target to the look-at. */
+void StageTurn_updateCamera(StageTurn *this) {
+    VECTOR saved;
+    LookAt *lookAt;
+    VECTOR *savedPtr;
+    VECTOR *eye;
+
+    if (Fight_isContinueShown(&this->base) != 0) {
+        Fight_updateCamera(&this->base);
+        return;
+    }
+    switch (this->base.cameraFocus) {
+    case 0:
+        this->cameraWeight -= 0x16;
+        if (this->cameraWeight < 0) {
+            this->cameraWeight = 0;
+        }
+        savedPtr = &saved;
+        eye = (VECTOR *)&this->base.eye;
+        saved.vx = this->base.eye.vx;
+        saved.vy = this->base.eye.vy;
+        saved.vz = this->base.eye.vz;
+        Fight_updateCamera(&this->base);
+        vecLerp(eye, eye, savedPtr, this->cameraWeight);
+        break;
+    case 1:
+    case 2:
+    default:
+        Fight_updateCamera(&this->base);
+        break;
+    case 3:
+        this->cameraWeight -= 0x44;
+        if (this->cameraWeight < 0) {
+            this->cameraWeight = 0;
+        }
+        vecLerp((VECTOR *)&this->base.target, (VECTOR *)&D_800D3A3C, (VECTOR *)&this->base.target,
+                this->cameraWeight);
+        vecLerp((VECTOR *)&this->base.eye, (VECTOR *)&D_800D3A2C, (VECTOR *)&this->base.eye, this->cameraWeight);
+        break;
+    }
+    if (this->shakeFrames > 0) {
+        Vec3 offset;
+        s32 range = this->shakeFrames << 1;
+        s32 dx = (s32)Fight_random(&this->base) % range;
+        s32 dy = (s32)Fight_random(&this->base) % range;
+        s32 x = this->base.target.vx;
+        s32 y = this->base.target.vy;
+        s32 z = this->base.target.vz;
+
+        offset.vx = dx;
+        offset.vy = dy;
+        offset.vz = 0;
+        x += offset.vx;
+        y += offset.vy;
+        z += offset.vz;
+        this->base.target.vx = x;
+        this->base.target.vy = y;
+        this->base.target.vz = z;
+        this->shakeFrames--;
+    }
+    lookAt = Fight_getLookAt(&this->base);
+    lookAt->dirty = 1;
+    {
+        s32 x, y, z;
+
+        x = this->base.target.vx;
+        y = this->base.target.vy;
+        z = this->base.target.vz;
+        lookAt->target.vx = x;
+        lookAt->target.vy = y;
+        lookAt->target.vz = z;
+    }
+    lookAt->dirty = 1;
+    {
+        s32 x, y, z;
+
+        x = this->base.eye.vx;
+        y = this->base.eye.vy;
+        z = this->base.eye.vz;
+        lookAt->eye.vx = x;
+        lookAt->eye.vy = y;
+        lookAt->eye.vz = z;
+    }
+}
 
 /* Starts the camera's state 3 (StageTurn_updateCamera) with its weight at 0x1000, unless it is in it already. */
 void st02_startCameraSwing(StageTurn *this) {
@@ -829,11 +988,54 @@ void St02Box_blink(St02Box *this) {
     }
 }
 
-/* Not matched yet. Puts the mesh's matrix at no rotation at worldPosition (the shape of st03's meshSetPosition), then
- * invalidates it again and copies its local MatrixWords (32 bytes) onto itself as two block moves of four loads then
- * four stores, which GCC 2.95.2 does not emit (see scene_graph.c): assigning the MatrixWords or its MATRIX gives
- * word-by-word copies, 58 differences. */
-INCLUDE_ASM("st02/nonmatchings/st02", St02Box_placeMesh);
+/* transformGetWorld of a scene object's transform, inline. The match depends on the parent being read through object
+ * and the rest through transform. */
+static inline MATRIX *st02_getWorldMatrix(SceneObject *object) {
+    Transform *transform = &object->transform;
+
+    if (transform->valid) {
+        return &transform->world;
+    }
+    if (object->transform.parent == NULL || object->transform.parent == transform) {
+        return copyMatrix(&transform->world, &transform->local.m);
+    }
+    transform->valid = 1;
+    return matrixMul(&transform->world, transformGetWorld(object->transform.parent), &transform->local.m);
+}
+
+/* Sets the mesh's matrix to no rotation at pos, out of date (st03's meshSetPosition). The match depends on reading
+ * pos before writing the matrix. */
+static inline void st02_meshSetPosition(Mesh *mesh, VECTOR *pos) {
+    s32 x, y, z;
+
+    mesh->object.transform.valid = 0;
+    x = pos->vx;
+    y = pos->vy;
+    z = pos->vz;
+    mesh->object.transform.local.words[0] = ONE;
+    mesh->object.transform.local.words[1] = 0;
+    mesh->object.transform.local.words[2] = ONE;
+    mesh->object.transform.local.words[3] = 0;
+    mesh->object.transform.local.words[4] = ONE;
+    mesh->object.transform.local.m.t[0] = x;
+    mesh->object.transform.local.m.t[1] = y;
+    mesh->object.transform.local.m.t[2] = z;
+}
+
+/* Puts the mesh's matrix at no rotation at worldPosition, out of date, then commits the local matrix. The match
+ * depends on copy32BytesFixed for the 32-byte copy onto itself. */
+void St02Box_placeMesh(St02Box *this) {
+    Mesh *mesh;
+    VECTOR *pos;
+    Transform *transform;
+
+    mesh = this->mesh;
+    pos = (VECTOR *)&this->worldPosition;
+    st02_meshSetPosition(mesh, pos);
+    transform = &this->mesh->object.transform;
+    transform->valid = 0;
+    copy32BytesFixed(&transform->local, &mesh->object.transform.local.m);
+}
 
 /* Attaches its mesh's transform to the scene's mesh 15 (the one StageTurn_startRound gives the St02Terminal). */
 void St02Box_attachMesh(St02Box *this) {
@@ -847,32 +1049,94 @@ void St02Box_detachMesh(St02Box *this) {
     transformDetach(&this->mesh->object.transform);
 }
 
-/* Not matched yet. worldPosition = localPosition through mesh 15's world matrix (transformGetWorld,
- * matrixTransformVec). */
-INCLUDE_ASM("st02/nonmatchings/st02", St02Box_updateWorldPosition);
+/* worldPosition = localPosition through mesh 15's world matrix (transformGetWorld, matrixTransformVec). */
+void St02Box_updateWorldPosition(St02Box *this) {
+    Mesh *mesh = meshSceneGetMesh(this->scene, 0xF);
 
-/* Not matched yet. St02Box_updateWorldPosition's inverse: localPosition = worldPosition through the inverse of mesh
- * 15's world matrix (matrixInvertRigid). No caller or table names it. */
-INCLUDE_ASM("st02/nonmatchings/st02", St02Box_updateLocalPosition);
+    matrixTransformVec(st02_getWorldMatrix(&mesh->object), (VECTOR *)&this->worldPosition,
+                       (VECTOR *)&this->localPosition);
+}
 
-void St02Box_drawOutline(St02Box *this);
+/* St02Box_updateWorldPosition's inverse: localPosition = worldPosition through the inverse of mesh 15's world matrix
+ * (matrixInvertRigid). No caller or table names it. */
+void St02Box_updateLocalPosition(St02Box *this) {
+    MATRIX inverse;
+    Mesh *mesh = meshSceneGetMesh(this->scene, 0xF);
+
+    matrixInvertRigid(&inverse, st02_getWorldMatrix(&mesh->object));
+    matrixTransformVec(&inverse, (VECTOR *)&this->localPosition, (VECTOR *)&this->worldPosition);
+}
+
+void St02Box_drawOutline(St02Box *this, Camera *camera);
 
 /* While it waits (BOX_WAITING): calls St02Box_drawOutline and hides its mesh while lit is clear. */
-void St02Box_draw(St02Box *this) {
+void St02Box_draw(St02Box *this, Camera *camera) {
     if (this->state > BOX_WAITING) {
         return;
     }
     if (this->lit == 0) {
-        St02Box_drawOutline(this);
+        St02Box_drawOutline(this, camera);
     }
     this->mesh->object.hidden = (this->lit == 0);
 }
 
+extern const SVECTOR ST02_BOX_OUTLINE_POINTS[32];
+extern const s32 ST02_BOX_OUTLINE_EDGES[18][4];
 INCLUDE_RODATA("st02/nonmatchings/st02", ST02_BOX_OUTLINE_POINTS);
 INCLUDE_RODATA("st02/nonmatchings/st02", ST02_BOX_OUTLINE_EDGES);
-/* Not matched yet. Draws the box's outline where it waits, when visible (cameraIsSphereVisible): 18 LINE_F4s
- * (buildLineF4), each four indices of ST02_BOX_OUTLINE_EDGES into ST02_BOX_OUTLINE_POINTS. */
-INCLUDE_ASM("st02/nonmatchings/st02", St02Box_drawOutline);
+
+/* The shape buildLineF4 and buildPolyF4 project: flags (the low two bits the semi-transparency rate), four corners
+ * and a color. */
+typedef struct FlatShape {
+    /* 0x00 */ u32 flags;
+    /* 0x04 */ const SVECTOR *corners[4];
+    /* 0x14 */ u32 color;
+} FlatShape; /* size 0x18 */
+
+/* Draws the box's outline where it waits, when visible (cameraIsSphereVisible): 18 LINE_F4s (buildLineF4), each four
+ * indices of ST02_BOX_OUTLINE_EDGES into ST02_BOX_OUTLINE_POINTS, red at blinkRate. */
+void St02Box_drawOutline(St02Box *this, Camera *camera) {
+    FlatShape shape;
+    u8 *packet;
+    u_long *ot;
+    s32 zShift;
+    s32 level;
+    s32 red;
+    s32 green;
+    const s32 *edge;
+    const s32 *end;
+    const SVECTOR *points;
+
+    if (!cameraIsSphereVisible(camera, (VECTOR *)&this->worldPosition, 0x80)) {
+        return;
+    }
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    setModelMatrix(st02_getWorldMatrix(&this->mesh->object));
+    level = this->blinkRate >> 1;
+    red = (level * 0xFF) >> 7;
+    if (red >= 0x100) {
+        red = 0xFF;
+    }
+    green = (level * 0x80) >> 7;
+    if (green >= 0x100) {
+        green = 0xFF;
+    }
+    shape.color = red | (green << 8);
+    shape.flags = 9;
+    points = ST02_BOX_OUTLINE_POINTS;
+    edge = (const s32 *)ST02_BOX_OUTLINE_EDGES;
+    end = (const s32 *)ST02_BOX_OUTLINE_EDGES + 18 * 4;
+    for (; edge != end; edge += 4) {
+        shape.corners[0] = &points[edge[0]];
+        shape.corners[1] = &points[edge[1]];
+        shape.corners[2] = &points[edge[2]];
+        shape.corners[3] = &points[edge[3]];
+        packet = buildLineF4(&shape, packet, ot, zShift);
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 extern const EntityVtableData ST02_BLOCK_VTABLE;
 
@@ -947,9 +1211,18 @@ void St02Block_tick(St02Block *this, StageTurn *stage) {
     }
 }
 
-/* Not matched yet. Whether either fighter stands on the block's mesh (Fighter_isStandingOn with the mesh's world
- * matrix). */
-INCLUDE_ASM("st02/nonmatchings/st02", St02Block_isStoodOn);
+/* Whether either fighter stands on the block's mesh (Fighter_isStandingOn with the mesh's world matrix). */
+s32 St02Block_isStoodOn(St02Block *this, StageTurn *stage) {
+    MATRIX *matrix = st02_getWorldMatrix(&this->mesh->object);
+    s32 side;
+
+    for (side = 0; side < 2; side++) {
+        if (Fighter_isStandingOn(Fight_getFighter(&stage->base, side), matrix)) {
+            return 1;
+        }
+    }
+    return 0;
+}
 
 INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3C8C);
 INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3CCC);
@@ -1035,13 +1308,67 @@ void St02SpinningSprite_tick(St02SpinningSprite *this) {
     this->angle += 0x10;
 }
 
+/* the sprite's texture: the v of its two looks, and their clut */
+typedef struct {
+    u8 a, b;
+} St02SpriteV;
+typedef struct {
+    u16 a, b;
+} St02SpriteClut;
+extern const SVECTOR D_800D3DFC[4];
+extern const u8 D_800D3E1C[2];
+extern const u16 D_800D3E20[2];
 INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3DFC);
 INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3E1C);
 INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3E20);
-/* Not matched yet. Draws the sprite in view: a 0x600 quad (D_800D3DFC) turned by angle at its position, the texture
- * cell of frame and look (buildPolyFT4). */
-void St02SpinningSprite_draw(St02SpinningSprite *this, Camera *camera);
-INCLUDE_ASM("st02/nonmatchings/st02", St02SpinningSprite_draw);
+
+/* Draws the sprite in view: a 0x600 quad (D_800D3DFC) turned by angle at its position, the texture cell of frame and
+ * look (buildPolyFT4). */
+void St02SpinningSprite_draw(St02SpinningSprite *this, Camera *camera) {
+    MATRIX m;
+    MATRIX *matrix;
+    u8 *packet;
+    u_long *ot;
+    s32 zShift;
+
+    m = camera->view->rotation;
+    setTranslation(m.t, (Vec3 *)&this->position);
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    matrix = &m;
+    matrixRotateZ(matrix, this->angle);
+    setModelMatrix(matrix);
+    {
+        u8 vs[2];
+        u16 cluts[2];
+        PolyFT4Shape shape;
+        u8 u;
+        u8 v;
+        s32 look;
+        u16 clut;
+
+        *(St02SpriteV *)vs = *(const St02SpriteV *)D_800D3E1C;
+        *(St02SpriteClut *)cluts = *(const St02SpriteClut *)D_800D3E20;
+        look = this->look;
+        v = vs[look];
+        clut = cluts[look];
+        u = this->frame << 6;
+        shape.corners[0] = &D_800D3DFC[0];
+        shape.corners[1] = &D_800D3DFC[1];
+        shape.corners[2] = &D_800D3DFC[2];
+        shape.corners[3] = &D_800D3DFC[3];
+        UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = u;
+        UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = u + 0x3F;
+        shape.color = 0xC0C0C0;
+        UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = v;
+        UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = v + 0x3F;
+        shape.flags = 9;
+        shape.tpage = 0x2D;
+        shape.clut = clut;
+        packet = PRIM_BUFFER_FREE;
+        PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
+    }
+}
 
 extern const EntityVtableData ST02_TERMINAL_VTABLE;
 
@@ -1296,12 +1623,60 @@ void St02TurnSign_tick(St02TurnSign *this) {
     }
 }
 
+extern const u8 ST02_TURN_SIGN_UVS[4][3];
 INCLUDE_RODATA("st02/nonmatchings/st02", ST02_TURN_SIGN_UVS);
-/* Not matched yet. Draws the sign on its mesh (z 0x100): a quad of halfWidth by halfHeight, grey at brightness, the
- * texture's u left, u right and v from the turn's row of ST02_TURN_SIGN_UVS (left and right turns mirrored, quarter
- * turns at v 0 and half turns at v 0x40). */
-void St02TurnSign_draw(St02TurnSign *this, Camera *camera);
-INCLUDE_ASM("st02/nonmatchings/st02", St02TurnSign_draw);
+
+/* Draws the sign on its mesh (z 0x100): a quad of halfWidth by halfHeight, grey at brightness, the texture's u left,
+ * u right and v from the turn's row of ST02_TURN_SIGN_UVS (left and right turns mirrored, quarter turns at v 0 and
+ * half turns at v 0x40). The match depends on the table read through a local copy, as the game's inline makes it. */
+void St02TurnSign_draw(St02TurnSign *this, Camera *camera) {
+    MATRIX m;
+    Mesh *mesh;
+    SVECTOR corners[4];
+    u8 uvs[4][3];
+    PolyFT4Shape shape;
+    u8 *packet;
+    u_long *ot;
+    s32 zShift;
+    u16 halfWidth;
+    u16 halfHeight;
+    u8 u0;
+    u8 u1;
+    u8 u2;
+    s32 brightness;
+
+    mesh = this->mesh;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    packet = PRIM_BUFFER_FREE;
+    m = *st02_getWorldMatrix(&mesh->object);
+    setModelMatrix(&m);
+    corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = 0x100;
+    halfWidth = this->halfWidth;
+    halfHeight = this->halfHeight;
+    corners[0].vx = corners[2].vx = -halfWidth;
+    corners[1].vx = corners[3].vx = halfWidth;
+    corners[0].vy = corners[1].vy = -halfHeight;
+    corners[2].vy = corners[3].vy = halfHeight;
+    memcpy(uvs, ST02_TURN_SIGN_UVS, sizeof(uvs));
+    u0 = uvs[this->turn][0];
+    u1 = uvs[this->turn][1];
+    u2 = uvs[this->turn][2];
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    brightness = this->brightness;
+    shape.color = brightness | (brightness << 8) | (brightness << 16);
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = u2;
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = u0;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = u1;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = u2 + 0x3F;
+    shape.clut = 0x3F34;
+    shape.tpage = 0x2C;
+    shape.flags = 9;
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
+}
 
 extern const EntityVtableData ST02_SCREEN_VTABLE;
 
@@ -1333,26 +1708,142 @@ void St02Screen_tick(St02Screen *this) {
     }
 }
 
-void func_800D7918(St02Screen *this, s32 arg, s32 angle);
-void St02Screen_drawScroll(St02Screen *this, s32 arg, s32 angle);
+void func_800D7918(St02Screen *this, Camera *camera, s32 angle);
+void St02Screen_drawScroll(St02Screen *this, Camera *camera, s32 angle);
 
 /* St02Screen's draw: St02Screen_drawScroll then func_800D7918 at the angles 0, 0x400, 0x800 and 0xC00. */
-void St02Screen_draw(St02Screen *this, s32 arg) {
+void St02Screen_draw(St02Screen *this, Camera *camera) {
     s32 angle;
 
     for (angle = 0; angle < 0x1000; angle += 0x400) {
-        St02Screen_drawScroll(this, arg, angle);
-        func_800D7918(this, arg, angle);
+        St02Screen_drawScroll(this, camera, angle);
+        func_800D7918(this, camera, angle);
     }
 }
 
+extern const VECTOR D_800D3E30;
 INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3E30);
-INCLUDE_ASM("st02/nonmatchings/st02", func_800D7918);
+
+/* Draws the screen's fixed row of eight textured quads (buildPolyFT4), from x i to i + 0x200 and y -8 to 0x210, at the
+ * mesh's world matrix turned by angle and moved by D_800D3E30, into the camera's slot 12. */
+void func_800D7918(St02Screen *this, Camera *camera, s32 angle) {
+    VECTOR offset;
+    MATRIX m;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    u8 *packet;
+    u_long *ot;
+    s32 zShift;
+    s32 i;
+    s32 pos;
+    s32 prev;
+
+    packet = PRIM_BUFFER_FREE;
+    offset = D_800D3E30;
+    ot = camera->ot.slots + 0xC;
+    zShift = camera->zShift;
+    m = *st02_getWorldMatrix(&this->mesh->object);
+    matrixRotateZ(&m, angle);
+    matrixTranslate(&m, offset.vx, offset.vy, offset.vz);
+    setModelMatrix(&m);
+    corners[0].vy = corners[1].vy = -8;
+    corners[2].vy = corners[3].vy = 0x210;
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0x80;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0x9F;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0x30;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0x4F;
+    corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = 0;
+    shape.flags = 0;
+    shape.color = 0x808080;
+    shape.clut = 0x3F74;
+    shape.tpage = 0xD;
+    i = 0;
+    pos = 0x200 << 16;
+    do {
+        corners[0].vx = corners[2].vx = i;
+        corners[1].vx = corners[3].vx = i + 0x200;
+        packet = buildPolyFT4(&shape, packet, ot, zShift);
+        prev = pos;
+        pos += 0x200 << 16;
+        i = prev >> 16;
+    } while (i < 0x1000);
+    PRIM_BUFFER_FREE = packet;
+}
+
+extern const u8 D_800D3E40[9][2];
+s32 st02_clipQuad(SVECTOR *corners, u8 *left, u8 *right);
 
 INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3E40);
-/* Not matched yet. Draws the quads of unk20 that scroll with scroll, at angle about z, each clipped to x 0..0x1000
- * (st02_clipQuad). */
-INCLUDE_ASM("st02/nonmatchings/st02", St02Screen_drawScroll);
+/* Draws the quads of unk20 that scroll with scroll, at angle about z, each clipped to x 0..0x1000 (st02_clipQuad).
+ * The match depends on the pointer walk (the first check shares the loop's pointer, which keeps `this` to four uses
+ * and the game's saved registers) and the order of the stores: the two left edges, then the two right edges. */
+void St02Screen_drawScroll(St02Screen *this, Camera *camera, s32 angle) {
+    u8 uvs[9][2];
+    VECTOR offset;
+    MATRIX m;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    u8 uv[2];
+    u8 side0;
+    u8 side1;
+    Mesh *mesh;
+    u8 *packet;
+    u_long *ot;
+    s32 zShift;
+    s32 scroll;
+    s32 a;
+    s16 x;
+    s32 *ptr;
+
+    a = angle;
+    packet = PRIM_BUFFER_FREE;
+    memcpy(uvs, D_800D3E40, sizeof(uvs));
+    offset = D_800D3E30;
+    ot = camera->ot.slots + 6;
+    zShift = camera->zShift;
+    mesh = this->mesh;
+    m = *st02_getWorldMatrix(&mesh->object);
+    matrixRotateZ(&m, a);
+    matrixTranslate(&m, offset.vx, offset.vy, offset.vz);
+    setModelMatrix(&m);
+    corners[0].vy = corners[1].vy = -8;
+    corners[2].vy = corners[3].vy = 0x210;
+    corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = 0;
+    shape.flags = 0;
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    shape.color = 0x808080;
+    shape.clut = 0x3F74;
+    shape.tpage = 0xD;
+    scroll = this->scroll;
+    x = scroll & ~0x3F;
+    corners[0].vx = corners[2].vx = x;
+    corners[1].vx = corners[3].vx = x + 0x200;
+    ptr = this->unk20;
+    while (*ptr >= 0) {
+        memcpy(uv, uvs[*ptr], sizeof(uv));
+        side0 = uv[0];
+        side1 = side0 + 0x1F;
+        if (st02_clipQuad(&corners[0], &side0, &side1) == 0) {
+            UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = side0;
+            UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = side1;
+            UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = uv[1];
+            UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = uv[1] + 0x1F;
+            packet = buildPolyFT4(&shape, packet, ot, zShift);
+        }
+        x += 0x200;
+        corners[0].vx = corners[2].vx = x;
+        corners[1].vx = corners[3].vx = x + 0x200;
+        ptr++;
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* Clips a quad of St02Screen_drawScroll (corners 0 and 2 on the left, 1 and 3 on the right) to x 0..0x1000,
  * moving the texture's left or right u to match; -1 when it is wholly outside. */
@@ -1388,9 +1879,51 @@ St02MeshDrawer *St02MeshDrawer_init(St02MeshDrawer *this, Mesh *mesh, Fight *own
     return this;
 }
 
-INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3E54);
-void St02MeshDrawer_draw(St02MeshDrawer *this, Camera *camera);
-INCLUDE_ASM("st02/nonmatchings/st02", St02MeshDrawer_draw);
+/* the mesh drawer's strip: six points, the two quads of 0x406060 grey */
+const SVECTOR D_800D3E54[6] = {
+    { -0x300, 0x80, -0x100, 0 },
+    { -0x100, 0x80, -0x100, 0 },
+    { 0x100, 0x80, -0x100, 0 },
+    { -0x300, 0x300, -0x100, 0 },
+    { -0x100, 0x300, -0x100, 0 },
+    { 0x100, 0x300, -0x100, 0 },
+};
+
+/* Draws the mesh's two quads (buildPolyG4) unless the continue screen is shown: the strip of D_800D3E54 from the
+ * mesh's world matrix, grey 0x406060 on its first row. The match depends on flags set after the corners and the
+ * colors (its store then goes into the call's delay slot). */
+void St02MeshDrawer_draw(St02MeshDrawer *this, Camera *camera) {
+    MATRIX m;
+    PolyG4Shape shape;
+    Mesh *mesh;
+    u8 *packet;
+    u_long *ot;
+    s32 zShift;
+
+    if (Fight_isContinueShown(CURRENT_FIGHT)) {
+        return;
+    }
+    mesh = this->mesh;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    packet = PRIM_BUFFER_FREE;
+    m = *st02_getWorldMatrix(&mesh->object);
+    setModelMatrix(&m);
+    shape.corners[0] = &D_800D3E54[0];
+    shape.corners[1] = &D_800D3E54[1];
+    shape.corners[2] = &D_800D3E54[3];
+    shape.corners[3] = &D_800D3E54[4];
+    shape.colors[0] = 0;
+    shape.colors[1] = 0x406060;
+    shape.colors[2] = 0;
+    shape.colors[3] = 0;
+    shape.flags = 0xA;
+    packet = buildPolyG4(&shape, packet, ot, zShift);
+    shape.corners[0] += 2;
+    shape.corners[2] += 2;
+    packet = buildPolyG4(&shape, packet, ot, zShift);
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* The stage's destructor: Fight's. */
 void StageTurn_destroy(StageTurn *this, s32 flags) {

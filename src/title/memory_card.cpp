@@ -3,6 +3,8 @@
  * locals with destructors run them at the end of their block (ResetLock, TextPrinter), and the task's
  * constructor and destructor store its virtual table and call the base's in g++'s order. */
 
+/* writes out the virtual table of its header's class */
+#pragma implementation
 #include "common.h"
 #include "kernel.h"
 /* kernel.h names its file delete erase with a macro, which would rename C++'s delete */
@@ -28,28 +30,58 @@
 
 EXTERN_C_BEGIN
 /* in .rodata: the yes/no window's choices, messages and a file name pattern */
-extern u8 STR_YES[];
-extern u8 STR_NO[];
-extern u8 STR_LOAD_PROMPT[];
-extern u8 STR_CARD_REMOVED[];
-extern char STR_ANY_FILE[];
-extern u8 STR_CARD_FORMAT_PROMPT[];
-extern u8 STR_CARD_FORMATTING[];
-extern u8 STR_CARD_FORMAT_FAILED[];
-extern u8 STR_CARD_NOT_INSERTED_2[];
-extern u8 STR_CARD_NOT_FORMATTED[];
-extern u8 STR_CARD_ALREADY_FORMATTED[];
-extern u8 STR_CARD_FORMATTED[];
-extern u8 STR_LOADING[];
-extern u8 STR_LOAD_FAILED[];
-extern u8 STR_LOADED[];
-extern u8 STR_SAVE_DATA_CORRUPTED[];
-extern u8 STR_SAVING[];
-extern u8 STR_SAVE_FAILED[];
-extern u8 STR_SAVED[];
-/* in .rodata: the save file's icon, three 16x16 frames */
-extern u32 SAVE_ICON_TIM[];
+extern const char STR_YES[];
+extern const char STR_NO[];
+extern const char STR_LOAD_PROMPT[];
+extern const char STR_CARD_REMOVED[];
+extern const char STR_ANY_FILE[];
+extern const char STR_CARD_FORMAT_PROMPT[];
+extern const char STR_CARD_FORMATTING[];
+extern const char STR_CARD_FORMAT_FAILED[];
+extern const char STR_CARD_CHECKING_DO_NOT_TOUCH[];
+extern const char STR_CARD_CHECKING[];
+extern const char STR_LOADING[];
+extern const char STR_LOAD_FAILED[];
+extern const char STR_LOADED[];
+extern const char STR_SAVE_DATA_CORRUPTED[];
+extern const char STR_SAVING[];
+extern const char STR_SAVE_FAILED[];
+extern const char STR_SAVED[];
 EXTERN_C_END
+
+/* in .rodata, after the task's virtual table: the save file's icon, three 16x16 frames */
+static const u32 SAVE_ICON_TIM[] = {
+    0x00000010, 0x00000008, 0x0000002C, 0x00000000, 0x00010010, 0x0800519B, 0x358C1463, 0x4DCC4106,
+    0x2D6A66B3, 0x52F64EB4, 0x5B59679B, 0x7FFF52B5, 0x318C35AD, 0x0000018C, 0x000003C0, 0x00300004,
+    0xAAAAAAAA, 0xAAAAAAAA, 0x979AAAAA, 0xAAAAAAAA, 0xA9FAAAAA, 0xAAAAAAAA, 0xAAAAAAAA, 0xABAAAAAA,
+    0xAAAAAAAA, 0xA9AAAAAA, 0x5BAAAAAA, 0xA9AAAB54, 0xD5AAAAAA, 0xA9AAAF46, 0x64AAAAAA, 0xA9AAA114,
+    0x1FAAAAAA, 0xA9AAAF21, 0xFBAAAAAA, 0xB9AAABF1, 0xAAAAAAAA, 0x99AAAAAA, 0xAAAA8111, 0x99AAAAAA,
+    0xAAAABE13, 0x99BAAAAA, 0xAAAAABBB, 0x99BAAAAA, 0xAAB1CB1B, 0x999BAAAA, 0xAABC11C1, 0x9999BBBA,
+    0xAAAAAAAA, 0xAAAAAAAA, 0xAAAAAAAA, 0xAAAAAAAA, 0x979AAAAA, 0xAAAAAAAA, 0xAA9AAAAA, 0xABAAAAAA,
+    0xAAAAAAAA, 0xABAAAAAA, 0xABBAAAAA, 0xA9AAAAAA, 0xD9BAAAAA, 0xA9AAA946, 0x64AAAAAA, 0xA9AAA114,
+    0x19AAAAAA, 0xA9AAA921, 0x9AAAAAAA, 0xB9AAAA99, 0xAAAAA888, 0xB9AAAAAA, 0xAAAA8717, 0x99AAAAAA,
+    0xAAAAB878, 0x99BAAAAA, 0xAAAAAB8B, 0x99BAAAAA, 0xAAB1C878, 0x999BAAAA, 0xAABC77C7, 0x9999BBAA,
+    0xAAAAAAAA, 0xAAAAAAAA, 0xAAAAAAAA, 0xAAAAAAAA, 0x9F9AAAAA, 0xAAAAAAAA, 0xA9FAAAAA, 0xAAAAAAAA,
+    0xAAAAAAAA, 0xABAAAAAA, 0xAAAAAAAA, 0xA9AAAAAA, 0xB9BAAAAA, 0xA9AAAAAA, 0x1FBAAAAA, 0xA9AA9F18,
+    0x1F9AAAAA, 0xA9AA9F18, 0xAAAAAAAA, 0xA9AAAAAA, 0xAAAA8111, 0xB9AAAAAA, 0xAAAABE1E, 0x99AAAAAA,
+    0xAAAAAAAA, 0x99AAAAAA, 0xAAB1AB1B, 0x99BAAAAA, 0xAABC1101, 0x99BAAAAA, 0xAAAA1000, 0x999BBAAA,
+};
+
+/* the messages of the card's load and save */
+#if VERSION_JP
+static const char STR_CARD_NOT_INSERTED_2[] = "メモリーカードが、\nさしこまれていません。";
+static const char STR_SAVE_DATA_NOT_FOUND[] =
+    "『デジモンテイマーズ　　　　　\nバトルエボリューション』の\nデータがみつかりませんでした。";
+static const char STR_CARD_NOT_FORMATTED[] = "メモリーカードが、\nしょきかされていません。";
+static const char STR_CARD_ALREADY_FORMATTED[] = "このメモリーカードは、\nしょきかずみです。";
+static const char STR_CARD_FORMATTED[] = "しょきかしました。";
+#else
+static const char STR_CARD_NOT_INSERTED_2[] = "MEMORY CARD is not inserted.";
+static const char STR_SAVE_DATA_NOT_FOUND[] = "\"DIGIMON RUMBLE ARENA\"\ndata not found.";
+static const char STR_CARD_NOT_FORMATTED[] = "MEMORY CARD is not formatted.";
+static const char STR_CARD_ALREADY_FORMATTED[] = "MEMORY CARD is already formatted.";
+static const char STR_CARD_FORMATTED[] = "Formatted.";
+#endif
 
 /* The save file, as buildSaveFile makes it: a 0x80-byte header, the icon's three 0x80-byte frames, then the
  * save data; it fits in one card block. */
@@ -86,7 +118,7 @@ MessageWindow *MessageWindow_init(MessageWindow *window, s32 x, s32 y, s32 width
     window->x = x;
     window->y = y;
     window->width = width;
-    window->entity.vtable = &MESSAGE_WINDOW_VTABLE;
+    window->entity.vtable = &MESSAGE_WINDOW_VTABLE.entries;
     window->scale = 0;
     window->open = 0;
     window->text = NULL;
@@ -279,8 +311,13 @@ void YesNoWindow_tick(YesNoWindow *question) {
     }
 }
 
-INCLUDE_RODATA("title/nonmatchings/memory_card", STR_YES);
-INCLUDE_RODATA("title/nonmatchings/memory_card", STR_NO);
+#if VERSION_JP
+extern const char STR_YES[] = "はい";
+extern const char STR_NO[] = "いいえ";
+#else
+extern const char STR_YES[] = "ＹＥＳ";
+extern const char STR_NO[] = "ＮＯ";
+#endif
 
 /* The yes/no window's draw: once open, its two choices (the one picked bright) under the text. */
 void YesNoWindow_draw(YesNoWindow *question, s32 arg) {
@@ -301,9 +338,9 @@ void YesNoWindow_draw(YesNoWindow *question, s32 arg) {
     printer.setShadow(1);
     printer.setShadowColor(0x700000);
     TEXT_SET_COLOR(printer, firstColor);
-    MessageWindow_printLine(&question->window, &printer, STR_YES, 0);
+    MessageWindow_printLine(&question->window, &printer, (u8 *)STR_YES, 0);
     TEXT_SET_COLOR(printer, secondColor);
-    MessageWindow_printLine(&question->window, &printer, STR_NO, 0x10);
+    MessageWindow_printLine(&question->window, &printer, (u8 *)STR_NO, 0x10);
     MessageWindow_draw(&question->window, arg);
 }
 
@@ -337,7 +374,7 @@ MemoryCardTask::MemoryCardTask(s32 mode) : Task(0, "no name") {
     /* the yes/no window: YesNoWindow_init, inlined */
     question = (YesNoWindow *)entityOperatorNew(sizeof(YesNoWindow));
     MessageWindow_init(&question->window, 0x78, 0x90, 0x50, 0x20);
-    question->window.entity.vtable = &YES_NO_WINDOW_VTABLE;
+    question->window.entity.vtable = &YES_NO_WINDOW_VTABLE.entries;
     question->choice = 0;
     this->question = question;
     entityGroupAppend(&this->windows, &this->message->entity);
@@ -387,9 +424,15 @@ void MemoryCardTask::run() {
     }
 }
 
-INCLUDE_RODATA("title/nonmatchings/memory_card", STR_CARD_FORMAT_PROMPT);
-INCLUDE_RODATA("title/nonmatchings/memory_card", STR_CARD_FORMATTING);
-INCLUDE_RODATA("title/nonmatchings/memory_card", STR_CARD_FORMAT_FAILED);
+#if VERSION_JP
+extern const char STR_CARD_FORMAT_PROMPT[] = "メモリーカードが、\nしょきかされていません。\nしょきかしますか？";
+extern const char STR_CARD_FORMATTING[] = "しょきかしています…\nメモリーカードに\nさわらないでください。";
+extern const char STR_CARD_FORMAT_FAILED[] = "しょきかできませんでした。";
+#else
+extern const char STR_CARD_FORMAT_PROMPT[] = "MEMORY CARD is not formatted.\nFormat?";
+extern const char STR_CARD_FORMATTING[] = "Formatting...\nDo not touch MEMORY CARD\nor POWER button!";
+extern const char STR_CARD_FORMAT_FAILED[] = "Unable to format.\n";
+#endif
 
 /* Formats the card, with the reset off: when askFirst, asks first (the cursor on no) and formats only a card
  * that MemoryCardTask_acceptCard finds unformatted, showing how it went; otherwise only says the card is not
@@ -399,29 +442,29 @@ INCLUDE_RODATA("title/nonmatchings/memory_card", STR_CARD_FORMAT_FAILED);
 s32 MemoryCardTask::formatCard(s32 askFirst) {
     ResetLock lock(&SYSTEM_CONTEXT.resetDisabled);
     s32 result = -1;
-    u8 *text = STR_CARD_NOT_FORMATTED;
+    u8 *text = (u8 *)STR_CARD_NOT_FORMATTED;
     s32 card;
 
     if (askFirst) {
-        showMessage(STR_CARD_FORMAT_PROMPT);
+        showMessage((u8 *)STR_CARD_FORMAT_PROMPT);
         if (!ask(0)) {
             return -1;
         }
         card = acceptCard();
-        text = STR_CARD_NOT_INSERTED_2;
+        text = (u8 *)STR_CARD_NOT_INSERTED_2;
         if (card != McErrCardNotExist) {
             if (card != McErrCardInvalid) {
-                text = STR_CARD_ALREADY_FORMATTED;
+                text = (u8 *)STR_CARD_ALREADY_FORMATTED;
                 if (card != McErrNotFormat) {
                     result = 0;
                 } else {
-                    showMessage(STR_CARD_FORMATTING);
+                    showMessage((u8 *)STR_CARD_FORMATTING);
                     wait(4, 0);
-                    if (checkResult(MemCardFormat(this->channel), STR_CARD_FORMAT_FAILED) != 0) {
+                    if (checkResult(MemCardFormat(this->channel), (u8 *)STR_CARD_FORMAT_FAILED) != 0) {
                         goto waitButton;
                     }
                     result = 0;
-                    text = STR_CARD_FORMATTED;
+                    text = (u8 *)STR_CARD_FORMATTED;
                 }
             }
         }
@@ -437,12 +480,16 @@ void MemoryCardTask::showMessage(u8 *text) {
     MessageWindow_show(this->message, text);
 }
 
-INCLUDE_RODATA("title/nonmatchings/memory_card", STR_LOAD_PROMPT);
+#if VERSION_JP
+extern const char STR_LOAD_PROMPT[] = "ロードしますか？";
+#else
+extern const char STR_LOAD_PROMPT[] = "Load data?";
+#endif
 
 /* MEMORY_CARD_OPTION_LOAD: asks "Load data?" (the cursor on no) and on yes loads, waiting for a button at the end;
  * then closes the message window and waits 0x14 frames. */
 void MemoryCardTask::runOptionLoad() {
-    showMessage(STR_LOAD_PROMPT);
+    showMessage((u8 *)STR_LOAD_PROMPT);
     if (ask(0)) {
         load(0);
     }
@@ -473,17 +520,181 @@ void MemoryCardTask::runSave() {
     wait(0x14, 0);
 }
 
-INCLUDE_RODATA("title/nonmatchings/memory_card", STR_CARD_CHECKING_DO_NOT_TOUCH);
-INCLUDE_RODATA("title/nonmatchings/memory_card", STR_CARD_CHECKING);
+#if VERSION_JP
+extern const char STR_CARD_CHECKING_DO_NOT_TOUCH[] =
+    "メモリーカードを、\nしらべています…\nメモリーカードに\nさわらないでください。";
+extern const char STR_CARD_CHECKING[] = "メモリーカードを、\nしらべています…";
+#else
+extern const char STR_CARD_CHECKING_DO_NOT_TOUCH[] = "Checking MEMORY CARD...\nDo not touch MEMORY CARD!";
+extern const char STR_CARD_CHECKING[] = "Checking MEMORY CARD...";
+#endif
 
-INCLUDE_ASM("title/nonmatchings/memory_card", MemoryCardTask_load);
+/* MemoryCardTask_load's "finish loading?" message. */
+#if VERSION_JP
+extern const char STR_LOAD_FINISH_PROMPT[] = "ロードをおわりますか？";
+#else
+extern const char STR_LOAD_FINISH_PROMPT[] = "Finish loading?";
+#endif
 
-INCLUDE_ASM("title/nonmatchings/memory_card", MemoryCardTask_save);
+/* MEMORY_CARD_LOAD and MEMORY_CARD_OPTION_LOAD: checks the card (formatting it when the player asks), reads
+ * the save, waits for a button (0x2D frames when timed, skipping on a button), then asks to finish. The match
+ * depends on text's address being taken through textPtr: the message pointer then goes through memory, and on
+ * the temporary message for the two strings that also reach showMessage directly. */
+void MemoryCardTask::load(s32 timed) {
+    s32 result;
+    u8 **textPtr;
+    u8 *text;
+    u8 *message;
 
-INCLUDE_RODATA("title/nonmatchings/memory_card", STR_LOADING);
-INCLUDE_RODATA("title/nonmatchings/memory_card", STR_LOAD_FAILED);
-INCLUDE_RODATA("title/nonmatchings/memory_card", STR_LOADED);
-INCLUDE_RODATA("title/nonmatchings/memory_card", STR_SAVE_DATA_CORRUPTED);
+    for (;;) {
+        if (isCardPresent()) {
+            showMessage((u8 *)STR_CARD_CHECKING_DO_NOT_TOUCH);
+        } else {
+            message = (u8 *)STR_CARD_CHECKING;
+            showMessage(message);
+        }
+        result = acceptCard();
+        text = (u8 *)STR_CARD_NOT_INSERTED_2;
+        if (result != McErrCardNotExist) {
+            text = (u8 *)STR_SAVE_DATA_NOT_FOUND;
+            if (result != McErrCardInvalid) {
+                if (result == McErrNotFormat) {
+                    formatCard(0);
+                    goto finish;
+                }
+                result = countFiles(SAVE_FILE_NAME);
+                text = (u8 *)STR_CARD_NOT_INSERTED_2;
+                if (result >= 0) {
+                    message = (u8 *)STR_SAVE_DATA_NOT_FOUND;
+                    text = message;
+                    if (result != 0) {
+                        if (readSave() == 0) {
+                            if (timed) {
+                                wait(0x2D, 1);
+                            } else {
+                                waitButton();
+                            }
+                            break;
+                        }
+                        goto wait;
+                    }
+                }
+            }
+        }
+        textPtr = &text;
+        showMessage(*textPtr);
+wait:
+        waitButton();
+finish:
+        showMessage((u8 *)STR_LOAD_FINISH_PROMPT);
+        if (ask(0)) {
+            break;
+        }
+        showMessage((u8 *)STR_LOAD_PROMPT);
+        if (!ask(1)) {
+            break;
+        }
+    }
+}
+
+/* MemoryCardTask_save's messages. */
+#if VERSION_JP
+extern const char STR_SAVE_PROMPT[] = "セーブしますか？";
+extern const char STR_CARD_NOT_INSERTED[] = "メモリーカードが、\nさしこまれていません。";
+extern const char STR_CARD_FULL[] = "あきブロックがありません。";
+extern const char STR_SAVE_OVERWRITE_PROMPT[] =
+    "『デジモンテイマーズ　　　　　\nバトルエボリューション』の\nデータをうわがきしますか？";
+extern const char STR_SAVE_FINISH_PROMPT[] = "セーブをおわりますか？";
+#else
+extern const char STR_SAVE_PROMPT[] = "Save data?";
+extern const char STR_CARD_NOT_INSERTED[] = "MEMORY CARD is not inserted.";
+extern const char STR_CARD_FULL[] = "Not enough empty blocks.";
+extern const char STR_SAVE_OVERWRITE_PROMPT[] = "Save over\n\"DIGIMON RUMBLE ARENA\"\ndata?";
+extern const char STR_SAVE_FINISH_PROMPT[] = "Finish saving?";
+#endif
+
+/* MEMORY_CARD_OPTION_SAVE and MEMORY_CARD_SAVE: asks "Save data?" once, then checks the card (formatting it
+ * when the player asks), asks before overwriting a save, and writes; the messages say how each step went. Then
+ * asks to finish (twice: once more when the player stays). */
+void MemoryCardTask::save() {
+    s32 first = 1;
+    s32 result;
+
+    for (;;) {
+        if (first) {
+            first = 0;
+            showMessage((u8 *)STR_SAVE_PROMPT);
+            if (!ask(0)) {
+                goto finish;
+            }
+        }
+        if (isCardPresent()) {
+            showMessage((u8 *)STR_CARD_CHECKING_DO_NOT_TOUCH);
+        } else {
+            showMessage((u8 *)STR_CARD_CHECKING);
+        }
+        result = acceptCard();
+        if (result == McErrCardNotExist) {
+            showMessage((u8 *)STR_CARD_NOT_INSERTED);
+        } else if (result == McErrCardInvalid) {
+            showMessage((u8 *)STR_CARD_NOT_INSERTED);
+        } else if (result == McErrNotFormat) {
+            if (formatCard(1) == 0) {
+                continue;
+            }
+            goto finish;
+        } else {
+            result = countFiles(SAVE_FILE_NAME);
+            if (result < 0) {
+                showMessage((u8 *)STR_CARD_NOT_INSERTED);
+                goto wait;
+            }
+            if (result == 0) {
+                if (getFreeBlocks() <= 0) {
+                    showMessage((u8 *)STR_CARD_FULL);
+                    goto wait;
+                }
+            } else {
+                showMessage((u8 *)STR_SAVE_OVERWRITE_PROMPT);
+                if (!ask(0)) {
+                    goto finish;
+                }
+                showMessage((u8 *)STR_CARD_CHECKING);
+                if (acceptCard() != 0) {
+                    continue;
+                }
+            }
+            if (writeSave() == 0) {
+                waitButton();
+                break;
+            }
+        }
+wait:
+        waitButton();
+finish:
+        showMessage((u8 *)STR_SAVE_FINISH_PROMPT);
+        if (ask(0)) {
+            break;
+        }
+        showMessage((u8 *)STR_SAVE_PROMPT);
+        if (!ask(0)) {
+            break;
+        }
+    }
+}
+
+#if VERSION_JP
+extern const char STR_LOADING[] = "ロードしています…\nメモリーカードに\nさわらないでください。";
+extern const char STR_LOAD_FAILED[] = "ロードできませんでした。";
+extern const char STR_LOADED[] = "ロードしました。";
+extern const char STR_SAVE_DATA_CORRUPTED[] =
+    "『デジモンテイマーズ　　　　　\nバトルエボリューション』の\nデータがこわれています。";
+#else
+extern const char STR_LOADING[] = "Loading...\nDo not touch MEMORY CARD\nor POWER button!";
+extern const char STR_LOAD_FAILED[] = "Unable to load.";
+extern const char STR_LOADED[] = "Loaded.";
+extern const char STR_SAVE_DATA_CORRUPTED[] = "\"DIGIMON RUMBLE ARENA\"\ndata is corrupted.";
+#endif
 
 /* Reads the save file (SAVE_FILE_NAME, its first block) and, when its save data is valid, copies it to
  * GAME_STATE.save and applies its options; shows the result in the message window. Returns the card result
@@ -495,22 +706,22 @@ s32 MemoryCardTask::readSave() {
     s32 result;
     u8 *file;
 
-    showMessage(STR_LOADING);
+    showMessage((u8 *)STR_LOADING);
     file = new u8[SAVE_FILE_BLOCK_SIZE];
     do {
         threadSwitchBack(&this->thread, 0);
         MemCardReadFile(this->channel, SAVE_FILE_NAME, (u_long *)file, 0, SAVE_FILE_BLOCK_SIZE);
         result = waitResult();
-        if (checkResult(result, STR_LOAD_FAILED) != 0) {
+        if (checkResult(result, (u8 *)STR_LOAD_FAILED) != 0) {
             result = -1;
             break;
         }
         if (saveDataIsValid((SaveData *)(file + SAVE_FILE_DATA_OFFSET))) {
             GAME_STATE.save = *(SaveData *)(file + SAVE_FILE_DATA_OFFSET);
             saveDataApplyOptions(&GAME_STATE.save);
-            showMessage(STR_LOADED);
+            showMessage((u8 *)STR_LOADED);
         } else {
-            showMessage(STR_SAVE_DATA_CORRUPTED);
+            showMessage((u8 *)STR_SAVE_DATA_CORRUPTED);
             result = -1;
         }
     } while (0);
@@ -518,9 +729,15 @@ s32 MemoryCardTask::readSave() {
     return result;
 }
 
-INCLUDE_RODATA("title/nonmatchings/memory_card", STR_SAVING);
-INCLUDE_RODATA("title/nonmatchings/memory_card", STR_SAVE_FAILED);
-INCLUDE_RODATA("title/nonmatchings/memory_card", STR_SAVED);
+#if VERSION_JP
+extern const char STR_SAVING[] = "セーブしています…\nメモリーカードに\nさわらないでください。";
+extern const char STR_SAVE_FAILED[] = "セーブできませんでした。";
+extern const char STR_SAVED[] = "セーブしました。";
+#else
+extern const char STR_SAVING[] = "Saving...\nDo not touch MEMORY CARD\nor POWER button!";
+extern const char STR_SAVE_FAILED[] = "Unable to save.";
+extern const char STR_SAVED[] = "Saved.";
+#endif
 
 /* Writes the save file: stores the MD5 of GAME_STATE.save, builds the file around it (buildSaveFile), opens
  * or creates SAVE_FILE_NAME (one block, up to 10 tries each) and writes the file's whole blocks; shows the
@@ -534,27 +751,31 @@ s32 MemoryCardTask::writeSave() {
     u32 size;
     u8 *file;
 
-    showMessage(STR_SAVING);
+    showMessage((u8 *)STR_SAVING);
     saveDataStoreMd5(save);
-    file = buildSaveFile(&size, SAVE_FILE_TITLE, SAVE_ICON_TIM, (u8 *)save, sizeof(SaveData));
+    file = buildSaveFile(&size, SAVE_FILE_TITLE, (u32 *)SAVE_ICON_TIM, (u8 *)save, sizeof(SaveData));
     do {
-        if (checkResult(openOrCreateFile(SAVE_FILE_NAME, 1, 10), STR_SAVE_FAILED) != 0) {
+        if (checkResult(openOrCreateFile(SAVE_FILE_NAME, 1, 10), (u8 *)STR_SAVE_FAILED) != 0) {
             result = -1;
             break;
         }
         MemCardWriteData((u_long *)file, 0, (size + SAVE_FILE_BLOCK_SIZE - 1) & ~(SAVE_FILE_BLOCK_SIZE - 1));
-        if (checkResult(waitResult(), STR_SAVE_FAILED) != 0) {
+        if (checkResult(waitResult(), (u8 *)STR_SAVE_FAILED) != 0) {
             result = -1;
             break;
         }
-        showMessage(STR_SAVED);
+        showMessage((u8 *)STR_SAVED);
     } while (0);
     MemCardClose();
     delete[] file;
     return result;
 }
 
-INCLUDE_RODATA("title/nonmatchings/memory_card", STR_CARD_REMOVED);
+#if VERSION_JP
+extern const char STR_CARD_REMOVED[] = "メモリーカードが、\nぬかれました。";
+#else
+extern const char STR_CARD_REMOVED[] = "MEMORY CARD has been removed.";
+#endif
 
 /* Shows a card result (McErr*) in the message window: McErrNone shows nothing and returns 0; no card or a
  * new card shows STR_CARD_REMOVED (the card was pulled out), any other result shows text; returns -1 then. */
@@ -564,7 +785,7 @@ s32 MemoryCardTask::checkResult(s32 result, u8 *text) {
         return 0;
     case McErrCardNotExist:
     case McErrNewCard:
-        showMessage(STR_CARD_REMOVED);
+        showMessage((u8 *)STR_CARD_REMOVED);
         break;
     case McErrCardInvalid:
     case McErrNotFormat:
@@ -594,7 +815,8 @@ s32 MemoryCardTask::countFiles(char *name) {
     return files;
 }
 
-INCLUDE_RODATA("title/nonmatchings/memory_card", STR_ANY_FILE);
+/* the file name pattern of countFiles and getFreeBlocks, and the empty string after it */
+extern const char STR_ANY_FILE[8] = "*";
 
 /* The free blocks of the card (of its 15), -1 when the card can't say. */
 s32 MemoryCardTask::getFreeBlocks() {
@@ -603,7 +825,7 @@ s32 MemoryCardTask::getFreeBlocks() {
     s32 freeBlocks = 15;
     s32 i;
 
-    if (MemCardGetDirentry(this->channel, STR_ANY_FILE, entries, &files, 0, freeBlocks) != 0) {
+    if (MemCardGetDirentry(this->channel, (char *)STR_ANY_FILE, entries, &files, 0, freeBlocks) != 0) {
         return -1;
     }
     for (i = 0; i < files; i++) {
@@ -810,17 +1032,27 @@ void YesNoWindow_destroy(Entity *window, s32 flags) {
 /* Constructs a yes/no window on the first choice. */
 YesNoWindow *YesNoWindow_init(YesNoWindow *question, s32 x, s32 y, s32 width, s32 height) {
     MessageWindow_init(&question->window, x, y, width, height);
-    question->window.entity.vtable = &YES_NO_WINDOW_VTABLE;
+    question->window.entity.vtable = &YES_NO_WINDOW_VTABLE.entries;
     question->choice = 0;
     return question;
 }
 
-INCLUDE_RODATA("title/nonmatchings/memory_card", YES_NO_WINDOW_VTABLE);
-INCLUDE_RODATA("title/nonmatchings/memory_card", MESSAGE_WINDOW_VTABLE);
-INCLUDE_RODATA("title/nonmatchings/memory_card", _vt.14MemoryCardTask);
-INCLUDE_RODATA("title/nonmatchings/memory_card", SAVE_ICON_TIM);
-INCLUDE_RODATA("title/nonmatchings/memory_card", STR_CARD_NOT_INSERTED_2);
-INCLUDE_RODATA("title/nonmatchings/memory_card", STR_SAVE_DATA_NOT_FOUND);
-INCLUDE_RODATA("title/nonmatchings/memory_card", STR_CARD_NOT_FORMATTED);
-INCLUDE_RODATA("title/nonmatchings/memory_card", STR_CARD_ALREADY_FORMATTED);
-INCLUDE_RODATA("title/nonmatchings/memory_card", STR_CARD_FORMATTED);
+extern const EntityVtableData YES_NO_WINDOW_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, YesNoWindow_tick),
+        VTABLE_ENTRY(0, YesNoWindow_draw),
+        VTABLE_ENTRY(0, YesNoWindow_destroy),
+    },
+    VTABLE_END,
+};
+
+extern const EntityVtableData MESSAGE_WINDOW_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, MessageWindow_tick),
+        VTABLE_ENTRY(0, MessageWindow_draw),
+        VTABLE_ENTRY(0, MessageWindow_destroy),
+    },
+    VTABLE_END,
+};

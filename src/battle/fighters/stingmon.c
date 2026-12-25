@@ -10,6 +10,25 @@
 #include "engine/gfx/prim_buffer.h"
 #include "engine/math/matrix.h"
 #include "engine/math/sin_cos.h"
+#include "engine/math/block_copy.h"
+#include "engine/gfx/scene_graph.h"
+
+/* transformGetWorld of a scene object's transform, inline. The match depends on the parent being read through object
+ * and the rest through transform. */
+static inline MATRIX *getWorldMatrix(SceneObject *object) {
+    Transform *transform = &object->transform;
+    Transform *parent;
+
+    if (object->transform.valid) {
+        return &object->transform.world;
+    }
+    parent = object->transform.parent;
+    if (parent == NULL || parent == transform) {
+        return copyMatrix(&object->transform.world, &object->transform.local.m);
+    }
+    object->transform.valid = 1;
+    return matrixMul(&object->transform.world, transformGetWorld(parent), &object->transform.local.m);
+}
 
 void Stingmon_spawnSpecial1Projectile(Fighter *this, s32 air);
 extern const VtableEntry STINGMON_ATTACK3_HITBOX_HIT_VTABLE[];
@@ -779,8 +798,39 @@ void StingmonSpecial2Hitbox_hit(Unk800AD5BC *this, void *arg) {
     }
 }
 
-void StingmonSpecial2Hitbox_draw(StingmonSpecial2Hitbox *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/stingmon", StingmonSpecial2Hitbox_draw);
+/* Draws the special move 2's hitbox: its fighter's part 20 world matrix and a 0x60 by 0x60 quad around its corners,
+ * shaded by its brightness. */
+void StingmonSpecial2Hitbox_draw(StingmonSpecial2Hitbox *this, Camera *camera) {
+    MATRIX m;
+    PolyFT4Shape shape;
+    u8 brightness;
+    u16 vramY;
+
+    if (this->state == 0) {
+        return;
+    }
+    m = *getWorldMatrix(&this->fighter->model->parts[20]->mesh.object);
+    setModelMatrix(&m);
+    shape.corners[0] = &this->corners[0];
+    shape.corners[1] = &this->corners[1];
+    shape.corners[2] = &this->corners[2];
+    shape.corners[3] = &this->corners[3];
+    UV_BYTES(shape.uv0)[0] = 0x60;
+    UV_BYTES(shape.uv0)[1] = 0x9F;
+    UV_BYTES(shape.uv1)[0] = 0x60;
+    UV_BYTES(shape.uv1)[1] = 0x80;
+    UV_BYTES(shape.uv2)[0] = 0x9F;
+    UV_BYTES(shape.uv2)[1] = 0x9F;
+    UV_BYTES(shape.uv3)[0] = 0x9F;
+    UV_BYTES(shape.uv3)[1] = 0x80;
+    brightness = this->brightness;
+    shape.flags = 9;
+    vramY = this->vramY;
+    shape.color = brightness | (brightness << 8) | (brightness << 16);
+    shape.tpage = (((vramY & 0x100) >> 4) | 0x27) | ((vramY & 0x200) << 2);
+    shape.clut = ((vramY + 0xFD) << 6) | 0x1C;
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift);
+}
 
 /* The special move 2's effect (0x3C bytes), made for a character at a position. */
 typedef struct StingmonSpecial2Effect {
@@ -1804,8 +1854,36 @@ void StingmonAttack3Hitbox_hit(Unk800AD5BC *this, void *arg) {
     }
 }
 
-void StingmonAttack3Hitbox_draw(StingmonAttack3Hitbox *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/stingmon", StingmonAttack3Hitbox_draw);
+/* Draws the attack 3's hitbox: its owner's part 19 world matrix and a 0x60 by 0x60 quad around its corners, shaded
+ * by its shade. */
+void StingmonAttack3Hitbox_draw(StingmonAttack3Hitbox *this, Camera *camera) {
+    MATRIX m;
+    PolyFT4Shape shape;
+    u8 brightness;
+    u16 vramY;
+
+    m = *getWorldMatrix(&this->owner->model->parts[19]->mesh.object);
+    setModelMatrix(&m);
+    shape.corners[0] = &this->corners[0];
+    shape.corners[1] = &this->corners[1];
+    shape.corners[2] = &this->corners[2];
+    shape.corners[3] = &this->corners[3];
+    UV_BYTES(shape.uv0)[0] = 0x60;
+    UV_BYTES(shape.uv0)[1] = 0x9F;
+    UV_BYTES(shape.uv1)[0] = 0x60;
+    UV_BYTES(shape.uv1)[1] = 0x80;
+    UV_BYTES(shape.uv2)[0] = 0x9F;
+    UV_BYTES(shape.uv2)[1] = 0x9F;
+    UV_BYTES(shape.uv3)[0] = 0x9F;
+    UV_BYTES(shape.uv3)[1] = 0x80;
+    brightness = this->shade;
+    shape.flags = 9;
+    vramY = this->vramY;
+    shape.color = brightness | (brightness << 8) | (brightness << 16);
+    shape.tpage = (((vramY & 0x100) >> 4) | 0x27) | ((vramY & 0x200) << 2);
+    shape.clut = ((vramY + 0xFD) << 6) | 0x1C;
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift);
+}
 
 /* The special move 3's spark's destructor. */
 void StingmonSpecial3Spark_destroy(Entity *this, s32 flags) {

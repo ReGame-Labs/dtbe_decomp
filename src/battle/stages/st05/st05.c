@@ -8,6 +8,7 @@
 #include "engine/gfx/look_at.h"
 #include "engine/gfx/prim/alloc_dr_load.h"
 #include "engine/gfx/prim/alloc_dr_mode.h"
+#include "engine/gfx/prim/alloc_line_g2.h"
 #include "engine/gfx/prim/alloc_poly_f3.h"
 #include "engine/gfx/prim/alloc_sprt.h"
 #include "engine/gfx/prim/build_line_g2.h"
@@ -84,7 +85,143 @@ INCLUDE_RODATA("st05/nonmatchings/st05", ST05_SWAYING_SPRITE_SWAYS);
 /* The arena's two collision lines, built by StageVolcano_init from ST05_TERRAIN_LINE_ENDS. */
 TerrainLine ST05_TERRAIN_LINES[2] = { { 0 } };
 
-INCLUDE_ASM("st05/nonmatchings/st05", StageVolcano_init);
+extern const DVECTOR ST05_TERRAIN_LINE_ENDS[2][2];
+extern const RECT ST05_BACKDROP_CLUT_RECTS[2];
+extern const RECT ST05_BACKDROP_IMAGE_RECTS[2];
+extern const RECT ST05_BACKDROP_SPRITE_RECTS[5][2];
+extern const VECTOR ST05_BACKDROP_SPRITE_OFFSETS[5];
+extern const RECT ST05_SWAYING_SPRITE_RECTS[3][2];
+extern const VECTOR ST05_SWAYING_SPRITE_HOMES[3];
+extern const VECTOR ST05_SWAYING_SPRITE_SWAYS[3];
+
+static inline void setOffset(St05OffsetSprite *sprite, const VECTOR *src) {
+    s32 x = src->vx;
+    s32 y = src->vy;
+    s32 z = src->vz;
+
+    sprite->offset.vx = x;
+    sprite->offset.vy = y;
+    sprite->offset.vz = z;
+}
+
+static inline void setPlace(St05SwayingSprite *sprite, const VECTOR *home, const VECTOR *sway) {
+    s32 x = home->vx;
+    s32 y = home->vy;
+    s32 z = home->vz;
+
+    sprite->home.vx = x;
+    sprite->home.vy = y;
+    sprite->home.vz = z;
+    sprite->base.offset.vx = x;
+    sprite->base.offset.vy = y;
+    sprite->base.offset.vz = z;
+    x = sway->vx;
+    y = sway->vy;
+    z = sway->vz;
+    sprite->sway.vx = x;
+    sprite->sway.vy = y;
+    sprite->sway.vz = z;
+}
+
+static inline void setSway(St05SwayingSprite *sprite, const VECTOR *sway) {
+    s32 x = sway->vx;
+    s32 y = sway->vy;
+    s32 z = sway->vz;
+
+    sprite->sway.vx = x;
+    sprite->sway.vy = y;
+    sprite->sway.vz = z;
+}
+
+static inline void setHome(St05SwayingSprite *sprite, const VECTOR *home) {
+    s32 x = home->vx;
+    s32 y = home->vy;
+    s32 z = home->vz;
+
+    sprite->home.vx = x;
+    sprite->home.vy = y;
+    sprite->home.vz = z;
+    sprite->base.offset.vx = x;
+    sprite->base.offset.vy = y;
+    sprite->base.offset.vz = z;
+}
+
+static inline void setHome2(St05SwayingSprite *sprite, const VECTOR *home) {
+    s32 x = home->vx;
+    s32 y = home->vy;
+    s32 z = home->vz;
+
+    sprite->home.vx = x;
+    sprite->home.vy = y;
+    sprite->home.vz = z;
+    x = sprite->home.vx;
+    y = sprite->home.vy;
+    z = sprite->home.vz;
+    sprite->base.offset.vx = x;
+    sprite->base.offset.vy = y;
+    sprite->base.offset.vz = z;
+}
+
+StageVolcano *StageVolcano_init(StageVolcano *this) {
+    TIM_IMAGE tim;
+    St05OffsetSprite *offsetSprite;
+    St05SwayingSprite *swayingSprite;
+    s32 left;
+    s32 i;
+    s32 line;
+
+    Fight_init(&this->base);
+    this->base.vtable = STAGE_VOLCANO_VTABLE;
+    this->collisionLink.link.next = &this->collisionLink.link;
+    this->collisionLink.link.prev = &this->collisionLink.link;
+    spriteInit(&this->backdrop);
+    spriteInit(&this->backdropGlow);
+    for (offsetSprite = this->backdropSprites, left = 4; left != -1; left--, offsetSprite++) {
+        spriteInit(&offsetSprite->sprite);
+    }
+    for (swayingSprite = this->swayingSprites, left = 2; left != -1; left--, swayingSprite++) {
+        spriteInit(&swayingSprite->base.sprite);
+    }
+    for (line = 0; line < 2; line++) {
+        initTerrainLine(&ST05_TERRAIN_LINES[line], &ST05_TERRAIN_LINE_ENDS[line][0], &ST05_TERRAIN_LINE_ENDS[line][1]);
+    }
+    addCollisionLink(&this->collisionLink, (s32 *)ST05_TERRAIN_LINES, 2);
+    tim.mode = 9; /* 8-bit, with a CLUT */
+    tim.crect = (RECT *)&ST05_BACKDROP_CLUT_RECTS[0];
+    tim.prect = (RECT *)&ST05_BACKDROP_IMAGE_RECTS[0];
+    spriteSetTim(&this->backdrop, &tim, 0);
+    this->backdrop.flags |= SPRITE_DITHER;
+    tim.mode = 8; /* 4-bit, with a CLUT */
+    tim.crect = (RECT *)&ST05_BACKDROP_CLUT_RECTS[1];
+    tim.prect = (RECT *)&ST05_BACKDROP_IMAGE_RECTS[1];
+    spriteSetTim(&this->backdropGlow, &tim, 0);
+    this->backdropGlow.flags |= SPRITE_DITHER;
+    this->backdropGlow.x = 0x66;
+    tim.mode = 8;
+    for (i = 0; i < 5; i++) {
+        St05OffsetSprite *sprite;
+
+        tim.crect = (RECT *)&ST05_BACKDROP_SPRITE_RECTS[i][0];
+        tim.prect = (RECT *)&ST05_BACKDROP_SPRITE_RECTS[i][1];
+        sprite = &this->backdropSprites[i];
+        spriteSetTim(&sprite->sprite, &tim, 0);
+        sprite->sprite.flags |= SPRITE_DITHER;
+        setOffset(sprite, &ST05_BACKDROP_SPRITE_OFFSETS[i]);
+    }
+    for (i = 0; i < 3; i++) {
+        St05SwayingSprite *sprite;
+
+        tim.crect = (RECT *)&ST05_SWAYING_SPRITE_RECTS[i][0];
+        tim.prect = (RECT *)&ST05_SWAYING_SPRITE_RECTS[i][1];
+        sprite = &this->swayingSprites[i];
+        spriteSetTim(&sprite->base.sprite, &tim, 0);
+        sprite->base.sprite.flags |= SPRITE_DITHER;
+        setHome2(sprite, &ST05_SWAYING_SPRITE_HOMES[i]);
+        setSway(sprite, &ST05_SWAYING_SPRITE_SWAYS[i]);
+    }
+    this->sound = 0;
+    return this;
+}
 
 /* the background's CLUT: 256 by 1 at (0, 0x1E0) */
 const RECT ST05_BACKGROUND_CLUT_RECT = { 0, 0x1E0, 0x100, 1 };
@@ -189,7 +326,85 @@ void StageVolcano_startRound(StageVolcano *this) {
 }
 
 void StageVolcano_tickScenery(StageVolcano *this);
-INCLUDE_ASM("st05/nonmatchings/st05", StageVolcano_tickScenery);
+extern const VECTOR ST05_ERUPTION_POINTS[6][2];
+struct St05EruptionHit *St05EruptionHit_init(struct St05EruptionHit *this, Fight *stage, Vec3 *position);
+struct St05Ember *St05Ember_init(struct St05Ember *this);
+void st05_startSound(StageVolcano *this);
+void st05_shakeCamera(StageVolcano *this);
+void st05_swaySprites(StageVolcano *this);
+
+static inline s16 st05_getCos(s32 angle) {
+    return COS_SIN_TABLE[angle & 0xFFF].cos;
+}
+
+static inline void st05_setEruptionPoint(StageVolcano *this, s32 i, const VECTOR *src) {
+    s32 x = src->vx;
+    s32 y = src->vy;
+    s32 z = src->vz;
+
+    this->eruptionPoints[i].vx = x;
+    this->eruptionPoints[i].vy = y;
+    this->eruptionPoints[i].vz = z;
+}
+
+static inline void st05_setGlow(u8 *glow, s32 red, s32 green) {
+    glow[0] = red;
+    glow[1] = green;
+}
+
+void StageVolcano_tickScenery(StageVolcano *this) {
+    u8 *glow;
+
+    Fight_tickScenery(&this->base);
+    if (Fight_isPlayHeld(&this->base)) {
+        return;
+    }
+    glow = &this->glowRed;
+    if (this->erupting == 0) {
+        if (this->glowGreen != 0) {
+            this->glowGreen -= 2;
+        } else if (glow[0] != 0) {
+            glow[0] -= 4;
+        }
+        if (glow[0] == 0 && (Fight_random(&this->base) & 0x1FF) == 0) {
+            s32 pair = Fight_random(&this->base) % 6;
+
+            st05_setEruptionPoint(this, 0, &ST05_ERUPTION_POINTS[pair][0]);
+            st05_setEruptionPoint(this, 1, &ST05_ERUPTION_POINTS[pair][1]);
+            this->erupting = 1;
+            this->eruptionTime = 0;
+            st05_startSound(this);
+        }
+    } else {
+        this->riseBoost = 8 - (st05_getCos(this->eruptionTime) >> 9);
+        if (this->eruptionTime <= 0x100) {
+            this->glowRed = this->glowGreen = this->eruptionTime >> 1;
+        } else {
+            this->glowGreen -= 0x10;
+        }
+        if (this->eruptionTime == 0x400) {
+            Fight_addStageEntity(&this->base, NEW_ENTITY(0x94, St05EruptionHit_init, &this->base,
+                                                         (Vec3 *)&this->eruptionPoints[0]));
+        }
+        if (this->eruptionTime == 0xA00) {
+            Fight_addStageEntity(&this->base, NEW_ENTITY(0x94, St05EruptionHit_init, &this->base,
+                                                         (Vec3 *)&this->eruptionPoints[1]));
+        }
+        if (this->eruptionTime >= 0x1000) {
+            this->riseBoost = 0;
+            this->erupting = 0;
+            st05_setGlow(glow, 0x80, 0x80);
+            st05_stopSound(this);
+        }
+        this->eruptionTime += 8;
+    }
+    if ((this->frames & 3) == 0) {
+        Fight_addStageEntity(&this->base, NEW_ENTITY(0x70, St05Ember_init));
+    }
+    st05_shakeCamera(this);
+    st05_swaySprites(this);
+    this->frames++;
+}
 
 /* the stage's steps for one fighter */
 void st05_clampFighterX(StageVolcano *this, Fighter *fighter);
@@ -325,7 +540,58 @@ void StageVolcano_drawWorld(void *this) {
 }
 
 void StageVolcano_lightFighter(StageVolcano *this, Fighter *fighter);
-INCLUDE_ASM("st05/nonmatchings/st05", StageVolcano_lightFighter);
+static inline s32 st05_clampBetween(s32 value, s32 low, const s32 high) {
+    if (value < low) {
+        value = low;
+    } else if (value > high) {
+        value = high;
+    }
+    return value;
+}
+static inline s32 st05_dim(s32 value, s32 level) {
+    return value - ((value * level) >> 12);
+}
+void StageVolcano_lightFighter(StageVolcano *this, Fighter *fighter) {
+    s32 wave;
+    s32 level;
+    s32 x;
+    VECTOR color;
+    VECTOR light;
+    VECTOR back;
+    VECTOR direction;
+
+    Fight_lightFighter(&this->base, fighter);
+    if (Fight_isContinueShown(&this->base)) {
+        return;
+    }
+    wave = COS_SIN_TABLE[(this->frames << 6) & 0xFFF].sin >> 2;
+    level = -fighter->position.vy >> 7;
+    x = fighter->position.vx >> 8;
+    x = x < -0x1000 ? -0x1000 : x > 0x1000 ? 0x1000 : x;
+    level = level < 0 ? 0 : level > 0x1000 ? 0x1000 : level;
+    memset(&color, 0, sizeof(color));
+    color.vx = level;
+    color.vy = level;
+    color.vz = level;
+    memset(&light, 0, sizeof(light));
+    light.vx = st05_dim(0x1000, level);
+    light.vy = st05_dim(wave + 0xC00, level);
+    light.vz = st05_dim(wave + 0x600, level);
+    memset(&back, 0, sizeof(back));
+    back.vx = 0x800;
+    back.vy = (level >> 2) + 0x400;
+    back.vz = level >> 1;
+    memset(&direction, 0, sizeof(direction));
+    direction.vx = x;
+    direction.vy = -0x400;
+    direction.vz = 0x400;
+    lightsSetColor0(&fighter->lights, &color);
+    lightsSetColor1(&fighter->lights, &light);
+    lightsSetColor2(&fighter->lights, &light);
+    lightsSetBackColor(&fighter->lights, &back);
+    lightsSetDirection1(&fighter->lights, &direction);
+    lightsSetDirection2(&fighter->lights, &direction);
+}
 
 /* The stage's override of Fight_updateCamera: the base update, then keeps the eye at y -0x300 or above it (lower
  * y), copying it into the LookAt when it moves it. The match depends on the eye read into locals before the copy
@@ -445,7 +711,58 @@ void st05_drawBackdrop(StageVolcano *this, u_long *ot, s32 y) {
 
 INCLUDE_RODATA("st05/nonmatchings/st05", D_800D3A7C);
 
-INCLUDE_ASM("st05/nonmatchings/st05", func_800D4E04);
+typedef struct St05BackdropLine {
+    /* 0x0 */ s16 x;
+    /* 0x2 */ s16 y;
+    /* 0x4 */ s16 width;
+    /* 0x6 */ s16 step;
+} St05BackdropLine;
+
+extern const St05BackdropLine D_800D3A7C[4];
+
+static inline const St05BackdropLine *getLine(const St05BackdropLine *lines, s32 i) {
+    return lines + i;
+}
+
+void func_800D4E04(StageVolcano *this, u_long *ot, s32 y) {
+    s32 i;
+    s32 top = y;
+
+    for (i = 0; i < 4; i++) {
+        const St05BackdropLine *line = getLine(D_800D3A7C, i);
+        s16 progress = (this->frames >> 2) % line->width;
+        s16 left = line->x;
+        s16 right = left + line->width;
+        s16 lineY = line->y + top;
+        LINE_G2 *head = allocLineG2();
+        LINE_G2 *tail = allocLineG2();
+        s32 level;
+
+        setRGB0(head, 0, 0, 0);
+        setRGB0(tail, 0, 0, 0);
+        level = (line->width - progress) * 0xF0 / line->width;
+        if (i & 2) {
+            setRGB1(head, 0, 0xF0, 0xFF);
+            setRGB1(tail, 0, level, level);
+        } else {
+            setRGB1(head, 0xFF, 0xF0, 0);
+            setRGB1(tail, level, level, 0);
+        }
+        if (line->step > 0) {
+            s16 middle = left + progress;
+
+            setXY2(head, left, lineY, middle, lineY);
+            setXY2(tail, middle, lineY, right, lineY);
+        } else {
+            s16 middle = right - progress;
+
+            setXY2(head, right, lineY, middle, lineY);
+            setXY2(tail, middle, lineY, left, lineY);
+        }
+        AddPrim(ot, head);
+        AddPrim(ot, tail);
+    }
+}
 
 const RECT ST05_PULSING_CLUT_RECTS[5] = {
     { 0x20D, 0xE8, 3, 1 },

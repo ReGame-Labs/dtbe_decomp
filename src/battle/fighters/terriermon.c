@@ -9,8 +9,26 @@
 #include "engine/gfx/camera.h"
 #include "engine/gfx/prim_buffer.h"
 #include "engine/gfx/prim/build_line_g2.h"
+#include "engine/gfx/scene_graph.h"
+#include "engine/math/block_copy.h"
+
+/* transformGetWorld of a scene object's transform, inline. The match depends on the parent being read through object
+ * and the rest through transform. */
+static inline MATRIX *getWorldMatrix(SceneObject *object) {
+    Transform *transform = &object->transform;
+
+    if (transform->valid) {
+        return &transform->world;
+    }
+    if (object->transform.parent == NULL || object->transform.parent == transform) {
+        return copyMatrix(&transform->world, &transform->local.m);
+    }
+    transform->valid = 1;
+    return matrixMul(&transform->world, transformGetWorld(object->transform.parent), &transform->local.m);
+}
 
 void Terriermon_spawnSpecial2Effect(Fighter *this);
+Model *Fighter_getModel(Fighter *this);
 struct TerriermonSpecial2Hitbox *TerriermonSpecial2Hitbox_init(struct TerriermonSpecial2Hitbox *this,
                                                                Terriermon *owner, VECTOR *pos, Fight *list, u32 damage);
 TerriermonSpecial1Effect *TerriermonSpecial1Effect_init(TerriermonSpecial1Effect *this, Fighter *arg);
@@ -701,17 +719,6 @@ typedef struct TerriermonSpecial2Effect {
     /* 0x11C */ u16 vramY;
 } TerriermonSpecial2Effect;
 
-INCLUDE_ASM("game/nonmatchings/fighters/terriermon", TerriermonSpecial2Effect_init);
-
-/* The special move 2 effect's destructor. */
-void TerriermonSpecial2Effect_destroy(Entity *this, s32 flags) {
-    this->vtable = &TERRIERMON_SPECIAL2_EFFECT_VTABLE.entries;
-    entityDestroy(this, 0);
-    if (flags & DESTROY_FREE) {
-        entityOperatorDelete(this);
-    }
-}
-
 /* Sets one of the effect's rings (the match depends on the stores going through the ring's address). */
 static inline void setRing(VECTOR *ring, s32 x, s32 y, s32 z) {
     ring->vx = x;
@@ -724,6 +731,45 @@ static inline void setBandPoint(SVECTOR *point, s16 x, s16 y, s16 z) {
     point->vx = x;
     point->vy = y;
     point->vz = z;
+}
+
+/* Builds the special move 2's effect for fighter: its model's world matrix, its fields and its rings and band
+ * cleared. */
+Entity *TerriermonSpecial2Effect_init(Entity *entity, Fighter *fighter) {
+    TerriermonSpecial2Effect *this = (TerriermonSpecial2Effect *)entity;
+    Model *model;
+    s32 i;
+
+    entityInit(&this->entity, 0);
+    this->entity.vtable = &TERRIERMON_SPECIAL2_EFFECT_VTABLE.entries;
+    this->fighter = fighter;
+    model = Fighter_getModel(fighter);
+    copyMatrix(&this->matrix, getWorldMatrix(&model->group.object));
+    this->velocityY = 0;
+    this->angle = 0;
+    this->shade = 0xFF;
+    this->frames = 0;
+    this->vramY = Fighter_getVramY(fighter);
+    this->position.vx = 0;
+    this->position.vy = 0;
+    this->position.vz = 0;
+    for (i = 0; i < 4; i++) {
+        setRing(&this->rings[i], 0, 0, 0);
+    }
+    for (i = 0; i < 8; i++) {
+        setBandPoint(&this->band[i][0], 0, 0, 0);
+        setBandPoint(&this->band[i][1], 0, 0, 0);
+    }
+    return entity;
+}
+
+/* The special move 2 effect's destructor. */
+void TerriermonSpecial2Effect_destroy(Entity *this, s32 flags) {
+    this->vtable = &TERRIERMON_SPECIAL2_EFFECT_VTABLE.entries;
+    entityDestroy(this, 0);
+    if (flags & DESTROY_FREE) {
+        entityOperatorDelete(this);
+    }
 }
 
 /* The special move 2 effect's tick: the ring grows by 0x20 and rises, the newest ring is stored and the band rebuilt
@@ -762,8 +808,60 @@ void TerriermonSpecial2Effect_tick(Entity *entity) {
     }
 }
 
-void TerriermonSpecial2Effect_draw(TerriermonSpecial2Effect *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/terriermon", TerriermonSpecial2Effect_draw);
+/* Draws the special move 2's effect: 8 quads around the band, each from a step's first point to the next step's two
+ * points and the second point of the step after, black at the start and the shade at the end. */
+void TerriermonSpecial2Effect_draw(TerriermonSpecial2Effect *this, Camera *camera) {
+    MATRIX m;
+    PolyGT4Shape shape;
+    u_long *ot;
+    s32 shift;
+    u8 *packet;
+    s32 i;
+    s32 next;
+    s32 after;
+    s32 vramY;
+    s32 shade;
+    s32 half;
+
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    shift = camera->zShift;
+    m = *getWorldMatrix(&Fighter_getModel(this->fighter)->group.object);
+    matrixRotateY(&m, this->angle);
+    setModelMatrix(&m);
+    shape.u1 = shape.u3 = 0x1F;
+    shape.u0 = shape.u2 = 0;
+    shape.v0 = shape.v1 = 0;
+    shape.v2 = shape.v3 = 0x3F;
+    shape.colors[0] = shape.colors[1] = 0;
+    shape.flags = 9;
+    shade = this->shade;
+    vramY = this->vramY;
+    /* The match depends on the color being built in these steps: the chain sets the end colors in the
+     * order the game's compiler stores them. */
+    half = shade >> 1;
+    shape.colors[2] = shape.colors[3] = (shade << 8);
+    shape.colors[2] |= half << 16;
+    shape.colors[2] = shape.colors[3] = shape.colors[2];
+    shape.clut = getClut(0x1C0, vramY + 0xFF);
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
+    for (i = 0; i < 8; i++) {
+        next = i + 1;
+        after = i + 2;
+        if (next >= 8) {
+            next -= 8;
+        }
+        if (after >= 8) {
+            after -= 8;
+        }
+        shape.corners[0] = &this->band[i][0];
+        shape.corners[1] = &this->band[next][0];
+        shape.corners[2] = &this->band[next][1];
+        shape.corners[3] = &this->band[after][1];
+        packet = buildPolyGT4(&shape, packet, ot, shift);
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* The projectile's destructor, a copy of Projectile's (game has 11 identical ones). */
 void TerriermonSpecial1Projectile_destroy(UnkPartsEntity38 *this, s32 flags) {

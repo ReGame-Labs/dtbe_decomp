@@ -1,7 +1,11 @@
 #include "common.h"
 #include "engine/game/sequencer.h"
+#include "engine/cd/file_load.h"
 #include "engine/debug/system_menu.h"
 #include "engine/game/game_state.h"
+#include "engine/game/loading_screen.h"
+#include "engine/gfx/display.h"
+#include "engine/gfx/fade.h"
 #include "engine/pad/pad.h"
 #include "engine/sound/sound_control.h"
 #include "engine/system/handle_table.h"
@@ -9,6 +13,7 @@
 #include "engine/system/thread.h"
 #include "engine/task/task.h"
 #include "libetc.h"
+#include "stdio.h"
 #include "vtable.h"
 #include "overlay.h"
 
@@ -331,17 +336,70 @@ void appSequencerRunRandomFights(AppSequencer *this) {
 }
 
 /* Runs a scene: loads its overlay, behind the loading screen when asked,
- * waits for its task to end and returns SYSTEM_CONTEXT.sceneResult. The game keeps the path buffer and the loading
- * screen, locals of two different blocks, in one stack slot, which g++ does
- * and gcc does not. Under cc1plus the C matches whole: a counter declared in
- * each for (the loading screen's counts 3 down to 0), and scene's handle
- * stored before schedulerInsertTask, each `display` in a block of its own.
- * The whole file comes out of g++ as a class AppSequencer : Task (Init its
- * constructor, the others inline members under #pragma interface, written
- * after the vtable in the game's order) but for its destructor: only a
- * synthesized one leaves out the vtable store, as the game's does, and g++
- * writes that one right after the vtable, where the game has it last. */
-INCLUDE_ASM("main/nonmatchings/game/sequencer", appSequencerRunScene);
+ * waits for its task to end and returns SYSTEM_CONTEXT.sceneResult. The path
+ * buffer and the loading screen are locals of two blocks that do not overlap,
+ * and cc1 gives them the same stack slot. A counter declared in each block
+ * gives the game's loops (the loading screen's counts 3 down to 0), and each
+ * `display` is in a block of its own. */
+s32 appSequencerRunScene(AppSequencer *this, Task *(*create)(void), char *overlay, s32 loading) {
+    char path[64];
+    Task *task;
+
+    if (overlay != NULL) {
+        sprintf(path, OVERLAY_PATH_FORMAT, overlay);
+        loadCompressedFileInto(OVERLAY_MEMORY, path);
+    }
+    padManagerSetRepeat(PAD_MANAGER_INSTANCE, 0x10, 2);
+    {
+        Display *display = CURRENT_DISPLAY;
+
+        displaySetSize(display, 0x140, 0xF0);
+        displaySetVsyncMode(display, 1);
+        displaySetClearColor(display, 0, 0, 0);
+        displayDisable(display, 1);
+        displayEnable(display, 0);
+    }
+    fadeControlFadeIn(&FADE_CONTROL, 0);
+    if (loading) {
+        s32 i;
+
+        loadingScreenInit((LoadingScreen *)path);
+        for (i = 3; i != 0; i--) {
+            loadingScreenUpdate((LoadingScreen *)path);
+            threadSwitchBack(&this->thread, 0);
+        }
+    }
+    SYSTEM_CONTEXT.sceneResult = 0;
+    task = create();
+    this->scene = task->handle;
+    schedulerInsertTask(this->task.scheduler, task);
+    while (handleTableGet(TASK_HANDLES, this->scene) != NULL) {
+        threadSwitchBack(&this->thread, 0);
+    }
+    this->scene = 0;
+    {
+        s32 i;
+
+        for (i = 3; i >= 0; i--) {
+            threadSwitchBack(&this->thread, 0);
+        }
+    }
+    {
+        Display *display = CURRENT_DISPLAY;
+
+        displaySetSize(display, 0x100, 0xF0);
+        displaySetClearColor(display, 0, 0, 0);
+        displayEnable(display, 0);
+    }
+    {
+        s32 i;
+
+        for (i = 3; i >= 0; i--) {
+            threadSwitchBack(&this->thread, 0);
+        }
+    }
+    return SYSTEM_CONTEXT.sceneResult;
+}
 
 /* The update of the sequencer task: resets the game on L1 R1 Select Start.
  * Once killed, it only forgets its scene when the scene's task is gone; else

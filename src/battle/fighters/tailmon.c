@@ -613,8 +613,87 @@ void TailmonSpecial1Hitbox_hit(TailmonSpecial1Hitbox *this, CollisionSphere *sum
     entityDelete(&this->entity);
 }
 
-void TailmonSpecial1Hitbox_draw(TailmonSpecial1Hitbox *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/tailmon", TailmonSpecial1Hitbox_draw);
+/* Copies src to dst as vecCopy does: the three words read before any is stored. */
+static inline void copyVec3(Vec3 *dst, Vec3 *src) {
+    s32 x = src->vx;
+    s32 y = src->vy;
+    s32 z = src->vz;
+
+    dst->vx = x;
+    dst->vy = y;
+    dst->vz = z;
+}
+
+void TailmonSpecial1Hitbox_draw(TailmonSpecial1Hitbox *this, Camera *camera) {
+    MatrixWords m;
+    Vec3 pos;
+    PolyFT4Shape shape;
+    PolyFT4Shape *shp;
+    MATRIX *mat;
+    s32 i;
+    s32 j;
+    Camera *cam = camera;
+
+    shape.flags = 0;
+    for (i = 0; i < this->trailCount; i++) {
+        if (this->trailKinds[i] == 3) {
+            continue;
+        }
+        copyVec3(&pos, (Vec3 *)&this->trails[i]);
+        for (j = 0; j < 2; j++) {
+            u8 c;
+            u16 vramY;
+            s32 col;
+            s32 color;
+            s32 tpage;
+            u16 clt;
+            s32 vy;
+            s32 u0;
+            s32 scale;
+
+            mat = &m.m;
+            scale = this->trailScales[i] & 0xFFFF;
+            pos.vz = (j << 8) - 0x80;
+            m.words[1] = 0;
+            m.words[3] = 0;
+            m.words[0] = scale;
+            m.words[2] = scale;
+            m.words[4] = scale;
+            m.words[5] = pos.vx;
+            m.words[6] = pos.vy;
+            m.words[7] = pos.vz;
+            setModelMatrix(mat);
+            shape.corners[0] = &this->corners[0];
+            shape.corners[1] = &this->corners[1];
+            shape.corners[2] = &this->corners[2];
+            shape.corners[3] = &this->corners[3];
+            col = this->trailColors[i];
+            c = col;
+            color = c;
+            color |= c << 8;
+            color |= c << 16;
+            shape.color = color;
+            UV_BYTES(shape.uv0)[0] = 0;
+            UV_BYTES(shape.uv0)[1] = 0;
+            u0 = 0x2F;
+            UV_BYTES(shape.uv1)[0] = u0;
+            UV_BYTES(shape.uv1)[1] = 0;
+            UV_BYTES(shape.uv2)[0] = 0;
+            UV_BYTES(shape.uv2)[1] = 0x3F;
+            UV_BYTES(shape.uv3)[0] = 0x2F;
+            UV_BYTES(shape.uv3)[1] = 0x3F;
+            vy = this->vramY;
+            vramY = vy;
+            tpage = (((vramY & 0x100) >> 4) | 0x27) | ((vramY & 0x200) << 2);
+            shape.tpage = tpage;
+            clt = ((vramY + 0x7F) << 6) | 0x1C;
+            shape.clut = clt;
+            shape.flags = (shape.flags & ~3) | 9;
+            shp = &shape;
+            PRIM_BUFFER_FREE = buildPolyFT4(shp, PRIM_BUFFER_FREE, cam->ot.slots, cam->zShift);
+        }
+    }
+}
 
 /* The special move 1's effect, made for a character at a position. */
 typedef struct TailmonSpecial1Effect {

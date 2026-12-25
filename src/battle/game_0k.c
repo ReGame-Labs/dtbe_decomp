@@ -8,22 +8,28 @@
 #include "engine/gfx/prim/alloc_dr_mode.h"
 #include "engine/gfx/prim/alloc_poly_ft4.h"
 #include "engine/gfx/prim/alloc_sprt.h"
+#include "engine/gfx/prim/build_line_f3.h"
+#include "engine/gfx/prim/build_poly_f3.h"
+#include "engine/gfx/prim_buffer.h"
+#include "engine/math/block_copy.h"
 #include "engine/math/sin_cos.h"
+#include "gte.h"
 #include "engine/sound/sound_control.h"
 #include "engine/text/font.h"
 #include "stdio.h"
 
-extern EntityVtable D_8006E014;
-extern EntityVtable CONFETTI_VTABLE;
-extern EntityVtable RACE_COUNT_BOARD_VTABLE;
-extern EntityVtable BONUS_SCORE_BOARD_VTABLE;
-extern EntityVtable BONUS_MARKS_VTABLE;
-extern EntityVtable BONUS_TIMER_VTABLE;
-extern EntityVtable RACE_GAUGES_VTABLE;
-extern EntityVtable BONUS_GAUGES_VTABLE;
-extern VtableEntry BONUS_FIGHT_VTABLE[];
-extern u8 STR_FORMAT_6D[];
-extern u8 STR_FORMAT_3D[]; /* "%03d" */
+extern const EntityVtableData D_8006E014;
+extern const EntityVtableData CONFETTI_VTABLE;
+extern const EntityVtableData RACE_COUNT_BOARD_VTABLE;
+extern const EntityVtableData BONUS_SCORE_BOARD_VTABLE;
+extern const EntityVtableData BONUS_MARKS_VTABLE;
+extern const EntityVtableData BONUS_TIMER_VTABLE;
+extern const EntityVtableData RACE_GAUGES_VTABLE;
+extern const EntityVtableData BONUS_GAUGES_VTABLE;
+extern const VtableEntry BONUS_FIGHT_VTABLE[];
+extern const char STR_FORMAT_6D[];
+extern const char STR_FORMAT_3D[]; /* "%03d" */
+extern const u32 D_8006DFE4[4];
 
 /* A bonus HUD entity that draws from its fight: the gauges (BonusGauges, RaceGauges) and the timer (BonusTimer) that
  * BonusFight_spawnModeHud and BonusFight_spawnTimer make. */
@@ -303,9 +309,11 @@ Entity *bonusShowWinner(Fight *fight, s32 side) {
     return entity;
 }
 
-INCLUDE_RODATA("game/nonmatchings/game_0k", D_8006DF5C);
-
-extern s16 D_8006DF5C[]; /* by character: the clip BonusFight_holdFighter plays (5 for every one) */
+/* by character: the clip BonusFight_holdFighter plays (5 for every one) */
+const s16 D_8006DF5C[] = {
+    5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,
+    5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,
+};
 
 /* Holds the side's fighter where it stands (BonusFight_tick keeps it at holdPos until the clip ends) and plays its
  * character's clip of D_8006DF5C once. */
@@ -422,24 +430,165 @@ void BonusFight_spawnTimer(Fight *this) {
     }
 }
 
+/* A node's turn: about x, then about z (BonusFight_animateNodes), by its kind (BonusFight_initNodes). */
+typedef struct BonusFightNodeTurn {
+    /* 0x0 */ s32 angleX;
+    /* 0x4 */ s32 unk4;
+    /* 0x8 */ s32 angleZ;
+    /* 0xC */ s32 unkC;
+} BonusFightNodeTurn;
+
+/* The nodes' part of BonusFight.unkDAC: where each one is, where it starts and how it turns. */
+typedef struct BonusFightNodes {
+    /* 0x000 */ u8 unk000[0xD38];
+    /* 0xD38 */ s32 nodes[8];
+    /* 0xD58 */ u8 unkD58[0xDA8 - 0xD58];
+    /* 0xDA8 */ MeshScene *meshScene;
+    /* 0xDAC */ VECTOR places[8];
+    /* 0xE2C */ VECTOR starts[8];
+    /* 0xEAC */ BonusFightNodeTurn turns[8];
+} BonusFightNodes;
+
 /* Sets up the round's 8 nodes: keeps each one's place from its mesh scene matrix (meshSceneGetLocalMatrix), gives
  * some a random turn (Fight_random, by node), and adds the ring entity of D_8006E014 as a stage entity. */
-INCLUDE_ASM("game/nonmatchings/game_0k", BonusFight_initNodes);
+/* copy32BytesLocal into a local, the destination's pointer declared before the source's: the declaration order
+ * gives BonusFight_initNodes the game's destination in $t0 and the offset in $a3. */
+#define copyMatrixLocal(dst, src) \
+    ({ \
+        long w0_, w1_, w2_, w3_; \
+        long *dst_ = (long *)(dst); \
+        long *src_ = (long *)(src); \
+        __asm__ volatile("lw %0, 0(%4); lw %1, 4(%4); lw %2, 8(%4); lw %3, 12(%4)" \
+                         : "=&r"(w0_), "=&r"(w1_), "=&r"(w2_), "=&r"(w3_) \
+                         : "r"(src_)); \
+        __asm__ volatile("sw %0, 0(%5); sw %1, 4(%5); sw %2, 8(%5); sw %3, 12(%5); " \
+                         "lw %0, 16(%4); lw %1, 20(%4); lw %2, 24(%4); lw %3, 28(%4); " \
+                         "sw %0, 16(%5); sw %1, 20(%5); sw %2, 24(%5); sw %3, 28(%5)" \
+                         : \
+                         : "r"(w0_), "r"(w1_), "r"(w2_), "r"(w3_), "r"(src_), "r"(dst_)); \
+    })
 
-/* Turns the 8 nodes a step each frame, through their mesh scene matrices (meshSceneSetLocalMatrix). */
-INCLUDE_ASM("game/nonmatchings/game_0k", BonusFight_animateNodes);
+static inline void clearTurn(BonusFightNodeTurn *turn) {
+    turn->angleX = 0;
+    turn->unk4 = 0;
+    turn->angleZ = 0;
+    turn->unkC = 0;
+}
+
+void BonusFight_initNodes(BonusFight *this) {
+    BonusFightNodes *nodes = (BonusFightNodes *)this;
+    Entity *entity;
+    s32 i;
+
+    for (i = 0; i < 8; i++) {
+        MATRIX m;
+        s32 x, y, z;
+        s32 offset;
+
+        copyMatrixLocal(&m, meshSceneGetLocalMatrix(this->meshScene, this->nodes[i]));
+        offset = i * 16;
+        x = m.t[0];
+        y = m.t[1];
+        z = m.t[2];
+        nodes->places[i].vx = x;
+        nodes->starts[i].vx = x;
+        nodes->places[i].vy = y;
+        nodes->starts[i].vy = y;
+        nodes->places[i].vz = z;
+        nodes->starts[i].vz = z;
+        {
+            clearTurn((BonusFightNodeTurn *)(offset + (u32)this + 0xEAC));
+
+            switch (i) {
+            case 0:
+            case 1:
+            case 7:
+                nodes->turns[i].angleZ = Fight_random(this);
+                break;
+            case 3:
+            case 4:
+            case 5:
+            case 6:
+                nodes->turns[i].angleZ = Fight_random(this);
+                nodes->turns[i].angleX = Fight_random(this);
+                break;
+            }
+        }
+    }
+    entity = NEW_ENTITY(0xE0, func_800D2E98, this, 2);
+    if (entity != NULL) {
+        Fight_addStageEntity(this, entity);
+    }
+}
+
+/* Turns the 8 nodes a step each frame, through their mesh scene matrices (meshSceneSetLocalMatrix).
+ * The match depends on copy32BytesLocal for the copy of the node's matrix (the game's four loads then four stores,
+ * which gcc 2.95.2 never emits from a struct assignment) and on each turn counted up in place before it is read
+ * into the angle (the other way round gives the loaded value $v1 and the address $v0). */
+void BonusFight_animateNodes(BonusFight *this) {
+    BonusFightNodes *nodes = (BonusFightNodes *)this;
+    s32 i;
+
+    for (i = 0; i < 8; i++) {
+        MatrixWords m;
+        s32 angle;
+
+        copy32BytesLocal(&m, meshSceneGetLocalMatrix(this->meshScene, this->nodes[i]));
+        m.words[0] = 0x1000;
+        m.words[1] = 0;
+        m.words[2] = 0x1000;
+        m.words[3] = 0;
+        m.words[4] = 0x1000;
+        m.words[5] = 0;
+        m.words[6] = 0;
+        m.words[7] = 0;
+        switch (i) {
+        case 0:
+        case 1:
+        case 7:
+            nodes->turns[i].angleZ += 0x10;
+            angle = nodes->turns[i].angleZ;
+            matrixRotateZ(&m.m, angle);
+            m.m.t[0] = nodes->starts[i].vx;
+            m.m.t[1] = nodes->starts[i].vy;
+            m.m.t[2] = nodes->starts[i].vz;
+            break;
+        case 2:
+            nodes->turns[i].angleZ += 8;
+            angle = nodes->turns[i].angleZ;
+            matrixRotateZ(&m.m, angle);
+            m.m.t[0] = nodes->starts[i].vx;
+            m.m.t[1] = nodes->starts[i].vy;
+            m.m.t[2] = nodes->starts[i].vz;
+            break;
+        case 3:
+        case 4:
+        case 5:
+        case 6:
+            nodes->turns[i].angleZ += 0x10;
+            nodes->turns[i].angleX += 0x10;
+            matrixRotateZ(&m.m, nodes->turns[i].angleZ);
+            matrixRotateX(&m.m, nodes->turns[i].angleX);
+            m.m.t[0] = nodes->starts[i].vx;
+            m.m.t[1] = nodes->starts[i].vy;
+            m.m.t[2] = nodes->starts[i].vz;
+            break;
+        }
+        meshSceneSetLocalMatrix(this->meshScene, &m.m, this->nodes[i]);
+    }
+}
 
 /* Constructs the gauges of modes 0 and 2 for the fight. */
 BonusHud *BonusGauges_init(BonusHud *this, Fight *fight) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &BONUS_GAUGES_VTABLE;
+    this->entity.vtable = &BONUS_GAUGES_VTABLE.entries;
     this->fight = fight;
     return this;
 }
 
 /* Destroys the gauges of modes 0 and 2. */
 void BonusGauges_destroy(Entity *this, s32 flags) {
-    this->vtable = &BONUS_GAUGES_VTABLE;
+    this->vtable = &BONUS_GAUGES_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -521,14 +670,14 @@ void BonusGauges_draw(BonusHud *this, Camera *camera) {
 /* Constructs the evolution race's gauges for the fight. */
 BonusHud *RaceGauges_init(BonusHud *this, Fight *fight) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &RACE_GAUGES_VTABLE;
+    this->entity.vtable = &RACE_GAUGES_VTABLE.entries;
     this->fight = fight;
     return this;
 }
 
 /* Destroys the evolution race's gauges. */
 void RaceGauges_destroy(Entity *this, s32 flags) {
-    this->vtable = &RACE_GAUGES_VTABLE;
+    this->vtable = &RACE_GAUGES_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -600,7 +749,7 @@ void RaceGauges_draw(BonusHud *this, Camera *camera) {
 /* Constructs mode 0's marks board for the fight. */
 BonusMarks *BonusMarks_init(BonusMarks *this, Fight *fight) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &BONUS_MARKS_VTABLE;
+    this->entity.vtable = &BONUS_MARKS_VTABLE.entries;
     this->fight = fight;
     this->frames = 0;
     return this;
@@ -608,7 +757,7 @@ BonusMarks *BonusMarks_init(BonusMarks *this, Fight *fight) {
 
 /* Destroys the marks board. */
 void BonusMarks_destroy(Entity *this, s32 flags) {
-    this->vtable = &BONUS_MARKS_VTABLE;
+    this->vtable = &BONUS_MARKS_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -678,7 +827,7 @@ void BonusMarks_draw(BonusMarks *this, Camera *camera) {
 /* Constructs mode 2's (st09) score board for owner: copies the 16-color palettes at x 640, y 245 and 244 of VRAM. */
 BonusBoard *BonusScoreBoard_init(BonusBoard *this, Fight *owner) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &BONUS_SCORE_BOARD_VTABLE;
+    this->entity.vtable = &BONUS_SCORE_BOARD_VTABLE.entries;
     this->owner = owner;
     this->frame = 0;
     this->clutRects[0].x = 0x280;
@@ -696,7 +845,7 @@ BonusBoard *BonusScoreBoard_init(BonusBoard *this, Fight *owner) {
 
 /* Destroys the score board. */
 void BonusScoreBoard_destroy(Entity *this, s32 flags) {
-    this->vtable = &BONUS_SCORE_BOARD_VTABLE;
+    this->vtable = &BONUS_SCORE_BOARD_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -713,7 +862,8 @@ static inline BonusFight *paletteOwner(BonusBoard *this) {
 #define TEXT_SET_UNK18(printer, value) \
     (printer).printer.vtable->unk18.func((u8 *)&(printer) + (printer).printer.vtable->unk18.delta, value)
 
-INCLUDE_RODATA("game/nonmatchings/game_0k", STR_FORMAT_6D);
+/* "%06d", the score board's format */
+const char STR_FORMAT_6D[] = "%06d";
 
 /* Draws mode 2's (st09) score board: unless the HUD is hidden, prints the two sides' scores (shadowed); once it is
  * hidden, pulses entries 7 and 8 of the leading side's palette; then draws two 120 by 24 sprites of the
@@ -806,7 +956,7 @@ void BonusScoreBoard_draw(BonusBoard *this, Camera *camera) {
 /* Constructs mode 1's (st08) count board for owner: copies the 16-color palettes at x 640, y 250 and 248 of VRAM. */
 BonusBoard *RaceCountBoard_init(BonusBoard *this, Fight *owner) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &RACE_COUNT_BOARD_VTABLE;
+    this->entity.vtable = &RACE_COUNT_BOARD_VTABLE.entries;
     this->owner = owner;
     this->frame = 0;
     this->clutRects[0].x = 0x280;
@@ -824,14 +974,15 @@ BonusBoard *RaceCountBoard_init(BonusBoard *this, Fight *owner) {
 
 /* Destroys the count board. */
 void RaceCountBoard_destroy(Entity *this, s32 flags) {
-    this->vtable = &RACE_COUNT_BOARD_VTABLE;
+    this->vtable = &RACE_COUNT_BOARD_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/game_0k", STR_FORMAT_3D);
+/* "%03d", the count board's format */
+const char STR_FORMAT_3D[] = "%03d";
 
 /* Draws mode 1's (st08) count board: unless the HUD is hidden, prints the two sides' counts (shadowed), pulses
  * entries 7 and 8 of the palette of a side whose count is 0, and draws two 96 by 24 sprites of the palettes. */
@@ -920,14 +1071,14 @@ void RaceCountBoard_draw(BonusBoard *this, Camera *camera) {
 /* Constructs the bonus game's timer, which prints the fight's seconds left. */
 BonusHud *BonusTimer_init(BonusHud *this, Fight *fight) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &BONUS_TIMER_VTABLE;
+    this->entity.vtable = &BONUS_TIMER_VTABLE.entries;
     this->fight = fight;
     return this;
 }
 
 /* Destroys the bonus game's timer. */
 void BonusTimer_destroy(Entity *this, s32 flags) {
-    this->vtable = &BONUS_TIMER_VTABLE;
+    this->vtable = &BONUS_TIMER_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -999,7 +1150,7 @@ Confetti *Confetti_init(Confetti *this, Fight *scene, Vec3 *origin) {
     s32 i;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &CONFETTI_VTABLE;
+    this->entity.vtable = &CONFETTI_VTABLE.entries;
     this->scene = scene;
     x = origin->vx;
     y = origin->vy;
@@ -1034,7 +1185,7 @@ Confetti *Confetti_init(Confetti *this, Fight *scene, Vec3 *origin) {
 
 /* Destroys the confetti. */
 void Confetti_destroy(Entity *this, s32 flags) {
-    this->vtable = &CONFETTI_VTABLE;
+    this->vtable = &CONFETTI_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1069,9 +1220,86 @@ void Confetti_tick(Confetti *this) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/game_0k", D_8006DFE4);
+/* the confetti's four colors */
+const u32 D_8006DFE4[4] = { 0x00FF80FF, 0x0080FFFF, 0x008080FF, 0x00FFFF80 };
 
-INCLUDE_ASM("game/nonmatchings/game_0k", Confetti_draw);
+/* A flat triangle: its flags, the three corners it projects and its color. */
+typedef struct PolyF3Shape {
+    /* 0x00 */ u32 flags;
+    /* 0x04 */ SVECTOR *corners[3];
+    /* 0x10 */ u32 color;
+} PolyF3Shape;
+
+/* Sets a matrix's translation t to v. */
+static inline void setTranslation(long *t, Vec3 *v) {
+    s32 x = v->vx;
+    s32 y = v->vy;
+    s32 z = v->vz;
+
+    t[0] = x;
+    t[1] = y;
+    t[2] = z;
+}
+
+/* The confetti's draw: each of the 128 pieces is a triangle turned about z then x by its angle (twice for x),
+ * placed at its position and colored from the four-color palette; after them the ground triangle under the
+ * winner. mat is set to &m.m again before the after-loop setModelMatrix: the extra move gives the four spilled
+ * base addresses the slots the game uses. */
+void Confetti_draw(Confetti *this, Camera *camera) {
+    MatrixWords m;
+    u32 palette[4] = { D_8006DFE4[0], D_8006DFE4[1], D_8006DFE4[2], D_8006DFE4[3] };
+    PolyF3Shape shape;
+    PolyG3Shape ground;
+    u8 *packet;
+    u_long *ot;
+    s32 zShift;
+    s32 i;
+    MATRIX *mat;
+
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    shape.flags = 0;
+    shape.corners[0] = &this->shape[0];
+    shape.corners[1] = &this->shape[1];
+    shape.corners[2] = &this->shape[2];
+    for (i = 0; i < 128; i++) {
+        mat = &m.m;
+        shape.color = palette[this->colors[i]];
+        m.words[0] = 0x1000;
+        m.words[1] = 0;
+        m.words[2] = 0x1000;
+        m.words[3] = 0;
+        m.words[4] = 0x1000;
+        m.words[5] = 0;
+        m.words[6] = 0;
+        m.words[7] = 0;
+        matrixRotateZ(mat, this->angles[i]);
+        matrixRotateX(mat, this->angles[i] * 2);
+        setTranslation(m.m.t, (Vec3 *)&this->positions[i]);
+        setModelMatrixAndLights(mat);
+        packet = buildPolyF3(&shape, packet, ot, zShift);
+    }
+    ground.corners[0] = &this->shape[3];
+    ground.corners[1] = &this->shape[4];
+    ground.corners[2] = &this->shape[5];
+    ground.colors[0] = 0x80FFFF;
+    ground.colors[1] = 0x808080;
+    ground.colors[2] = 0x808080;
+    ground.flags = 0xB;
+    m.words[0] = 0x1000;
+    m.words[1] = 0;
+    m.words[2] = 0x1000;
+    m.words[3] = 0;
+    m.words[4] = 0x1000;
+    m.words[5] = 0;
+    m.words[6] = 0;
+    m.words[7] = 0;
+    setTranslation(m.m.t, &this->origin);
+    mat = &m.m;
+    setModelMatrix(mat);
+    PRIM_BUFFER_FREE = buildPolyG3(&ground, packet, ot, zShift);
+}
 
 static inline s16 getSinInline(s32 angle) {
     return COS_SIN_TABLE[angle & 0xFFF].sin;
@@ -1094,7 +1322,7 @@ Unk800D2E98 *func_800D2E98(Unk800D2E98 *this, Fight *scene, s32 arg2) {
     s32 i;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_8006E014;
+    this->entity.vtable = &D_8006E014.entries;
     this->scene = scene;
     this->unkDC = arg2;
     for (i = 0; i < 12; i++) {
@@ -1107,7 +1335,7 @@ Unk800D2E98 *func_800D2E98(Unk800D2E98 *this, Fight *scene, s32 arg2) {
 
 /* The destructor of the entity class of vtable D_8006E014, which func_800D2E98 installs. */
 void func_800D2F8C(Entity *this, s32 flags) {
-    this->vtable = &D_8006E014;
+    this->vtable = &D_8006E014.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1117,9 +1345,100 @@ void func_800D2F8C(Entity *this, s32 flags) {
 void func_800D2FE0(void) {
 }
 
-INCLUDE_RODATA("game/nonmatchings/game_0k", D_8006DFF4);
+/* the ring's four corners, as the two vectors copy32Bytes copies them */
+const VECTOR D_8006DFF4[2] = {
+    { -0x70040, 0, -0x7FFC0, 0 },
+    { 0x78FFC0, 0, 0x780040, 0 },
+};
 
-INCLUDE_ASM("game/nonmatchings/game_0k", func_800D2FE8);
+/* Draws the ring's 12 quads: each point is turned by the node's angle, moved to the node's start and built as a
+ * PolyFT4 with D_8006DFF4's corners. The match depends on reading the start's words through the node base (which
+ * keeps the scene pointer live) and on the zero local used to index the matrix words. */
+void func_800D2FE8(Unk800D2E98 *this, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    MatrixWords m;
+    VECTOR position;
+    VECTOR start;
+    u8 *packet;
+    u_long *ot;
+    s32 zShift;
+    s32 angle;
+    s32 i;
+    u16 index;
+    int zero;
+    BonusFightNodes *nodes;
+
+    gte_loadRotTransKeepArgs(SCRATCH_VIEW_MATRIX);
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    *(VECTOR *)&corners[0] = D_8006DFF4[0];
+    *(VECTOR *)&corners[2] = D_8006DFF4[1];
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    shape.color = 0x808080;
+    UV_BYTES(shape.uv0)[0] = 0x40;
+    UV_BYTES(shape.uv1)[0] = 0x4F;
+    UV_BYTES(shape.uv2)[0] = 0x40;
+    UV_BYTES(shape.uv2)[1] = 0xF;
+    UV_BYTES(shape.uv3)[1] = 0xF;
+    UV_BYTES(shape.uv3)[0] = 0x4F;
+    shape.tpage = 0xA;
+    UV_BYTES(shape.uv0)[1] = 0;
+    UV_BYTES(shape.uv1)[1] = 0;
+    shape.clut = 0x3F28;
+    shape.flags = 8;
+    nodes = (BonusFightNodes *)this->scene;
+    index = (u16)this->unkDC;
+    start.vx = *(s32 *)((u8 *)nodes + offsetof(BonusFightNodes, starts) + offsetof(VECTOR, vx) + index * 16);
+    start.vy = *(s32 *)((u8 *)nodes + offsetof(BonusFightNodes, starts) + offsetof(VECTOR, vy) + index * 16);
+    start.vz = *(s32 *)((u8 *)nodes + offsetof(BonusFightNodes, starts) + offsetof(VECTOR, vz) + index * 16);
+    start.pad = *(s32 *)((u8 *)nodes + offsetof(BonusFightNodes, starts) + offsetof(VECTOR, pad) + index * 16);
+    angle = nodes->turns[(u16)this->unkDC].angleZ;
+    for (i = 0; i < 12; i++) {
+        zero = 0;
+        m.words[zero] = 0x1000;
+        m.words[1] = zero;
+        m.words[2] = 0x1000;
+        m.words[3] = zero;
+        m.words[4] = 0x1000;
+        m.m.t[0] = zero;
+        m.m.t[1] = 0;
+        m.m.t[2] = zero;
+        matrixRotateZ(&m.m, angle);
+        matrixTransformVec(&m.m, &position, &this->points[i]);
+        m.words[zero] = 0x1000;
+        m.words[1] = zero;
+        m.words[2] = 0x1000;
+        m.words[3] = 0;
+        m.words[4] = 0x1000;
+        {
+            s32 px = position.vx;
+            s32 py = position.vy;
+            s32 pz = position.vz;
+            s32 sx = start.vx;
+            s32 sy = start.vy;
+            s32 sz = start.vz;
+
+            px += sx;
+            py += sy;
+            pz += sz;
+            position.vx = px;
+            position.vy = py;
+            position.vz = pz;
+            m.m.t[zero] = px;
+            m.m.t[1] = py;
+            m.m.t[2] = pz;
+        }
+        setModelMatrix(&m.m);
+        packet = buildPolyFT4(&shape, packet, ot, zShift);
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* Returns whether the side's fighter is held; no caller found. */
 s16 BonusFight_isHolding(BonusFight *this, u16 side) {
@@ -1146,12 +1465,100 @@ void BonusFight_setCountMax(BonusFight *this, s32 value) {
     this->countMax = value;
 }
 
-INCLUDE_RODATA("game/nonmatchings/game_0k", D_8006E014);
-INCLUDE_RODATA("game/nonmatchings/game_0k", CONFETTI_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0k", RACE_COUNT_BOARD_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0k", BONUS_SCORE_BOARD_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0k", BONUS_MARKS_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0k", BONUS_TIMER_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0k", RACE_GAUGES_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0k", BONUS_GAUGES_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/game_0k", BONUS_FIGHT_VTABLE);
+const EntityVtableData D_8006E014 VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, func_800D2FE0),
+        VTABLE_ENTRY(0, func_800D2FE8),
+        VTABLE_ENTRY(0, func_800D2F8C),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData CONFETTI_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, Confetti_tick),
+        VTABLE_ENTRY(0, Confetti_draw),
+        VTABLE_ENTRY(0, Confetti_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData RACE_COUNT_BOARD_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, entityTick),
+        VTABLE_ENTRY(0, RaceCountBoard_draw),
+        VTABLE_ENTRY(0, RaceCountBoard_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData BONUS_SCORE_BOARD_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, entityTick),
+        VTABLE_ENTRY(0, BonusScoreBoard_draw),
+        VTABLE_ENTRY(0, BonusScoreBoard_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData BONUS_MARKS_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, BonusMarks_tick),
+        VTABLE_ENTRY(0, BonusMarks_draw),
+        VTABLE_ENTRY(0, BonusMarks_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData BONUS_TIMER_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, entityTick),
+        VTABLE_ENTRY(0, BonusTimer_draw),
+        VTABLE_ENTRY(0, BonusTimer_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData RACE_GAUGES_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, entityTick),
+        VTABLE_ENTRY(0, RaceGauges_draw),
+        VTABLE_ENTRY(0, RaceGauges_destroy),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData BONUS_GAUGES_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, entityTick),
+        VTABLE_ENTRY(0, BonusGauges_draw),
+        VTABLE_ENTRY(0, BonusGauges_destroy),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry BONUS_FIGHT_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, BonusFight_startRound),
+    VTABLE_ENTRY(0, BonusFight_tick),
+    VTABLE_ENTRY(0, Fight_createController),
+    VTABLE_ENTRY(0, BonusFight_tickScenery),
+    VTABLE_ENTRY(0, Fight_lightFighter),
+    VTABLE_ENTRY(0, Fight_endRound),
+    VTABLE_ENTRY(0, BonusFight_prepareNextRound),
+    VTABLE_ENTRY(0, Fight_drawWorld),
+    VTABLE_ENTRY(0, Fight_drawPauseMenu),
+    VTABLE_ENTRY(0, Fight_createNodeEntity),
+    VTABLE_ENTRY(0, Fight_isFallen),
+    VTABLE_ENTRY(0, Fight_updateCamera),
+    VTABLE_ENTRY(0, BonusFight_destroy),
+    VTABLE_END,
+};

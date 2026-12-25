@@ -3,8 +3,7 @@
 
 /* The title screen's task (title/title_logo.cpp, C++ only). */
 
-/* TitleLogoTask's virtual table stays in the overlay's assembly (.rodata), so title_logo.cpp writes it out
- * nowhere. */
+/* title_logo.cpp writes TitleLogoTask's virtual table out (#pragma implementation), after its code. */
 #pragma interface
 
 #include "common.h"
@@ -84,6 +83,11 @@ public:
     void stepHideLogo() __asm__("TitleLogoTask_stepHideLogo");
     void stepFadeSongs() __asm__("TitleLogoTask_stepFadeSongs");
     void stepFadeOut() __asm__("TitleLogoTask_stepFadeOut");
+    /* Steps 6 to 9 of TITLE_LOGO_STEPS, empty: stepFadeOut ends the steps before them. */
+    void func_80067B60() __asm__("func_80067B60");
+    void func_80067B68() __asm__("func_80067B68");
+    void func_80067B70() __asm__("func_80067B70");
+    void func_80067B78() __asm__("func_80067B78");
 };
 
 #endif /* DTBE_TITLE_TITLE_LOGO_H */

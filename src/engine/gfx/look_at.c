@@ -1,6 +1,7 @@
 #include "common.h"
 #include "engine/gfx/look_at.h"
 #include "engine/gfx/lights.h"
+#include "engine/math/block_copy.h"
 #include "engine/math/matrix.h"
 #include "gte.h"
 
@@ -85,7 +86,13 @@ void lookAtTurn(LookAt *this, s32 yaw, s32 pitch) {
 /* Gives the view matrix, rebuilding it first if the view moved. It copies
  * it as a block move (four loads then four stores), which GCC 2.95.2 does not
  * emit for 32 bytes (see "Block moves" in TODO.md). */
-INCLUDE_ASM("main/nonmatchings/gfx/look_at", lookAtGetView);
+void lookAtGetView(LookAt *this, MATRIX *view) {
+    if (this->dirty) {
+        matrixInitLookAt(&this->view, &this->eye, &this->target, &this->up);
+        this->dirty = 0;
+    }
+    copy32BytesFixedLow(view, &this->view);
+}
 
 /* Gives the inverse of the view matrix, the view's own placement in the
  * world, rebuilding the view first if it moved. */

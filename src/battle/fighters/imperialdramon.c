@@ -1070,8 +1070,150 @@ void ImperialdramonSpecial1Hitbox_hit(UnkPartsEntity38 *this, CollisionSphere *s
     }
 }
 
-void ImperialdramonSpecial1Hitbox_draw(ImperialdramonSpecial1Hitbox *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/imperialdramon", ImperialdramonSpecial1Hitbox_draw);
+static inline MATRIX *impKeepMatPtr(MATRIX *m) {
+    return m;
+}
+
+static inline void setTranslationImp1(long *t, VECTOR *v) {
+    s32 x = v->vx;
+    s32 y = v->vy;
+    s32 z = v->vz;
+
+    t[0] = x;
+    t[1] = y;
+    t[2] = z;
+}
+
+/* The colour of a grey shade. */
+static inline u32 impGray(u8 shade) {
+    return shade | (shade << 8) | (shade << 16);
+}
+
+/* Draws the special move 1's hitbox twice, adding the sprite and then a quarter of it: the beam's four quads, each a
+ * step brighter toward the head, and the head's cell mirrored vertically every other frame, the second pass 0x400 taller.
+ * fake match: the dead writes (each matrix's identity under its diagonal, words[3] twice, the beam's colours cleared
+ * before their shades, uv3's v cleared early in the odd frames) and the quad's rows kept in variables only set the
+ * instruction counts that order GCSE's spill slots and let loop.c hoist 0xDF. */
+void ImperialdramonSpecial1Hitbox_draw(ImperialdramonSpecial1Hitbox *this, Camera *camera) {
+    MatrixWords m;
+    PolyFT4Shape head;
+    PolyGT4Shape beam;
+    VECTOR beamPos;
+    VECTOR headPos;
+    s32 i;
+    s32 j;
+    s32 u;
+    s32 uRight;
+    s32 uLeft;
+    s32 scale;
+    s32 even;
+    s32 grow;
+    u8 vTop;
+    u8 vBottom;
+
+    head.flags = 0;
+    beam.flags = 0;
+    for (i = 0; i < 2; i++) {
+        grow = i << 10;
+        m.words[0] = 0x1000;
+        m.words[1] = 0;
+        m.words[2] = 0x1000;
+        m.words[3] = 0;
+        m.words[4] = 0x1000;
+        m.m.t[0] = 0;
+        m.m.t[1] = 0;
+        m.m.t[2] = 0;
+        m.words[0] = 0x1000;
+        m.words[2] = (u16)(grow + 0x1000);
+        m.words[3] = 0;
+        m.words[4] = 0x1000;
+        beamPos = this->position;
+        beamPos.vx += this->side << 6;
+        setTranslationImp1(m.m.t, &beamPos);
+        setModelMatrix(impKeepMatPtr(&m.m));
+        for (j = 0; j < 4; j++) {
+            beam.corners[0] = (SVECTOR *)&this->beamCorners[j][0];
+            beam.corners[1] = (SVECTOR *)&this->beamCorners[j][1];
+            beam.corners[2] = (SVECTOR *)&this->beamCorners[j][2];
+            beam.corners[3] = (SVECTOR *)&this->beamCorners[j][3];
+            beam.colors[0] = beam.colors[1] = beam.colors[2] = beam.colors[3] = 0;
+            beam.colors[0] = beam.colors[2] = impGray(j << 5);
+            beam.colors[1] = beam.colors[3] = impGray((j + 1) << 5);
+            u = (this->frame << 3) & 0x1F;
+            uRight = u + 0x9F;
+            uLeft = u | 0x80;
+            vTop = 0x60;
+            vBottom = 0x7F;
+            setUV4(&beam, uRight, vTop, uLeft, vTop, uRight, vBottom, uLeft, vBottom);
+            if (i == 0) {
+                beam.tpage = getTPage(0, 1, 0x1C0, (u16)this->vramY);
+                beam.clut = getClut(0x1C0, (u16)this->vramY + 0xFC);
+                beam.flags &= ~3;
+                beam.flags |= 9;
+            } else {
+                beam.tpage = getTPage(0, 3, 0x1C0, (u16)this->vramY);
+                beam.clut = getClut(0x1C0, (u16)this->vramY + 0xFC);
+                beam.flags &= ~3;
+                beam.flags |= 0xB;
+            }
+            PRIM_BUFFER_FREE = buildPolyGT4(&beam, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift);
+        }
+        headPos = this->position;
+        headPos.vx += this->length << 2;
+        scale = this->headScale;
+        m.words[0] = 0x1000;
+        m.words[1] = 0;
+        m.words[2] = 0x1000;
+        m.words[3] = 0;
+        m.words[4] = 0x1000;
+        m.m.t[0] = 0;
+        m.m.t[1] = 0;
+        m.m.t[2] = 0;
+        m.words[0] = (u16)scale;
+        m.words[2] = (u16)(scale + grow);
+        m.words[4] = (u16)scale;
+        setTranslationImp1(m.m.t, &headPos);
+        setModelMatrix(impKeepMatPtr(&m.m));
+        head.corners[0] = &this->headCorners[0];
+        head.corners[1] = &this->headCorners[1];
+        head.corners[2] = &this->headCorners[2];
+        head.corners[3] = &this->headCorners[3];
+        head.color = 0x808080;
+        even = !(this->frame & 1);
+        if (even) {
+            UV_BYTES(head.uv0)[0] = 0xBF;
+            UV_BYTES(head.uv0)[1] = 0xA0;
+            UV_BYTES(head.uv1)[0] = 0x80;
+            UV_BYTES(head.uv1)[1] = 0xA0;
+            UV_BYTES(head.uv2)[0] = 0xBF;
+            UV_BYTES(head.uv2)[1] = 0xDF;
+            UV_BYTES(head.uv3)[0] = 0x80;
+            UV_BYTES(head.uv3)[1] = 0xDF;
+        } else {
+            UV_BYTES(head.uv0)[0] = 0xBF;
+            UV_BYTES(head.uv0)[1] = 0xDF;
+            UV_BYTES(head.uv3)[1] = 0;
+            UV_BYTES(head.uv1)[0] = 0x80;
+            UV_BYTES(head.uv1)[1] = 0xDF;
+            UV_BYTES(head.uv2)[0] = 0xBF;
+            UV_BYTES(head.uv2)[1] = 0xA0;
+            UV_BYTES(head.uv3)[0] = 0x80;
+            UV_BYTES(head.uv3)[1] = 0xA0;
+        }
+        if (i == 0) {
+            head.tpage = getTPage(0, 1, 0x1C0, (u16)this->vramY);
+            head.clut = getClut(0x1C0, (u16)this->vramY + 0xFD);
+            head.flags &= ~3;
+            head.flags |= 9;
+        } else {
+            head.tpage = getTPage(0, 3, 0x1C0, (u16)this->vramY);
+            head.clut = getClut(0x1C0, (u16)this->vramY + 0xFD);
+            head.flags &= ~3;
+            head.flags |= 0xB;
+        }
+        PRIM_BUFFER_FREE = buildPolyFT4(&head, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift);
+    }
+}
 
 /* Constructs the special move 1 effect for fighter in fight at pos (unk20 0xF00 on the ground, 0xC00 when pos->pad is
  * set): the ten points 0..0xFF around the centre with random angles, then the corners. The match needs the corners'
@@ -1254,20 +1396,6 @@ s16 ImperialdramonSpecial1Effect_getPointAngle(ImperialdramonSpecial1Effect *thi
 
 static inline VECTOR *impKeepVecPtr(VECTOR *v) {
     return v;
-}
-
-static inline MATRIX *impKeepMatPtr(MATRIX *m) {
-    return m;
-}
-
-static inline void setTranslationImp1(long *t, VECTOR *v) {
-    s32 x = v->vx;
-    s32 y = v->vy;
-    s32 z = v->vz;
-
-    t[0] = x;
-    t[1] = y;
-    t[2] = z;
 }
 
 /* Draws the special move 1 effect: from frame 6 draws two layered charging fan quads at centre scaled by unk28, and

@@ -9,8 +9,13 @@
 #include "engine/gfx/prim/build_line_g2.h"
 #include "engine/gfx/prim_buffer.h"
 #include "engine/math/sin_cos.h"
+#include "engine/math/block_copy.h"
 #include "engine/pad/pad.h"
 #include "engine/sound/sound_control.h"
+
+/* GCC 2.95's CSE keeps the addresses of the local matrices across the first copy; an empty asm with no operands is
+ * the CSE break, as in copy32BytesFixedBarrier (the game recomputes both for the multiply and second copy). */
+#define cseBarrier() __asm__ volatile("" : :)
 
 void Sakuyamon_spawnTrail(Fighter *this, s32 arg);
 struct SakuyamonSpecial1Trail;
@@ -1315,7 +1320,89 @@ SakuyamonSpecial1Effect *SakuyamonSpecial1Effect_init(SakuyamonSpecial1Effect *t
 }
 
 void SakuyamonSpecial1Effect_tick(SakuyamonSpecial1Effect *this);
-INCLUDE_ASM("game/nonmatchings/fighters/sakuyamon", SakuyamonSpecial1Effect_tick);
+
+/* Ticks the special move 1's effect: deletes it once its trail is gone; else turns its matrix from its side's
+ * points, scales it by the trail's size and multiplies the rotation moved 0x40 along y into unk3C, and copies the
+ * trail's brightness. The match depends on the empty asm barrier between the copies: GCC 2.95's CSE would keep the
+ * matrices' addresses across the first copy. */
+void SakuyamonSpecial1Effect_tick(SakuyamonSpecial1Effect *this) {
+    MatrixWords m;
+    MatrixWords n;
+    SakuyamonSpecial1Trail *parent;
+    Vec3 *newPos;
+    VECTOR *oldPos;
+    s32 rotA;
+    s32 rotB;
+    s32 size;
+    s32 scale;
+    s32 angle;
+
+    parent = (SakuyamonSpecial1Trail *)getEntityByHandle(this->handle);
+    if (parent == NULL) {
+        if (this != NULL) {
+            this->entity.vtable->destroy.func((u8 *)&this->entity + this->entity.vtable->destroy.delta,
+                                              DESTROY_DELETE);
+        }
+        return;
+    }
+    if (this->side == 0) {
+        newPos = &parent->points[0].position;
+        oldPos = &parent->unk28;
+        rotA = -0x200;
+        rotB = 0x100;
+    } else {
+        newPos = &parent->points[2].position;
+        oldPos = (VECTOR *)&parent->points[1].position;
+        rotA = 0x200;
+        rotB = -0x200;
+    }
+    size = parent->points[0].size;
+    scale = (size << 12) / 96;
+    angle = ratan2(newPos->vz - oldPos->vz, oldPos->vx - newPos->vx);
+    {
+        s32 x = newPos->vx;
+        s32 y = newPos->vy;
+        s32 z = newPos->vz;
+
+        m.words[0] = 0x1000;
+        m.words[1] = 0;
+        m.words[2] = 0x1000;
+        m.words[3] = 0;
+        m.words[4] = 0x1000;
+        m.m.t[0] = x;
+        m.m.t[1] = y + size / 2;
+        m.m.t[2] = z;
+    }
+    {
+        MATRIX *mp;
+
+        mp = &m.m;
+        matrixSetRotationY(mp, angle);
+        matrixRotateZ(mp, rotA);
+        matrixScale(mp, scale, scale, scale);
+        n.words[0] = 0x1000;
+        n.words[1] = 0;
+        n.words[2] = 0x1000;
+        n.words[3] = 0;
+        n.words[4] = 0x1000;
+        n.m.t[0] = 0;
+        n.m.t[1] = 0x40;
+        n.m.t[2] = 0;
+        matrixRotateZ(&n.m, rotB);
+        copy32BytesFixedLow(&this->unk1C, mp);
+    }
+    cseBarrier();
+    {
+        MATRIX *mp2;
+
+        mp2 = &m.m;
+        matrixMul(mp2, mp2, &n.m);
+        copy32BytesLocal(&this->unk3C, mp2);
+    }
+    this->animFrame = this->frames & 3;
+    this->brightness = parent->brightness;
+    this->frames++;
+}
 
 /* Draws two pairs of 32x96 quads, z +-0x30 (+-0x10 on side 1), with each of its matrices. */
 void SakuyamonSpecial1Effect_draw(SakuyamonSpecial1Effect *this, Camera *camera) {

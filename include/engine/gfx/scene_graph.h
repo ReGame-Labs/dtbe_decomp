@@ -40,13 +40,20 @@ typedef struct SceneObjectVtable {
     /* 0x20 */ VtableEntry destroy; /* (SceneObject *, s32 flags) */
 } SceneObjectVtable;
 
+/* a SceneObject virtual table as defined in C: the entries its objects point at, then the zero entry g++ ends
+ * a virtual table with */
+typedef struct SceneObjectVtableData {
+    /* 0x00 */ SceneObjectVtable entries;
+    /* 0x28 */ VtableEntry end;
+} SceneObjectVtableData;
+
 /* Something placed in the scene: the base class of Group and Mesh. */
 typedef struct SceneObject {
     /* 0x00 */ ListNode link; /* in the children of its Group */
     /* 0x08 */ Transform transform;
     /* 0x50 */ u32 hidden : 1;
     /* 0x50 */ u32 culled : 1; /* out of view or hidden, the last time it was culled */
-    /* 0x54 */ SceneObjectVtable *vtable;
+    /* 0x54 */ const SceneObjectVtable *vtable;
 } SceneObject; /* size 0x58 */
 
 /* A scene object made of others. */
@@ -84,13 +91,13 @@ typedef struct Model {
     /* 0x94 */ Lights *lights; /* used while it is drawn, unless NULL */
 } Model;
 
-extern struct SceneObjectVtable MESH_PART_VTABLE; /* of MeshPart */
-extern struct AnimNodeVtable MESH_PART_ANIM_NODE_VTABLE; /* of MeshPart, as an AnimNode */
-extern struct SceneObjectVtable MODEL_VTABLE; /* of Model */
-extern struct SceneObjectVtable MESH_VTABLE; /* of Mesh */
-extern struct SceneObjectVtable GROUP_VTABLE; /* of Group */
+extern const SceneObjectVtableData MESH_PART_VTABLE; /* of MeshPart */
+extern const AnimNodeVtableData MESH_PART_ANIM_NODE_VTABLE; /* of MeshPart, as an AnimNode */
+extern const SceneObjectVtableData MODEL_VTABLE; /* of Model */
+extern const SceneObjectVtableData MESH_VTABLE; /* of Mesh */
+extern const SceneObjectVtableData GROUP_VTABLE; /* of Group */
 
-extern struct SceneObjectVtable SCENE_OBJECT_VTABLE; /* of SceneObject */
+extern const SceneObjectVtableData SCENE_OBJECT_VTABLE; /* of SceneObject */
 
 /* ApplyMatrix, which nothing calls through this pointer */
 extern VECTOR *(*APPLY_MATRIX_FUNC)(MATRIX *m, SVECTOR *v, VECTOR *r);

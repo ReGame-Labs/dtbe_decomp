@@ -7,6 +7,9 @@
 #include "engine/gfx/prim_buffer.h"
 #include "engine/gfx/camera.h"
 #include "engine/gfx/lights.h"
+#include "engine/gfx/scene_graph.h"
+#include "engine/math/block_copy.h"
+#include "engine/math/matrix.h"
 
 extern const FaceEntry GABUMON_FACES[];
 extern const FighterVtableData GABUMON_VTABLE;
@@ -301,8 +304,75 @@ GabumonSpecial2Effect *GabumonSpecial2Effect_init(GabumonSpecial2Effect *this, F
     return this;
 }
 
-void GabumonSpecial2Effect_tick(GabumonSpecial2Effect *this);
-INCLUDE_ASM("game/nonmatchings/fighters/gabumon", GabumonSpecial2Effect_tick);
+/* The entity class of virtual table D_8006895C (func_80087E14): a matrix copied in, a value easing to
+ * 0x280 at 0x38 and a life at 0x3C. */
+typedef struct Unk80087E14 {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ MATRIX matrix;
+    /* 0x38 */ s32 unk38;
+    /* 0x3C */ s32 unk3C;
+    /* 0x40 */ s32 unk40;
+    /* 0x44 */ s32 unk44; /* the VRAM half of the clut and tpage */
+} Unk80087E14;
+
+extern const EntityVtableData D_8006895C;
+Unk80087E14 *func_80087E14(Unk80087E14 *this, MATRIX *matrix, s32 life, s32 vramY);
+
+/* transformGetWorld of a scene object's transform, inline. The match depends on the parent being read through object
+ * and the rest through transform. */
+static inline MATRIX *getWorldMatrix(SceneObject *object) {
+    Transform *transform = &object->transform;
+
+    if (transform->valid) {
+        return &transform->world;
+    }
+    if (object->transform.parent == NULL || object->transform.parent == transform) {
+        return copyMatrix(&transform->world, &transform->local.m);
+    }
+    transform->valid = 1;
+    return matrixMul(&transform->world, transformGetWorld(object->transform.parent), &transform->local.m);
+}
+
+/* Ticks the special move 2's effect: until its 8th tick takes the world matrix of the model's part 7, turned by 0x280
+ * about x. From the 3rd tick it spawns eight sparks a tick (func_80087E14), an eighth of a turn apart, and 0x44 fades
+ * by 8 a tick, by 0x10 more once the fighter's attack is over; at 0 it deletes itself. */
+void GabumonSpecial2Effect_tick(GabumonSpecial2Effect *this) {
+    MATRIX m;
+    s32 i;
+    s32 life;
+    s32 vramY;
+
+    this->unk3C = this->unk4C & 3;
+    this->unk40 += (0x300 - this->unk40) >> 3;
+    if (this->unk48 == 0) {
+        m = *getWorldMatrix(&this->fighter->model->parts[7]->mesh.object);
+        copyMatrix((MATRIX *)&this->unk1C, matrixRotateX(&m, 0x280));
+        if (this->unk4C >= 8) {
+            this->unk48++;
+        }
+    }
+    if (Fighter_isAttackIdle(this->fighter)) {
+        this->unk44 -= 0x10;
+        if (this->unk44 <= 0) {
+            entityDelete(&this->entity);
+            return;
+        }
+    }
+    if (this->unk4C >= 3) {
+        life = this->unk44 * 3 / 2;
+        vramY = this->vramY;
+        m = *(MATRIX *)&this->unk1C;
+        for (i = 7; i >= 0; i--) {
+            matrixRotateZ(&m, 0x200);
+            entityAddSibling(&this->entity, NEW_ENTITY(sizeof(Unk80087E14), func_80087E14, &m, life, vramY));
+        }
+    }
+    this->unk4C++;
+    this->unk44 -= 8;
+    if (this->unk44 <= 0) {
+        entityDelete(&this->entity);
+    }
+}
 
 void GabumonSpecial2Effect_draw(GabumonSpecial2Effect *this, Camera *camera) {
     SVECTOR corners[4];
@@ -346,18 +416,17 @@ void GabumonSpecial2Effect_draw(GabumonSpecial2Effect *this, Camera *camera) {
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/gabumon", func_80087E14);
-
-/* The entity class of virtual table D_8006895C (func_80087E14): a matrix copied in, a value easing to
- * 0x280 at 0x38 and a life at 0x3C. */
-typedef struct Unk80087E14 {
-    /* 0x00 */ Entity entity;
-    /* 0x18 */ MATRIX matrix;
-    /* 0x38 */ s32 unk38;
-    /* 0x3C */ s32 unk3C;
-    /* 0x40 */ s32 unk40;
-    /* 0x44 */ s32 unk44;
-} Unk80087E14;
+/* Constructs D_8006895C's entity, a spark of the special move 2's effect, with a copy of matrix and a life. */
+Unk80087E14 *func_80087E14(Unk80087E14 *this, MATRIX *matrix, s32 life, s32 vramY) {
+    entityInit(&this->entity, 0);
+    this->entity.vtable = &D_8006895C.entries;
+    copyMatrix(&this->matrix, matrix);
+    this->unk38 = 0;
+    this->unk3C = life;
+    this->unk40 = 0;
+    this->unk44 = vramY;
+    return this;
+}
 
 /* The tick of D_8006895C's entity: turns its matrix by 0xB0 about z, eases 0x38 an eighth of the way to
  * 0x280, and deletes itself once 0x3C, down 0x10 a frame, runs out. */

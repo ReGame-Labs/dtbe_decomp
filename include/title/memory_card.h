@@ -4,8 +4,7 @@
 /* The memory card task, its message and yes/no windows, and the reset lock (title/memory_card.cpp). */
 
 #ifdef __cplusplus
-/* MemoryCardTask's virtual table stays in the overlay's assembly (.rodata), so memory_card.cpp writes it
- * out nowhere. */
+/* memory_card.cpp writes MemoryCardTask's virtual table out (#pragma implementation), after its code. */
 #pragma interface
 #endif
 
@@ -40,8 +39,8 @@ typedef struct YesNoWindow {
     /* 0x38 */ s32 decided; /* set once the player confirmed a choice */
 } YesNoWindow;
 
-extern EntityVtable MESSAGE_WINDOW_VTABLE;
-extern EntityVtable YES_NO_WINDOW_VTABLE;
+extern const EntityVtableData MESSAGE_WINDOW_VTABLE;
+extern const EntityVtableData YES_NO_WINDOW_VTABLE;
 
 #ifdef __cplusplus
 class MemoryCardTask;

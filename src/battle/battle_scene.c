@@ -13,6 +13,7 @@
 #include "engine/gfx/color_shift.h"
 #include "engine/gfx/display.h"
 #include "engine/gfx/fade.h"
+#include "engine/gfx/look_at.h"
 #include "engine/gfx/prim/alloc_line_f4.h"
 #include "engine/gfx/prim/alloc_poly_f3.h"
 #include "engine/gfx/prim/alloc_sprt.h"
@@ -20,6 +21,10 @@
 #include "engine/gfx/prim_buffer.h"
 #include "engine/lib/string.h"
 #include "engine/math/block_copy.h"
+#include "engine/math/divide.h"
+#include "engine/math/lerp.h"
+#include "engine/math/matrix.h"
+#include "engine/math/trig.h"
 #include "engine/pad/pad.h"
 #include "engine/sound/sound_control.h"
 #include "engine/text/font.h"
@@ -43,6 +48,7 @@ void Fight_resetRound(Fight *this);
 s32 Fight_waitEntity(Fight *this, Entity *entity, s32 port);
 void Fight_wipeIn(Fight *this);
 void Fight_releaseClock(Fight *this);
+Vec3 *setTerrainUp(Vec3 *v);
 
 s32 EVOLUTION_LOADED;
 Fight *CURRENT_FIGHT;
@@ -233,8 +239,24 @@ MeshScene *Fight_getMeshScene(Fight *this) {
 }
 
 /* Turns the map by angle about z (its parent transform, which the map hangs from) and sets the up vector,
- * (0, -0x1000, 0), as the terrain's up (setTerrainUp). */
-INCLUDE_ASM("game/nonmatchings/battle_scene", Fight_setMapAngle);
+ * (0, -0x1000, 0), as the terrain's up (setTerrainUp). The match depends on src and dst taken as locals in
+ * that order for the block copy. */
+void Fight_setMapAngle(Fight *this, s32 angle) {
+    MATRIX m;
+    MATRIX *src;
+    MATRIX *dst;
+
+    this->mapAngle = angle;
+    matrixInitRotationZ(&m, angle);
+    this->mapTransform.valid = 0;
+    src = &m;
+    dst = (MATRIX *)&this->mapTransform.local;
+    copy32BytesScratch(dst, src);
+    this->up.vx = 0;
+    this->up.vy = -0x1000;
+    this->up.vz = 0;
+    setTerrainUp((Vec3 *)&this->up);
+}
 
 
 void Fight_destroySides(Fight *this);
@@ -539,7 +561,83 @@ void Fight_load(Fight *this) {
 const RECT BACKGROUND_CLUT_RECT = { 0, 480, 256, 1 };
 const RECT BACKGROUND_IMAGE_RECT = { 576, 0, 160, 240 };
 
-INCLUDE_ASM("game/nonmatchings/battle_scene", Fight_createSides);
+Fighter *createFighter(s32 character);
+void Fighter_prepare(Fighter *fighter);
+BattleSide *BattleSide_init(BattleSide *this, Fighter *fighter, Fighter *evolution);
+void *SideHud_init(void *this, BattleSide *owner, s32 side, s32 unk48);
+
+/* Builds both sides' fighters and their evolutions (when the character evolves and EVOLUTION_LOADED), prepares them,
+ * makes the sides and their HUDs, and gives each side its evolution gauge. The match depends on: the evolved flags
+ * computed into locals before the Fighter_setUp calls (FIGHTER_PARAMS' address then stays in a temporary); the two
+ * loop counters as separate variables i and j (they take s2 and s3); and the two alt colors read into locals before
+ * the HUD calls (the arena's GAME_STATE base is then reused for both). */
+void Fight_createSides(Fight *this) {
+    GameState *state = &GAME_STATE;
+    s32 character0 = state->fighters[0].character;
+    s32 character1 = state->fighters[1].character;
+    s32 evolved0 = CHARACTER_EVOLUTIONS[character0];
+    s32 evolved1 = CHARACTER_EVOLUTIONS[character1];
+    Fighter *fighter0;
+    Fighter *fighter1;
+    Fighter *evolution0;
+    Fighter *evolution1;
+    s32 flag0;
+    s32 flag1;
+    s32 i;
+    s32 j;
+
+    fighter0 = createFighter(character0);
+    fighter1 = createFighter(character1);
+    flag0 = FIGHTER_PARAMS[character0].flags & FIGHTER_PARAM_EVOLVED;
+    flag1 = FIGHTER_PARAMS[character1].flags & FIGHTER_PARAM_EVOLVED;
+    Fighter_setUp(fighter0, character0, 0, this->charas[0], state->fighters[0].computer, flag0);
+    Fighter_setUp(fighter1, character1, 1, this->charas[1], state->fighters[1].computer, flag1);
+    if (evolved0 != character0 && EVOLUTION_LOADED) {
+        evolution0 = createFighter(evolved0);
+        Fighter_setUp(evolution0, evolved0, 0, this->charas[2], state->fighters[0].computer, 0);
+    } else {
+        evolution0 = fighter0;
+    }
+    if (evolved1 != character1 && EVOLUTION_LOADED) {
+        evolution1 = createFighter(evolved1);
+        Fighter_setUp(evolution1, evolved1, 1, this->charas[3], state->fighters[1].computer, 0);
+    } else {
+        evolution1 = fighter1;
+    }
+    fighter0->fight = this;
+    evolution0->fight = this;
+    fighter1->fight = this;
+    evolution1->fight = this;
+    Fighter_prepare(fighter0);
+    Fighter_prepare(evolution0);
+    Fighter_prepare(fighter1);
+    Fighter_prepare(evolution1);
+    this->sides[0] = BattleSide_init(operatorNew(0x3C), fighter0, evolution0);
+    this->sides[1] = BattleSide_init(operatorNew(0x3C), fighter1, evolution1);
+    for (i = 0; i < 2; i++) {
+        BattleSide_addGauge(this->sides[i], this->gauges[i]);
+    }
+    for (j = 0; j < 2; j++) {
+        if (state->fighters[j].computer != 0) {
+            this->controllers[j] = (Controller *)((void *(*)())this->vtable[3].func)(
+                (u8 *)this + this->vtable[3].delta, j, this->sides[j]);
+        }
+    }
+    fighter0->battleSide = this->sides[0];
+    evolution0->battleSide = this->sides[0];
+    fighter1->battleSide = this->sides[1];
+    evolution1->battleSide = this->sides[1];
+    if (state->arena < ARENA_FIGHT_COUNT) {
+        s32 altColor0 = state->fighters[0].altColor;
+        s32 altColor1 = state->fighters[1].altColor;
+        void *hud0 = SideHud_init(entityOperatorNew(0x78), this->sides[0], 0, altColor0);
+        void *hud1 = SideHud_init(entityOperatorNew(0x78), this->sides[1], 1, altColor1);
+        entityGroupAppend(&this->entities, (Entity *)hud0);
+        entityGroupAppend(&this->entities, (Entity *)hud1);
+    }
+    this->arena = state->arena;
+    meshSceneSetParent(this->meshScene, &this->mapTransform);
+}
 
 /* Ends a round's sides: deletes the computer players, takes the fighters out of the entity lists, destroys the
  * stage's, the fight's and the waiting entities, keeps each side's evolution gauge for the next round, then deletes
@@ -1563,7 +1661,182 @@ leave:
 }
 #endif
 
-INCLUDE_ASM("game/nonmatchings/battle_scene", Fight_updateCamera);
+/* Updates the camera of this fight's current view: rotates the eye on the continue screen; else fits the view to
+ * both fighters and the map bounds, eases the target and eye towards it and copies both to the look-at. */
+void Fight_updateCamera(Fight *this) {
+    union {
+        MATRIX matrix;
+        struct {
+            VECTOR pos0;
+            VECTOR pos1;
+        } positions;
+    } work;
+    Vec3 min;
+    Vec3 max;
+    Vec3 pos;
+    Fighter *fighter0;
+    Fighter *fighter1;
+    s32 halfWidth;
+    s32 halfHeight;
+    s32 width;
+    s32 height;
+    s32 distance;
+    s32 unused[2]; /* unused, but it is in the original stack frame */
+    s32 tx;
+    s32 ty;
+    s32 tz;
+    s32 ex;
+    s32 ey;
+    s32 ez;
+    s32 pos1x, pos1y, pos1z;
+
+    if ((this->flags >> 8) & 1) {
+        VECTOR *eye;
+        s32 eyeZ;
+
+        this->target.vx = 0;
+        this->target.vy = 0;
+        this->target.vz = 0;
+        *(s32 *)this->unk338 = 0;
+        eyeZ = lerpUpdate(&this->continueDistance);
+        this->eye.vx = 0;
+        this->eye.vy = 0;
+        this->eye.vz = eyeZ;
+        eye = (VECTOR *)&this->eye;
+        matrixInitRotationY(&work.matrix, this->continueFrames * 24);
+        matrixRotateX(&work.matrix, lerpUpdate(&this->continueTilt));
+        matrixTransformVec(&work.matrix, eye, eye);
+    } else {
+        fighter0 = this->sides[0]->current;
+        fighter1 = this->sides[1]->current;
+        switch (this->cameraFocus) {
+        case 0:
+        default:
+            Fighter_getPosition(fighter0, (Vec3 *)&work.positions.pos0);
+            Fighter_getPosition(fighter1, (Vec3 *)&work.positions.pos1);
+            break;
+        case 1:
+            Fighter_getPosition(fighter0, (Vec3 *)&work.positions.pos0);
+            Fighter_getPosition(fighter0, (Vec3 *)&work.positions.pos1);
+            break;
+        case 2:
+            Fighter_getPosition(fighter1, (Vec3 *)&work.positions.pos0);
+            Fighter_getPosition(fighter1, (Vec3 *)&work.positions.pos1);
+            break;
+        }
+        pos1x = work.positions.pos1.vx;
+        min.vx = work.positions.pos0.vx < pos1x ? work.positions.pos0.vx : pos1x;
+        pos1y = work.positions.pos1.vy;
+        min.vy = work.positions.pos0.vy < pos1y ? work.positions.pos0.vy : pos1y;
+        pos1z = work.positions.pos1.vz;
+        min.vz = work.positions.pos0.vz < pos1z ? work.positions.pos0.vz : pos1z;
+        max.vx = pos1x < work.positions.pos0.vx ? work.positions.pos0.vx : pos1x;
+        max.vy = pos1y < work.positions.pos0.vy ? work.positions.pos0.vy : pos1y;
+        max.vz = pos1z < work.positions.pos0.vz ? work.positions.pos0.vz : pos1z;
+        min.vx = this->boundLeft < min.vx ? min.vx : this->boundLeft;
+        min.vx -= 0x140;
+        min.vy = this->boundTop < min.vy ? min.vy : this->boundTop;
+        min.vy -= 0x200;
+        max.vx = max.vx < this->boundRight ? max.vx : this->boundRight;
+        max.vx += 0x140;
+        max.vy = max.vy < this->boundBottom ? max.vy : this->boundBottom;
+        width = max.vx - min.vx;
+        min.vx -= width / 18;
+        max.vx += width / 18;
+        height = max.vy - min.vy;
+        /* The match depends on both scaled bounds being computed before either is applied: they stay in separate
+         * registers and the /176 sign correction schedules before the /11 subtraction. */
+        {
+            s32 shrink = height / 11;
+            s32 grow = height * 48 / 176;
+            min.vy -= shrink;
+            max.vy += grow;
+        }
+        halfWidth = (max.vx - min.vx) >> 1;
+        pos.vx = (min.vx + max.vx) >> 1;
+        halfHeight = (max.vy - min.vy) >> 1;
+        pos.vy = (min.vy + max.vy) >> 1;
+        if (3 * halfWidth < 4 * halfHeight) {
+            halfWidth = 4 * halfHeight / 3;
+        } else {
+            halfHeight = 3 * halfWidth / 4;
+        }
+        min.vx = pos.vx - halfWidth;
+        max.vx = pos.vx + halfWidth;
+        min.vy = pos.vy - halfHeight;
+        max.vy = pos.vy + halfHeight;
+        min.vx = min.vx < this->boundLeft ? this->boundLeft : min.vx > this->boundRight - 0x280 ? this->boundRight - 0x280 : min.vx;
+        min.vy = min.vy < this->boundTop ? this->boundTop : min.vy > this->boundBottom - 0x200 ? this->boundBottom - 0x200 : min.vy;
+        max.vx = max.vx < this->boundLeft + 0x280 ? this->boundLeft + 0x280 : max.vx > this->boundRight ? this->boundRight : max.vx;
+        max.vy = max.vy < this->boundTop + 0x200 ? this->boundTop + 0x200 : max.vy > this->boundBottom ? this->boundBottom : max.vy;
+        halfHeight = (max.vy - min.vy) / 2;
+        halfWidth = (max.vx - min.vx) / 2;
+        halfWidth = halfWidth < halfHeight * 4 / 3 ? halfWidth : halfHeight * 4 / 3;
+        halfWidth = halfWidth < this->maxViewHalfWidth ? halfWidth : this->maxViewHalfWidth;
+        distance = divide12(halfWidth, getTan(cameraGetFov(&this->camera) >> 1));
+        pos.vx = (min.vx + max.vx) / 2;
+        pos.vy = (min.vy + max.vy) / 2;
+        pos.vz = this->boundDepth;
+        /* The match depends on these restored boundTop writes: they keep a0 and v1 from swapping in the two
+         * cameraFocus == 0 updates. */
+        if (this->cameraFocus == 0) {
+            this->boundTop++;
+            this->boundTop--;
+            this->target.vx += (pos.vx - this->target.vx) >> 2;
+            this->target.vy += (pos.vy - this->target.vy) >> 2;
+            this->target.vz = pos.vz;
+        } else {
+            this->target.vx = pos.vx;
+            this->target.vy = pos.vy;
+            this->target.vz = pos.vz;
+        }
+        pos.vy -= (distance * getTan(0x5B)) >> 12;
+        pos.vz -= distance;
+        pos.vz = pos.vz < -0x2000 ? -0x2000 : pos.vz > -0x600 ? -0x600 : pos.vz;
+        if (this->cameraFocus == 0) {
+            this->boundTop++;
+            this->boundTop--;
+            this->eye.vx += (pos.vx - this->eye.vx) >> 3;
+            this->eye.vy += (pos.vy - this->eye.vy) >> 2;
+            this->eye.vz = pos.vz;
+        } else {
+            this->eye.vx = pos.vx;
+            this->eye.vy = pos.vy;
+            this->eye.vz = pos.vz;
+        }
+    }
+    /* The match depends on the two copies under this always-true branch: they hold global allocation on the game's
+     * registers, and jump2 then cross-jumps the copies into its single look-at copy. */
+    if (this) {
+        tx = this->target.vx;
+        ty = this->target.vy;
+        tz = this->target.vz;
+        ex = this->eye.vx;
+        ey = this->eye.vy;
+        ez = this->eye.vz;
+        this->lookAt.dirty = 1;
+        this->lookAt.target.vx = tx;
+        this->lookAt.target.vy = ty;
+        this->lookAt.target.vz = tz;
+        this->lookAt.eye.vx = ex;
+        this->lookAt.eye.vy = ey;
+        this->lookAt.eye.vz = ez;
+    } else {
+        tx = this->target.vx;
+        ty = this->target.vy;
+        tz = this->target.vz;
+        ex = this->eye.vx;
+        ey = this->eye.vy;
+        ez = this->eye.vz;
+        this->lookAt.dirty = 1;
+        this->lookAt.target.vx = tx;
+        this->lookAt.target.vy = ty;
+        this->lookAt.target.vz = tz;
+        this->lookAt.eye.vx = ex;
+        this->lookAt.eye.vy = ey;
+        this->lookAt.eye.vz = ez;
+    }
+}
 
 void Fight_drawContinueFloor(Fight *this);
 void Fight_drawWipe(Fight *this);

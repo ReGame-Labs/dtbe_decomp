@@ -40,7 +40,7 @@ static u8 CODE_CHARACTERS[CODE_COUNT] = {
 s32 gameStateUnlockByCode(GameState *gameState, char *code) {
     u8 digest[MD5_DIGEST_SIZE];
     Md5 md5;
-    u8 *expected;
+    const u8 *expected;
     s32 i;
 
     md5Init(&md5);
@@ -263,7 +263,7 @@ void gameStatePickFighterSounds(GameState *gameState) {
     s32 side;
 
     for (side = 0; side < FIGHTER_COUNT; side++) {
-        s16 *table = gameState->fighters[side].tamer ? FIGHTER_SOUNDS_TAMER_1 : FIGHTER_SOUNDS_TAMER_0;
+        const s16 *table = gameState->fighters[side].tamer ? FIGHTER_SOUNDS_TAMER_1 : FIGHTER_SOUNDS_TAMER_0;
         s32 sound = table[gameState->fighters[side].character];
 
         if (sound) {
@@ -284,7 +284,7 @@ s16 gameStateGetFighterSound(GameState *gameState, s32 side) {
 }
 
 /* Builds a list of count nodes with the values, in a random order of keys. */
-void sortNodeInitList(SortNode *nodes, s8 *values, s32 count) {
+void sortNodeInitList(SortNode *nodes, const s8 *values, s32 count) {
     MersenneTwister *random = &RANDOM;
     s32 index = 0;
 
@@ -317,7 +317,7 @@ s32 PREFERENCE_GROUP = 0;
 
 /* Orders nodes by the preference of the player's group for their kinds. */
 s32 sortNodeComparePreference(SortNode *a, SortNode *b) {
-    s8 *preference = ARENA_PREFERENCES[PREFERENCE_GROUP];
+    const s8 *preference = ARENA_PREFERENCES[PREFERENCE_GROUP];
 
     return preference[b->value] - preference[a->value];
 }
@@ -538,17 +538,36 @@ void gameStateStoreFighters(GameState *gameState) {
 }
 
 /* After a challenge, puts the computer back on the side that lost it (the
- * challenger's when nobody won), and takes the arena of the step. As C,
- * `gameState->fighters[side] = gameState->saved[computer]` (side reused for
- * the step) differs only in the operand order of the two index additions
- * (base first).
- * g++ copies the struct through its operator=, as pointer sums: the index
- * comes first as in the game, but our 2.95.2 then keeps both addresses in
- * registers (only the first word's address is folded by CSE), where the game
- * folds 0x324/0x354 into every offset (36 lines differ): CSE's find_best_addr
- * folds the first word only, the later ones tie on cost. The array form folds
- * them all but puts the base first (get_inner_reference). */
-INCLUDE_ASM("main/nonmatchings/game/game_state", gameStateRestoreFighters);
+ * challenger's when nobody won), and takes the arena of the step. The side
+ * pointers are GameState views offset by the index so that the index is added
+ * before the state (as the game does), with fighters and saved folding
+ * 0x324/0x354 into every field. */
+void gameStateRestoreFighters(GameState *gameState) {
+    s32 computer = gameState->challengerSide;
+    s32 side = gameState->winner;
+    GameState *sideState;
+    GameState *savedState;
+
+    if (side < 0) {
+        side = computer;
+    } else {
+        side ^= 1;
+    }
+    sideState = (GameState *)((u32)side * sizeof(FighterSetup) + (u32)gameState);
+    savedState = (GameState *)((u32)computer * sizeof(FighterSetup) + (u32)gameState);
+    sideState->fighters[0].character = savedState->saved[0].character;
+    sideState->fighters[0].computer = savedState->saved[0].computer;
+    sideState->fighters[0].tamer = savedState->saved[0].tamer;
+    sideState->fighters[0].altColor = savedState->saved[0].altColor;
+    sideState->fighters[0].score = savedState->saved[0].score;
+    sideState->fighters[0].versusGauge = savedState->saved[0].versusGauge;
+    gameStateSetAltColor(gameState, side);
+    side = 0;
+    if (!gameState->singleFight) {
+        side = gameState->step;
+    }
+    gameState->arena = gameState->arenas[side];
+}
 
 /* Gives a side the other colors when both sides look alike (the same CHARACTER_EVOLUTIONS entry): the flipped
  * colors of the other side, else the normal ones. The match depends on each look read into the variable that held
@@ -589,7 +608,7 @@ void gameStateSetUpDemo(GameState *gameState) {
     s32 side;
 
     gameStateReset(gameState);
-    Shuffle shuffle(&RANDOM, sizeof(DEMO_CHARACTERS), DEMO_CHARACTERS);
+    Shuffle shuffle(&RANDOM, sizeof(DEMO_CHARACTERS), (u8 *)DEMO_CHARACTERS);
     gameState->level = LEVEL_HARD;
     gameState->phase = RUN_PHASE_LAST;
     gameState->demo = 1;
@@ -672,22 +691,84 @@ void joinStateUpdate(JoinState *joinState) {
     joinState->wasJoined = joinState->joined;
 }
 
-INCLUDE_RODATA("main/nonmatchings/game/game_state", CHARACTER_EVOLUTIONS);
+/* by character: the character it evolves to, itself for those that do not */
+extern const s32 CHARACTER_EVOLUTIONS[CHARACTER_COUNT] = {
+    21, 1, 9, 1, 4, 5, 6, 8,
+    8, 9, 10, 15, 13, 13, 14, 15,
+    16, 4, 14, 5, 16, 21, 22, 23,
+};
 
-INCLUDE_RODATA("main/nonmatchings/game/game_state", STARTING_CHARACTERS);
+/* the characters that can be picked from the start */
+extern const u8 STARTING_CHARACTERS[STARTING_CHARACTER_COUNT] = {
+    0, 2, 3, 11, 12, 17, 18, 19, 20,
+};
 
-INCLUDE_RODATA("main/nonmatchings/game/game_state", CODE_DIGESTS);
+/* the MD5 of each code */
+#if VERSION_JP
+extern const u8 CODE_DIGESTS[CODE_COUNT][MD5_DIGEST_SIZE] = {
+    { 0x08, 0xDD, 0xAD, 0x59, 0x0C, 0x51, 0xBB, 0x02, 0x9A, 0xA3, 0x2D, 0x21, 0x38, 0xBD, 0xED, 0x66 },
+    { 0x45, 0x2E, 0xE0, 0x7B, 0x46, 0x49, 0x1F, 0x77, 0xCA, 0x27, 0x1E, 0x34, 0xC2, 0x41, 0x53, 0x0D },
+    { 0xD9, 0x4B, 0xC7, 0xEB, 0x76, 0x1F, 0xEC, 0x30, 0x96, 0x1B, 0xD7, 0x8B, 0x26, 0x8E, 0x23, 0x5C },
+    { 0x98, 0x9F, 0x2F, 0x3E, 0x7F, 0x1E, 0x67, 0x4A, 0xD1, 0x97, 0x5B, 0x85, 0x01, 0x60, 0x39, 0x60 },
+    { 0x80, 0x00, 0x4C, 0x73, 0x6A, 0x31, 0x53, 0x4E, 0x85, 0xA5, 0x53, 0x6C, 0xD2, 0x26, 0xC4, 0xEB },
+    { 0xD6, 0x53, 0x9A, 0x85, 0xD2, 0x70, 0x1A, 0x86, 0xA9, 0x27, 0x31, 0xCC, 0x16, 0x12, 0xB3, 0xE8 },
+    { 0xAE, 0x33, 0xF0, 0x0D, 0x13, 0xB8, 0xA1, 0xE9, 0x41, 0x53, 0xBD, 0x54, 0x74, 0x80, 0x34, 0xBE },
+};
+#else
+extern const u8 CODE_DIGESTS[CODE_COUNT][MD5_DIGEST_SIZE] = {
+    { 0xB4, 0x11, 0x45, 0xAA, 0x4F, 0xA8, 0x59, 0x41, 0x17, 0xDF, 0x0B, 0xD4, 0xCD, 0x7A, 0x4C, 0x0D },
+    { 0xC6, 0x7C, 0xAF, 0xB8, 0x78, 0x2F, 0x32, 0xDB, 0x0D, 0x36, 0x68, 0x62, 0x19, 0x32, 0xD3, 0x4C },
+    { 0x12, 0xB0, 0x98, 0x68, 0xAC, 0x66, 0x16, 0xD9, 0x21, 0xD7, 0x08, 0xBA, 0x54, 0xF4, 0xC4, 0xCB },
+    { 0x51, 0x7E, 0xF8, 0xFD, 0xB3, 0x39, 0xDF, 0x4E, 0x95, 0xB5, 0x33, 0xDC, 0x6C, 0x26, 0xDC, 0x13 },
+    { 0xEB, 0x6E, 0xDD, 0x23, 0x9E, 0x1B, 0x53, 0x1E, 0x57, 0x44, 0x97, 0xB7, 0x3D, 0x77, 0xE4, 0x78 },
+    { 0x2F, 0xC3, 0xE3, 0x33, 0x22, 0x0E, 0x34, 0xDB, 0x66, 0x74, 0x4A, 0xD3, 0x6A, 0xB6, 0x12, 0x5D },
+    { 0xC5, 0x29, 0xC0, 0xD9, 0x5E, 0x27, 0x05, 0xED, 0x2D, 0xF7, 0x72, 0x62, 0x8E, 0xB5, 0x75, 0x56 },
+};
+#endif
 
-INCLUDE_RODATA("main/nonmatchings/game/game_state", CLEAR_UNLOCKS);
+/* pairs of characters: a run won with the first unlocks the second */
+extern const s8 CLEAR_UNLOCKS[CLEAR_UNLOCK_COUNT][2] = {
+    { 0, 21 }, { 2, 9 }, { 3, 1 }, { 7, 8 }, { 11, 15 },
+    { 12, 13 }, { 17, 4 }, { 18, 14 }, { 19, 5 }, { 20, 16 },
+};
 
-INCLUDE_RODATA("main/nonmatchings/game/game_state", DEMO_CHARACTERS);
+/* the characters gameStateSetUpDemo picks from */
+extern const u8 DEMO_CHARACTERS[DEMO_CHARACTER_COUNT] = {
+    0, 2, 3, 11, 12, 17, 18, 19, 20, 1, 4, 5, 9, 13, 14, 15, 16, 21,
+};
 
-INCLUDE_RODATA("main/nonmatchings/game/game_state", CHARACTER_HOMES);
+/* by character: the arena of its home */
+extern const u8 CHARACTER_HOMES[CHARACTER_COUNT] = {
+    10, 14, 10, 14, 10, 12, 12, 14,
+    14, 10, 10, 10, 14, 14, 14, 10,
+    12, 10, 14, 12, 12, 10, 6, 12,
+};
 
-INCLUDE_RODATA("main/nonmatchings/game/game_state", FIGHTER_SOUNDS_TAMER_1);
+/* by character: the first of the FIGHTER_SOUND_COUNT sounds of a side whose tamer is 1 */
+extern const s16 FIGHTER_SOUNDS_TAMER_1[CHARACTER_COUNT] = {
+    0x1A1, 0, 0x1B0, 0x250, 0, 0, 0, 0,
+    0, 0, 0, 0x1BF, 0x26E, 0, 0, 0,
+    0, 0x1CE, 0x25F, 0x233, 0x1DB, 0, 0, 0,
+};
 
-INCLUDE_RODATA("main/nonmatchings/game/game_state", FIGHTER_SOUNDS_TAMER_0);
+/* the same, for a side whose tamer is 0 */
+extern const s16 FIGHTER_SOUNDS_TAMER_0[CHARACTER_COUNT] = {
+    0x1F7, 0, 0x206, 0x250, 0, 0, 0, 0,
+    0, 0, 0, 0x215, 0x26E, 0, 0, 0,
+    0, 0x224, 0x25F, 0x233, 0x242, 0, 0, 0,
+};
 
-INCLUDE_RODATA("main/nonmatchings/game/game_state", CHARACTER_GROUPS);
+/* by character: its group */
+extern const s8 CHARACTER_GROUPS[CHARACTER_COUNT] = {
+    1, 1, 0, 1, 0, 1, 3, 0,
+    0, 0, 3, 2, 2, 2, 2, 2,
+    2, 0, 2, 1, 2, 1, 3, 3,
+};
 
-INCLUDE_RODATA("main/nonmatchings/game/game_state", ARENA_PREFERENCES);
+/* the preference of each group of characters for each kind of arena */
+extern const s8 ARENA_PREFERENCES[4][4] = {
+    { 0, 1, -1, 0 },
+    { -1, 0, 1, 0 },
+    { 1, -1, 0, 0 },
+    { 0, 0, 0, 0 },
+};
