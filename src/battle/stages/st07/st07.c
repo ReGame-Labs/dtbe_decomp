@@ -56,7 +56,7 @@ typedef struct StageBallShoot {
     /* 0xF82 */ s16 unkF82;
     /* 0xF84 */ u16 holdFrames[2]; /* by side: frames button 0x80 has been held, up to BONUS_CHARGE_FRAMES */
     /* 0xF88 */ u16 heldCharge[2]; /* by side: how long it was held, when let go (st07_updateCharge) */
-    /* 0xF8C */ s16 goalFlash;       /* set to 1 by St07Ball_testGoal: the board's colours cycle (St07Board_draw) */
+    /* 0xF8C */ s16 goalFlash;       /* set by St07Ball_testGoal: the board pieces pulse in size (St07Board_draw) */
     /* 0xF8E */ u16 goalFlashFrames; /* counted up to 16 by st07_moveGoal, which then clears goalFlash */
     /* 0xF90 */ u16 unkF90;
     /* 0xF92 */ u16 unkF92;
@@ -1220,8 +1220,100 @@ SVECTOR ST07_BOARD_BOTTOM_POINTS[8] = {
     { -0x3D, 0x2E, 0x2, 0x1000 },
 };
 
-void St07Board_draw(St07Board *this, Camera *camera);
-INCLUDE_ASM("st07/nonmatchings/st07", St07Board_draw);
+/* Keep value live with an address without emitting an instruction. This separates the first shade address
+ * from the one used by the side loop and keeps the top points ready when that loop starts. The last use
+ * of the piece's offset is dead, but makes GCC copy the index in bytes from $a0 to $s2 for the translation. */
+#define st07_keepWith(value, addr) __asm__("" : "+rm"(value) : "r"(addr))
+
+/* matrixTranslateVec, inlined. */
+static inline void st07_translate(MATRIX *m, VECTOR *v) {
+    matrixTranslate(m, v->vx, v->vy, v->vz);
+}
+
+/* Draws the eight sides of each falling piece on node 3, each side twice with different palettes and blend
+ * modes. The piece shrinks in x and z as it falls. A goal sends a wave of scale changes across the pieces.
+ * The match depends on declaring shades, matrix and next in this order, taking the matrix address first and
+ * working out next before the shade pointer. This gives the three spills in the original's order. */
+void St07Board_draw(St07Board *this, Camera *camera) {
+    MatrixWords m;
+    PolyFT4Shape shape;
+    u_long *ot;
+    s32 zShift;
+    u8 *packet;
+    s32 i;
+    s32 j;
+    u8 *shade;
+    s32 scale;
+    PolyFT4Shape *poly;
+    SVECTOR *top;
+    u8 *shades;
+    MATRIX *matrix;
+    s32 next;
+
+    packet = PRIM_BUFFER_FREE;
+    shape.flags = 0;
+    UV_BYTES(shape.uv0)[0] = 0;
+    UV_BYTES(shape.uv0)[1] = 0x80;
+    UV_BYTES(shape.uv1)[0] = 0x0F;
+    UV_BYTES(shape.uv1)[1] = 0x80;
+    UV_BYTES(shape.uv2)[0] = 0;
+    UV_BYTES(shape.uv2)[1] = 0x8F;
+    UV_BYTES(shape.uv3)[0] = 0x0F;
+    UV_BYTES(shape.uv3)[1] = 0x8F;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    for (i = 0; i < this->count; i = next) {
+        matrix = &m.m;
+        shades = this->shades;
+        scale = ONE - this->offsets[i].vy * 8;
+        if (this->owner->goalFlash != 0) {
+            scale += COS_SIN_TABLE[((u32)(i - this->owner->goalFlashFrames) << 7) & 0xF80].sin >> 2;
+        }
+        /* The game sets this colour even though the first side replaces it before drawing. */
+        {
+            u8 *initialShade = &shades[i];
+
+            st07_keepWith(initialShade, shades);
+            shape.color = (*initialShade >> 1) | (*initialShade << 8) | (*initialShade << 16);
+        }
+        copy32BytesFixed(matrix, meshSceneGetWorldMatrix(this->meshScene, 3));
+        st07_translate(matrix, &this->offsets[i]);
+        next = i + 1;
+        shade = &shades[i];
+        m.words[0] = scale & 0xFFFF;
+        m.words[1] = 0;
+        m.words[2] = ONE;
+        m.words[3] = 0;
+        m.words[4] = scale & 0xFFFF;
+        setModelMatrix(matrix);
+
+        j = 0;
+        poly = &shape;
+        top = ST07_BOARD_TOP_POINTS;
+        st07_keepWith(shape.flags, top);
+        for (; j < 8; j++) {
+            s32 k = (j + 1) & 7;
+
+            shape.corners[0] = &top[j];
+            /* &top[k], with the byte offset added to the base in this order. */
+            shape.corners[1] = (SVECTOR *)(k * sizeof(SVECTOR) + (u32)top);
+            shape.corners[2] = &ST07_BOARD_BOTTOM_POINTS[j];
+            shape.corners[3] = &ST07_BOARD_BOTTOM_POINTS[k];
+            shape.tpage = getTPage(0, 2, 704, 0);
+            shape.clut = getClut(704, 252);
+            shape.color = (*shade >> 1) | ((*shade >> 1) << 8) | ((*shade >> 1) << 16);
+            shape.flags = (shape.flags & ~SPRITE_ABR_MASK) | SPRITE_SEMI_TRANS | 2;
+            packet = buildPolyFT4(poly, packet, ot, zShift);
+            shape.tpage = getTPage(0, 1, 704, 0);
+            shape.clut = getClut(704, 251);
+            shape.color = *shade | (*shade << 8) | (*shade << 16);
+            shape.flags = (shape.flags & ~SPRITE_ABR_MASK) | SPRITE_SEMI_TRANS | 1;
+            packet = buildPolyFT4(poly, packet, ot, zShift);
+        }
+        st07_keepWith(scale, &this->offsets[i]);
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* BallShootController's destructor: Controller's. */
 void BallShootController_destroy(BallShootController *this, s32 flags) {

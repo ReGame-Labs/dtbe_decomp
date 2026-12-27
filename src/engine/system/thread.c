@@ -11,10 +11,34 @@
 /* the part of a thread id that indexes the table */
 #define THREAD_INDEX(id) ((id) & 0xFFFF)
 
-/* Builds the thread. It stays in asm: when given no gp, it gives the thread
- * its own $gp with `or s1, zero, gp`, inline asm (GCC copies with `move`,
- * addu; only main and this function have the or form). */
-INCLUDE_ASM("main/nonmatchings/system/thread", threadInit);
+/* Like main's readFp, this copies with or where GCC uses move (addu). */
+#define readGp(out) __asm__ volatile("or %0, $zero, $gp" : "=r"(out))
+
+/* Builds a thread with a stack rounded down to whole words. A zero gp
+ * makes the new thread inherit the current thread's $gp. */
+Thread *threadInit(Thread *this, void (*func)(), u32 stackSize, void *arg, s32 gp) {
+    struct TCB *tcb;
+    u8 *stack;
+    u8 *top;
+    u32 size = (stackSize >> 2) << 2;
+
+    stack = operatorVecNew(size);
+    this->stack = stack;
+    top = stack + size;
+    if (gp == 0) {
+        readGp(gp);
+    }
+    EnterCriticalSection();
+    this->id = OpenTh((long (*)())func, (u32)top, gp);
+    ExitCriticalSection();
+
+    /* The thread starts in func with this and arg as its arguments. */
+    tcb = TCB_TABLE + THREAD_INDEX(this->id);
+    tcb->reg[R_A0] = (u32)this;
+    tcb->reg[R_A1] = (u32)arg;
+    tcb->reg[R_SR] = 0x40000404;
+    return this;
+}
 
 /* Destroys the thread and frees its stack. */
 void threadDestroy(Thread *this, s32 flags) {

@@ -395,7 +395,45 @@ const s32 D_800D384C[2] = { 6, 7 };
 const s32 D_800D3854[2] = { 3, 4 };
 const s32 D_800D385C[2] = { -0x100, 0x100 };
 
-INCLUDE_ASM("st08/nonmatchings/st08", func_800D4390);
+#define cseBarrier() __asm__ volatile("" : :)
+/* an empty asm that reads and writes m: gcc keeps the store to m before it and the next instruction after it */
+#define st08_keepMem(m) __asm__("" : "+m"(m))
+
+/* Clears nodeAngles; for each side, moves its node 6 or 7 to x -0x100 or 0x100 and keeps the world position of its
+ * node 3 or 4 in nodePositions.
+ * The match depends on the local copies of the tables, on the do-while around the first copy, on cseBarrier and on
+ * st08_keepMem. */
+void func_800D4390(StageEvolution *this) {
+    s32 nodes[2];
+    s32 worldNodes[2];
+    s32 offsets[2];
+    MATRIX matrix;
+    s32 i;
+
+    nodes[0] = D_800D384C[0];
+    nodes[1] = D_800D384C[1];
+    worldNodes[0] = D_800D3854[0];
+    worldNodes[1] = D_800D3854[1];
+    offsets[0] = D_800D385C[0];
+    offsets[1] = D_800D385C[1];
+    for (i = 0; i < 2; i++) {
+        this->nodeAngles[i] = 0;
+    }
+    for (i = 0; i < 2; i++) {
+        cseBarrier();
+        do {
+            copyMatrix(&matrix, meshSceneGetLocalMatrix(this->meshScene, nodes[i]));
+        } while (0);
+        cseBarrier();
+        matrix.t[0] = offsets[i];
+        st08_keepMem(matrix.t[0]);
+        meshSceneSetLocalMatrix(this->meshScene, &matrix, nodes[i]);
+        copyMatrix(&matrix, meshSceneGetWorldMatrix(this->meshScene, worldNodes[i]));
+        this->nodePositions[i].vx = matrix.t[0];
+        this->nodePositions[i].vy = matrix.t[1];
+        this->nodePositions[i].vz = matrix.t[2];
+    }
+}
 
 /* the two nodes of each side st08_turnSideNodes turns */
 const s32 ST08_TURN_NODES[2][2] = { { 2, 3 }, { 5, 4 } };

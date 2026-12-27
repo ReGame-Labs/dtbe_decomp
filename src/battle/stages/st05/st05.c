@@ -11,7 +11,9 @@
 #include "engine/gfx/prim/alloc_line_g2.h"
 #include "engine/gfx/prim/alloc_poly_f3.h"
 #include "engine/gfx/prim/alloc_sprt.h"
+#include "engine/gfx/prim/build_line_f3.h"
 #include "engine/gfx/prim/build_line_g2.h"
+#include "engine/gfx/prim/build_line_g4.h"
 #include "engine/gfx/prim/build_poly_gt3.h"
 #include "engine/gfx/prim_buffer.h"
 #include "engine/gfx/sprite.h"
@@ -331,7 +333,7 @@ struct St05EruptionHit *St05EruptionHit_init(struct St05EruptionHit *this, Fight
 struct St05Ember *St05Ember_init(struct St05Ember *this);
 void st05_startSound(StageVolcano *this);
 void st05_shakeCamera(StageVolcano *this);
-void st05_swaySprites(StageVolcano *this);
+void st05_swaySprites(s32 stage);
 
 static inline s16 st05_getCos(s32 angle) {
     return COS_SIN_TABLE[angle & 0xFFF].cos;
@@ -402,7 +404,7 @@ void StageVolcano_tickScenery(StageVolcano *this) {
         Fight_addStageEntity(&this->base, NEW_ENTITY(0x70, St05Ember_init));
     }
     st05_shakeCamera(this);
-    st05_swaySprites(this);
+    st05_swaySprites((s32)this);
     this->frames++;
 }
 
@@ -640,14 +642,32 @@ void st05_shakeCamera(StageVolcano *this) {
     }
 }
 
-/* Not matched yet. Puts each of swayingSprites's three sprites at its home plus its sway scaled by the sine of
- * (i << 10) + (frames << 5) + 0x10 (COS_SIN_TABLE), z 0, and also writes that point to a local Vec3 that nothing
- * reads (the game's stores to 0(sp), 4(sp) and 8(sp)). The best C, with the sprite's VECTORs as offset[0..2] and
- * the Vec3 assigned in the same statements, has the game's instructions (0xA4 bytes) but 22 differences of
- * order and registers: the game loads sway.x before the table entry and keeps the sine in ; the sine in a local
- * (s16 or s32), written inline twice, and the order of the Vec3's stores did not move it (decomp-permuter: 305
- * from 605 in 4 minutes). */
-INCLUDE_ASM("st05/nonmatchings/st05", st05_swaySprites);
+/* Puts each of swayingSprites's three sprites at its home plus its sway scaled by the sine of (i << 10) +
+ * (frames << 5) + 0x10 (COS_SIN_TABLE), z 0. That point also goes to a local Vec3 that nothing reads, as in the
+ * game's stack frame. The match depends on the stage taken as an s32 (for all the compiler knows, its frames may then
+ * overlap the local, which gives the game's order), on the offset's own pointer (the loop steps it, not the sprite)
+ * and on the order of the stores. */
+void st05_swaySprites(s32 stage) {
+    s32 i;
+
+    for (i = 0; i < 3; i++) {
+        St05SwayingSprite *sprite = &((StageVolcano *)stage)->swayingSprites[i];
+        VECTOR *offset = &sprite->base.offset;
+        s32 swayX = sprite->sway.vx;
+        s32 swayY = sprite->sway.vy;
+        s32 sine = COS_SIN_TABLE[((i << 10) + (((StageVolcano *)stage)->frames << 5) + 0x10) & 0xFFF].sin;
+        s32 x = sprite->home.vx + ((swayX * sine) >> 12);
+        s32 y = sprite->home.vy + ((swayY * sine) >> 12);
+        Vec3 point;
+
+        point.vz = 0;
+        offset->vx = x;
+        offset->vz = 0;
+        offset->vy = y;
+        point.vx = x;
+        point.vy = y;
+    }
+}
 
 void st05_drawBackdrop(StageVolcano *this, u_long *ot, s32 y);
 void func_800D4E04(StageVolcano *this, u_long *ot, s32 y);
@@ -1122,8 +1142,48 @@ void St05Ember_tick(St05Ember *this, StageVolcano *stage) {
     }
 }
 
-void St05Ember_draw(St05Ember *this, Camera *camera);
-INCLUDE_ASM("st05/nonmatchings/st05", St05Ember_draw);
+/* St05Ember's draw: the line strip from the newest position back through the four, additive, its yellow of life
+ * fading to two thirds, one third and black. The match depends on the camera taken as an s32 and copied (its loads
+ * then stay after the shape's stores), on the corner taken as &corners[i] in the body (one induction pointer), on the
+ * index stepped in two statements, and on the packet kept in a local before it is stored. */
+void St05Ember_draw(St05Ember *this, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    SVECTOR corners[4];
+    PolyG4Shape shape;
+    s32 index;
+    s32 i;
+    u_long *ot;
+    u32 shade;
+    void *packet;
+
+    gte_loadRotTransTempA1A0(SCRATCH_VIEW_MATRIX);
+    ot = camera->ot.slots;
+    index = this->current;
+    for (i = 0; i < 4; i++) {
+        SVECTOR *corner = &corners[i];
+        s16 x = this->positions[index].vx;
+        s16 y = this->positions[index].vy;
+        s16 z = this->positions[index].vz;
+
+        corner->vx = x;
+        corner->vy = y;
+        corner->vz = z;
+        index--;
+        index &= 3;
+    }
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    shape.colors[3] = 0;
+    shape.flags = SPRITE_SEMI_TRANS | 1;
+    shade = this->life;
+    shape.colors[0] = shade | ((shade >> 2) << 8);
+    shape.colors[1] = (shade * 2 / 3) | (((shade * 2 / 3) >> 2) << 8);
+    shape.colors[2] = (shade / 3) | (((shade / 3) >> 2) << 8);
+    packet = buildLineG4(&shape, PRIM_BUFFER_FREE, ot, camera->zShift);
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* The hit of the stage's shots (St05Hit_init): StageHit's layout, but its slot 0x08 (St05Hit_apply) pushes the
  * touched sphere away from center (its knockback gets 32 times its offset from center in x, 16 times in y) and adds
@@ -1143,7 +1203,7 @@ typedef struct St05EruptionHit {
     /* 0x2C */ u8 unk2C[0x30 - 0x2C];
     /* 0x30 */ CollisionSphere sphere; /* in the stage's shapes (Fight_addStageShape) */
     /* 0x78 */ Vec3 position;
-    /* 0x84 */ u8 unk84[0x88 - 0x84];
+    /* 0x84 */ s32 positionPad;
     /* 0x88 */ s32 size;   /* grows towards 0x800, then follows a cosine; the sphere leaves its list under 0x200 */
     /* 0x8C */ s32 state;  /* 0 growing, 1 waiting 120 frames, 2 shrinking */
     /* 0x90 */ s32 frames; /* in the state */
@@ -1188,17 +1248,148 @@ St05EruptionHit *St05EruptionHit_init(St05EruptionHit *this, Fight *stage, Vec3 
     return this;
 }
 
-/* St05EruptionHit's tick (not matched yet): grows, waits and shrinks its sphere, throwing St05Debris, St05Fade and
- * St05Shard. */
-void St05EruptionHit_tick(St05EruptionHit *this, s32 arg);
-INCLUDE_ASM("st05/nonmatchings/st05", St05EruptionHit_tick);
+struct St05Debris *St05Debris_init(struct St05Debris *this, Vec3 *position, Vec3 *velocity);
+struct St05Shard *St05Shard_init(struct St05Shard *this, Vec3 *position, s32 angle, s32 growth);
 
-/* Not matched yet. A draft that keeps the push in a Vec3 on the stack (z 0), reads the sphere's knockback first
- * and adds the push into it is 24 instructions off: the game stores the push after using it, sets its frame late,
- * and takes the knockback's x and y in other registers. Variants of the order of the loads, a struct copy of the
- * knockback and the damage added first did not change it. */
-void St05Hit_apply(St05Hit *this, CollisionSphere *part);
-INCLUDE_ASM("st05/nonmatchings/st05", St05Hit_apply);
+static inline void st05_setVec(Vec3 *vec, s32 x, s32 y, s32 z) {
+    vec->vx = x;
+    vec->vy = y;
+    vec->vz = z;
+}
+
+/* St05EruptionHit's tick: grows size, waits 120 frames, then follows the cosine down (the sphere leaves its list
+ * under 0x200, the entity goes at 0). The sphere stands half of size above position, a quarter of size its radius, and
+ * hits one frame in four. Every 8th frame it throws an St05Debris, every other one shows an St05Fade and every 4th an
+ * St05Shard, about position at random. The match depends on the cosine kept in an s16, on the random numbers of the
+ * debris's velocity as an inline function's arguments (its remainders then get their own registers), on where in a
+ * local of its own, and on the St05Fade's x and z built in steps, x done first. */
+void St05EruptionHit_tick(St05EruptionHit *this, s32 arg) {
+    Fight *stage = (Fight *)arg;
+    MersenneTwister *random = &RANDOM;
+    Vec3 *position;
+    VECTOR point;
+
+    switch (this->state) {
+    case 0:
+        this->size += (0x800 - this->size) >> 3;
+        if (this->size > 0x7F8) {
+            this->state = 1;
+        }
+        break;
+    case 1:
+        if (this->frames >= 120) {
+            this->frames = 0;
+            this->state = 2;
+        }
+        break;
+    case 2: {
+        s16 wave = COS_SIN_TABLE[(this->frames << 4) & 0xFFF].cos;
+
+        this->size = (wave >> 2) + 0x400;
+        if (this->size < 0x200) {
+            /* listRemove(&this->sphere.link) written out, as in St05EruptionHit_destroy */
+            ListNode *link = &this->sphere.link;
+
+            this->sphere.link.next->prev = this->sphere.link.prev;
+            link->prev->next = this->sphere.link.next;
+            this->sphere.link.next = link;
+            this->sphere.link.prev = link;
+        }
+        if (this->size <= 0) {
+            entityDelete(&this->entity);
+            return;
+        }
+        break;
+    }
+    }
+    position = &this->position;
+    {
+        s32 x = this->position.vx;
+        s32 y = this->position.vy;
+        s32 z = this->position.vz;
+        s32 pad = this->positionPad;
+
+        point.vx = x;
+        point.vy = y;
+        point.vz = z;
+        point.pad = pad;
+    }
+    point.vy -= this->size >> 1;
+    {
+        s32 x = point.vx;
+        s32 y = point.vy;
+        s32 z = point.vz;
+
+        this->sphere.position.vx = x;
+        this->sphere.position.vy = y;
+        this->sphere.position.vz = z;
+    }
+    this->sphere.radius = this->size >> 2;
+    this->sphere.flags.bits.disabled = (this->frames & 3) != 0;
+    if ((this->frames & 7) == 0) {
+        Vec3 velocity;
+        s32 range = (this->size >> 5) + 0x14;
+
+        st05_setVec(&velocity, (s32)mersenneTwisterGenerate(random) % 8, -(mersenneTwisterGenerate(random) % range),
+                    (s32)mersenneTwisterGenerate(random) % 8);
+        Fight_addStageEntity(stage, NEW_ENTITY(0x48, St05Debris_init, position, &velocity));
+    }
+    this->frames++;
+    if (this->frames & 1) {
+        s32 dx = mersenneTwisterGenerate(random) & 0xFF;
+        s32 dz = mersenneTwisterGenerate(random) & 0x1FF;
+        Vec3 *where = (Vec3 *)&point;
+        s32 x = this->position.vx + dx;
+        s32 z;
+
+        x -= 0x80;
+        z = this->position.vz + dz;
+        z -= 0x100;
+        point.vx = x;
+        point.vy = 0;
+        point.vz = z;
+        Fight_addStageEntity(stage, NEW_ENTITY(0x3C, St05Fade_init, where, this->size / 3, this->size));
+    }
+    if ((this->frames & 3) == 0) {
+        s32 dx = mersenneTwisterGenerate(random) & 0x1FF;
+        s32 dz = mersenneTwisterGenerate(random) & 0x1FF;
+        Vec3 *where = (Vec3 *)&point;
+        s32 angle;
+
+        point.vx = this->position.vx + dx - 0x100;
+        point.vy = 0;
+        point.vz = this->position.vz - dz;
+        angle = (mersenneTwisterGenerate(random) & 0x3FF) - 0x200;
+        Fight_addStageEntity(stage, NEW_ENTITY(0x38, St05Shard_init, where, angle, this->size >> 3));
+    }
+}
+
+#define st05_keepReg(r) __asm__("" : "+r"(r))
+
+/* St05Hit's slot 0x08: pushes the touched sphere away from center and adds the damage. The push also goes through a
+ * local Vec3 (z 0), as in the game's stack frame. The match depends on the sphere taken as an s32 (the reads of its
+ * hit fields then wait for the push's stores), on the offset from center in locals, read whole before the push is
+ * stored, and on st05_keepReg between the knockback's sum and its store (the scheduler's order, which gives the
+ * damage its registers). */
+void St05Hit_apply(St05Hit *this, s32 sphere) {
+    CollisionSphere *part = (CollisionSphere *)sphere;
+    Vec3 push;
+    s32 x = part->hitKnockback.vx;
+    s32 y = part->hitKnockback.vy;
+    s32 dx = part->position.vx - this->center.vx;
+    s32 dy;
+
+    push.vz = 0;
+    dy = part->position.vy - this->center.vy;
+    push.vx = dx << 5;
+    push.vy = dy << 4;
+    x += push.vx;
+    y += push.vy;
+    part->hitDamage += this->damage;
+    st05_keepReg(x);
+    part->hitKnockback.vx = x;
+    part->hitKnockback.vy = y;
+}
 
 extern const EntityVtableData ST05_FADE_VTABLE;
 
@@ -1413,7 +1604,7 @@ typedef struct St05Debris {
 } St05Debris;
 
 extern const EntityVtableData ST05_DEBRIS_VTABLE;
-extern u8 D_800D3B0C[2][3];
+extern const u8 D_800D3B0C[2][3]; /* each kind's picture: its u, v and size less one */
 
 /* Constructs an St05Debris at position with velocity (each read whole before it is stored, as vecCopy does), a random
  * kind and its size, and a random angle. */
@@ -1478,8 +1669,57 @@ void St05Debris_tick(St05Debris *this) {
 
 INCLUDE_RODATA("st05/nonmatchings/st05", D_800D3B14);
 
-void St05Debris_draw(St05Debris *this, Camera *camera);
-INCLUDE_ASM("st05/nonmatchings/st05", St05Debris_draw);
+extern const u16 D_800D3B14[2]; /* each kind's CLUT */
+
+/* St05Debris's draw: SQUARE_CORNERS turned about z by angle and scaled by size at position, with the kind's picture of
+ * the 4-bit page at x 512 and its CLUT. The match depends on both tables being const: the scheduler then moves their
+ * loads past the shape's stores. */
+void St05Debris_draw(St05Debris *this, Camera *camera) {
+    MatrixWords m;
+    MATRIX *model = &m.m;
+    PolyFT4Shape shape;
+    Vec3 *position;
+    s32 x, y, z;
+    u_long *ot;
+    s32 zShift;
+    s32 kind;
+    s32 u, v, extent;
+
+    m.words[0] = ONE;
+    m.words[1] = 0;
+    m.words[2] = ONE;
+    m.words[3] = 0;
+    m.words[4] = ONE;
+    position = &this->position;
+    x = position->vx;
+    y = position->vy;
+    z = position->vz;
+    m.m.t[0] = x;
+    m.m.t[1] = y;
+    m.m.t[2] = z;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    matrixSetRotationZ(model, this->angle);
+    matrixScale(model, this->size, this->size, this->size);
+    setModelMatrix(model);
+    shape.flags = 0;
+    shape.corners[0] = &SQUARE_CORNERS[0];
+    shape.corners[1] = &SQUARE_CORNERS[1];
+    shape.corners[2] = &SQUARE_CORNERS[2];
+    shape.corners[3] = &SQUARE_CORNERS[3];
+    shape.color = 0x8080FF;
+    shape.tpage = getTPage(0, 1, 512, 0);
+    kind = this->kind;
+    u = D_800D3B0C[kind][0];
+    v = D_800D3B0C[kind][1];
+    extent = D_800D3B0C[kind][2];
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = u;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = u + extent;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = v;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = v + extent;
+    shape.clut = D_800D3B14[kind];
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, ot, zShift);
+}
 
 /* The stage's riseBoost. */
 s32 st05_getRiseBoost(StageVolcano *this) {

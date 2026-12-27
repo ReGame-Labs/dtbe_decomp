@@ -2,8 +2,6 @@
  * g++'s destructor and virtual table, and the destructor deletes the host through g++'s virtual delete (tested
  * for NULL). */
 
-/* writes out the virtual table of its header's class */
-#pragma implementation
 #include "common.h"
 #include <libetc.h>
 #include "engine/cd/file_load.h"
@@ -24,6 +22,10 @@
 #include "engine/system/memory.h"
 #include "engine/task/entity.h"
 #include "engine/text/font.h"
+
+/* Write out GuideLogoTask's virtual table. Keep this immediately before guide.h so the pragma is not the
+ * first preprocessed line when try_match strips line markers. */
+#pragma implementation
 #include "title/guide.h"
 #include "title/title_classes.h"
 
@@ -511,15 +513,90 @@ typedef struct GuideWindowCorner {
     s16 dy;
 } GuideWindowCorner;
 
-/* GuideLogoTask_drawTextWindow's corners: top left, bottom left, top right, bottom right */
-extern const GuideWindowCorner GUIDE_WINDOW_CORNERS[] = {
-    { 0x19, 0x80, -1, -1 },
-    { 0x19, 0xC4, -1, 1 },
-    { 0x11E, 0x80, 1, -1 },
-    { 0x11E, 0xC4, 1, 1 },
+typedef struct GuideWindowCorners {
+    GuideWindowCorner corner[4];
+} GuideWindowCorners;
+
+/* The four corners in order, top left, bottom left, top right, bottom right. */
+extern const GuideWindowCorners GUIDE_WINDOW_CORNERS = {
+    {
+        { 0x19, 0x80, -1, -1 },
+        { 0x19, 0xC4, -1, 1 },
+        { 0x11E, 0x80, 1, -1 },
+        { 0x11E, 0xC4, 1, 1 },
+    },
 };
 
-INCLUDE_ASM("title/nonmatchings/guide", GuideLogoTask_drawTextWindow);
+/* The original leaves eight bytes at sp+0x48 between the saved ot/mode and the x/y pointers. The empty
+ * barrier keeps that slot in the spill area. Its output is never read. */
+#define guide_keepFrameSlot(slot) __asm__ volatile("" : "=X"(slot))
+
+/* Opens the text window as typeDelay counts up. The corners move four pixels across and one vertically each
+ * frame. The four textured edges surround a semi-transparent tile behind the text.
+ * The match depends on reading typeDelay before allocDrMode, taking the difference after it and keeping the
+ * unused slot after mode. */
+void GuideLogoTask_drawTextWindow(GuideLogoTask *task) {
+    GuideWindowCorners corners = GUIDE_WINDOW_CORNERS;
+    s16 x[4];
+    s16 y[4];
+    u_long *ot = task->camera.ot.slots;
+    s32 delay = task->typeDelay;
+    DR_MODE *mode = allocDrMode(0x18, NULL);
+    s64 unused; /* unused, but it is in the original stack frame */
+    s32 closed = 0x20 - delay;
+    s32 i;
+
+    for (i = 0; i < 4; i++) {
+        SPRT *sprt;
+
+        /* typeDelay stops at 0x21. Shift as unsigned for the last step, when closed is -1. */
+        x[i] = corners.corner[i].x - corners.corner[i].dx * (s32)((u32)closed << 2);
+        y[i] = corners.corner[i].y - corners.corner[i].dy * closed;
+        sprt = allocSprt();
+        setRGB0(sprt, 0x80, 0x80, 0x80);
+        setUV0(sprt, 0x80, 0);
+        setXY0(sprt, x[i], y[i]);
+        setWH(sprt, 8, 8);
+        sprt->clut = getClut(0x200, 0x1FE);
+        AddPrim(ot, sprt);
+    }
+    AddPrim(ot, mode);
+
+    for (i = 0; i < 2; i++) {
+        POLY_FT4 *poly = allocPolyFT4();
+
+        setXY4(poly, x[i], y[i] + 2, x[i + 2], y[i] + 2, x[i], y[i] + 6, x[i + 2], y[i] + 6);
+        setUV4(poly, 0xA0, 0, 0xAF, 0, 0xA0, 4, 0xAF, 4);
+        setRGB0(poly, 0x80, 0x80, 0x80);
+        poly->tpage = 0x18;
+        poly->clut = getClut(0x200, 0x1FC);
+        AddPrim(ot, poly);
+
+        poly = allocPolyFT4();
+        setXY4(poly, x[i * 2] + 2, y[i * 2], x[i * 2] + 6, y[i * 2], x[i * 2] + 2, y[i * 2 + 1], x[i * 2] + 6,
+               y[i * 2 + 1]);
+        setUV4(poly, 0x90, 0, 0x94, 0, 0x90, 0xF, 0x94, 0xF);
+        setRGB0(poly, 0x80, 0x80, 0x80);
+        poly->tpage = 0x18;
+        poly->clut = getClut(0x200, 0x1FD);
+        AddPrim(ot, poly);
+    }
+    {
+        TILE *tile;
+
+        mode = allocDrMode(0x45, NULL);
+        tile = allocTile();
+        setRGB0(tile, 0x80, 0x80, 0x80);
+        setSemiTrans(tile, 1);
+        setXY0(tile, x[0] + 6, y[0] + 4);
+        setWH(tile, x[2] - x[0], y[1] - y[0]);
+        AddPrim(ot, tile);
+        AddPrim(ot, mode);
+    }
+    guide_keepFrameSlot(unused);
+}
+
+#undef guide_keepFrameSlot
 
 /* Resets the typing to the first page of the bonus game's text (GUIDE_TEXTS). */
 void GuideLogoTask_resetText(GuideLogoTask *task) {

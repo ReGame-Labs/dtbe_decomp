@@ -15,6 +15,7 @@
 #include "engine/math/matrix.h"
 #include "engine/math/sin_cos.h"
 #include "engine/sound/sound_control.h"
+#include "gte.h"
 
 void MetalGarurumon_spawnAirAttackTrails(Fighter *this);
 
@@ -706,7 +707,106 @@ void MetalGarurumonSpecial1Effect_draw(Entity *this, s32 arg) {
     MetalGarurumonSpecial1Effect_drawLayer3(this, arg);
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/metalgarurumon", MetalGarurumonSpecial1Effect_drawLayer1);
+/* Sets v's vx, vy and vz. */
+static inline void setCorner(SVECTOR *v, s16 x, s16 y, s16 z) {
+    v->vx = x;
+    v->vy = y;
+    v->vz = z;
+}
+
+/* Draws the first layer of the special move 1's effect, two Gouraud beams of rates 1 and 2 (the second black to
+ * white) along the facing in the world's space: from the position, a flare that widens from half the size on each side
+ * to the size over a length of size, then, unless cameraClipLine finds it outside the view, the straight beam to
+ * length, its ends clamped to an s16. The match depends on camera copied first (the game spills the copy to its own
+ * slot), on the pointer to the position taken after the flare's corners, and in the straight beam on each end's x read
+ * into a variable and its vz through a pointer. */
+void MetalGarurumonSpecial1Effect_drawLayer1(Entity *base, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    MetalGarurumonSpecial1Effect *this = (MetalGarurumonSpecial1Effect *)base;
+    MatrixWords m;
+    SVECTOR corners[6]; /* 2 and 3 are the beam's axis, 0 and 1 its upper edge, 4 and 5 its lower one */
+    PolyG4Shape outer;
+    PolyG4Shape inner;
+    void *packet;
+    u_long *ot;
+    s32 zShift;
+    s32 facing;
+    s32 size;
+    VECTOR *position;
+    s32 startX;
+    s32 endX;
+    s32 clampedStart;
+    s32 clampedEnd;
+
+    m.words[0] = 0x1000;
+    m.words[1] = 0;
+    m.words[2] = 0x1000;
+    m.words[3] = 0;
+    m.words[4] = 0x1000;
+    m.m.t[0] = 0;
+    m.m.t[1] = 0;
+    m.m.t[2] = 0;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    setModelMatrix(&m.m);
+    outer.colors[0] = outer.colors[1] = 0xFF0000;
+    outer.colors[2] = outer.colors[3] = 0xFFE0C0;
+    outer.flags = 9;
+    inner.colors[0] = inner.colors[1] = 0;
+    inner.colors[2] = inner.colors[3] = 0xFFFFFF;
+    inner.flags = 10;
+    outer.corners[0] = inner.corners[0] = &corners[0];
+    outer.corners[1] = inner.corners[1] = &corners[1];
+    outer.corners[2] = inner.corners[2] = &corners[2];
+    outer.corners[3] = inner.corners[3] = &corners[3];
+    facing = this->facing;
+    size = facing * this->size;
+    setCorner(&corners[0], this->position.vx, this->position.vy - (size >> 1), this->position.vz);
+    setCorner(&corners[1], this->position.vx + size, this->position.vy - size, this->position.vz);
+    setCorner(&corners[2], this->position.vx, this->position.vy, this->position.vz);
+    setCorner(&corners[3], this->position.vx + size, this->position.vy, this->position.vz);
+    setCorner(&corners[4], this->position.vx, this->position.vy + (size >> 1), this->position.vz);
+    setCorner(&corners[5], this->position.vx + size, this->position.vy + size, this->position.vz);
+    position = &this->position;
+    packet = buildPolyG4(&outer, PRIM_BUFFER_FREE, ot, zShift);
+    packet = buildPolyG4(&inner, packet, ot, zShift);
+    outer.corners[0] = inner.corners[0] = &corners[4];
+    outer.corners[1] = inner.corners[1] = &corners[5];
+    packet = buildPolyG4(&outer, packet, ot, zShift);
+    PRIM_BUFFER_FREE = buildPolyG4(&inner, packet, ot, zShift);
+    startX = position->vx + size;
+    endX = position->vx + facing * this->length;
+    clampedStart = startX < -0x8000 ? -0x8000 : startX > 0x7FFF ? 0x7FFF : startX;
+    clampedEnd = endX < -0x8000 ? -0x8000 : endX > 0x7FFF ? 0x7FFF : endX;
+    setCorner(&corners[2], clampedStart, position->vy, position->vz);
+    setCorner(&corners[3], clampedEnd, position->vy, position->vz);
+    if (!cameraClipLine(camera, &corners[2], &corners[3])) {
+        SVECTOR *start = &corners[2];
+        SVECTOR *end = &corners[3];
+        s16 x;
+
+        x = corners[2].vx;
+        corners[0].vx = x;
+        corners[0].vy = corners[2].vy - size;
+        corners[0].vz = start->vz;
+        corners[4].vx = x;
+        corners[4].vy = corners[2].vy + size;
+        corners[4].vz = start->vz;
+        x = corners[3].vx;
+        corners[1].vx = x;
+        corners[1].vy = corners[3].vy - size;
+        corners[1].vz = end->vz;
+        corners[5].vx = x;
+        corners[5].vy = corners[3].vy + size;
+        corners[5].vz = end->vz;
+        packet = buildPolyG4(&outer, PRIM_BUFFER_FREE, ot, zShift);
+        packet = buildPolyG4(&inner, packet, ot, zShift);
+        outer.corners[0] = inner.corners[0] = &corners[0];
+        outer.corners[1] = inner.corners[1] = &corners[1];
+        packet = buildPolyG4(&outer, packet, ot, zShift);
+        PRIM_BUFFER_FREE = buildPolyG4(&inner, packet, ot, zShift);
+    }
+}
 
 /* Draws the second layer of the special move 1's effect: a band of two quads at +-0x20/+-0x30 wide, stepped along the
  * facing every 0x200 from the cell's offset until length - 3 * size. The match depends on the corner stores being
@@ -1163,7 +1263,7 @@ typedef struct MetalGarurumonSpecial3Hitbox {
 } MetalGarurumonSpecial3Hitbox;
 
 void MetalGarurumonSpecial3Hitbox_drawHead(MetalGarurumonSpecial3Hitbox *this, Camera *camera);
-void MetalGarurumonSpecial3Hitbox_drawTrail(MetalGarurumonSpecial3Hitbox *this, Camera *camera);
+void MetalGarurumonSpecial3Hitbox_drawTrail(MetalGarurumonSpecial3Hitbox *this, s32 arg);
 
 /* Copies src to dst as vecCopy does: the three words read before any is stored. */
 static inline void copyVec3(Vec3 *dst, Vec3 *src) {
@@ -1295,7 +1395,7 @@ void MetalGarurumonSpecial3Hitbox_draw(MetalGarurumonSpecial3Hitbox *this, Camer
     if (this->spent == 0) {
         MetalGarurumonSpecial3Hitbox_drawHead(this, camera);
     }
-    MetalGarurumonSpecial3Hitbox_drawTrail(this, camera);
+    MetalGarurumonSpecial3Hitbox_drawTrail(this, (s32)camera);
 }
 
 void MetalGarurumonSpecial3Hitbox_move(MetalGarurumonSpecial3Hitbox *this) {
@@ -1485,7 +1585,96 @@ void MetalGarurumonSpecial3Hitbox_drawHead(MetalGarurumonSpecial3Hitbox *this, C
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/metalgarurumon", MetalGarurumonSpecial3Hitbox_drawTrail);
+/* Draws the hitbox's trail: a textured quad between each two points four apart, from the newest back, as wide on each
+ * side as the points' ages, across the way it goes; each next quad takes the 0x2A texels before in the texture's row.
+ * The match depends on gte_loadRotTransTempA2, on the newest point's address worked out in two steps in an integer
+ * (sched1's alias check then loses its base and keeps the copy's loads and stores in turn) and on each z read into a
+ * variable before its two stores. */
+void MetalGarurumonSpecial3Hitbox_drawTrail(MetalGarurumonSpecial3Hitbox *this, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    Vec3 current;
+    MetalGarurumonSpecial3HitboxTrail previous;
+    VECTOR delta;
+    u8 *packet;
+    u_long *ot;
+    s32 zShift;
+    s32 index;
+    s32 length;
+    s32 vramY;
+    s32 address;
+    s16 previousAge;
+    s16 currentAge;
+    u8 u0;
+    u8 u1;
+
+    gte_loadRotTransTempA2(SCRATCH_VIEW_MATRIX);
+    packet = PRIM_BUFFER_FREE;
+    index = this->trailIndex;
+    length = this->trailLength;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    shape.color = 0x808080;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0xC0;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0xCF;
+    shape.flags = 8;
+    previousAge = this->trail[index].age;
+    vramY = this->vramY;
+    shape.clut = getClut(0x1C0, vramY + 0xF7);
+    shape.tpage = getTPage(0, 0, 0x1C0, vramY);
+    address = index * sizeof(previous);
+    address += (s32)this;
+    previous = ((MetalGarurumonSpecial3Hitbox *)address)->trail[0];
+    u1 = 0x56;
+    u0 = 0x7F;
+    while (length > 4) {
+        index = (index - 4) & 15;
+        copyVec3(&current, &this->trail[index].position);
+        delta.vx = current.vx - previous.position.vx;
+        delta.vy = current.vy - previous.position.vy;
+        delta.vz = current.vz - previous.position.vz;
+        currentAge = this->trail[index].age;
+        if (vecGetLength(&delta) != 0) {
+            s32 angle = ratan2(delta.vy, delta.vx) & 0xFFF;
+            s16 sin = COS_SIN_TABLE[angle].sin;
+            s16 cos = COS_SIN_TABLE[angle].cos;
+            s16 previousX = (previousAge * sin) >> 12;
+            s16 previousY = (previousAge * cos) >> 12;
+            s16 currentX = (currentAge * sin) >> 12;
+            s16 currentY = (currentAge * cos) >> 12;
+            s16 z;
+
+            UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = u0;
+            UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = u1;
+            z = previous.position.vz;
+            corners[0].vz = z;
+            corners[2].vz = z;
+            z = current.vz;
+            corners[1].vz = z;
+            corners[3].vz = z;
+            corners[0].vx = previous.position.vx - previousX;
+            corners[0].vy = previous.position.vy + previousY;
+            corners[1].vx = current.vx - currentX;
+            corners[1].vy = current.vy + currentY;
+            corners[2].vx = previous.position.vx + previousX;
+            corners[2].vy = previous.position.vy - previousY;
+            corners[3].vx = current.vx + currentX;
+            corners[3].vy = current.vy - currentY;
+            packet = buildPolyFT4(&shape, packet, ot, zShift);
+        }
+        previousAge = currentAge;
+        u0 -= 0x2A;
+        u1 -= 0x2A;
+        copyVec3(&previous.position, &current);
+        length -= 4;
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 extern const EntityVtableData METALGARURUMON_SPECIAL3_PROJECTILE_VTABLE;
 extern const VtableEntry METALGARURUMON_SPECIAL3_PROJECTILE_HIT_VTABLE[];

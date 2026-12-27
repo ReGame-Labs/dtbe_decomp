@@ -1487,12 +1487,131 @@ const u32 D_8006DC90[10] = {
     0x7A3BC038, 0x7A3BE008, 0x7B7BA0C8, 0x7A3BC020, 0x7A3BC000,
 };
 
-INCLUDE_ASM("game/nonmatchings/hud", func_800CE388);
+/* One of the tally's rectangles. As with QuadPoint below, the match depends on the zero-length array
+ * making the compiler clear each rectangle before setting its fields. */
+typedef struct TallyRect {
+    /* 0x0 */ RECT rect;
+    /* 0x8 */ s16 end[0];
+} TallyRect;
+
+typedef struct TallyLabels {
+    /* 0x0 */ TallyRect rects[4];
+} TallyLabels;
+
+/* Each backdrop has a sprite at the end and a quad stretched from it to the edge of the screen. */
+typedef struct TallyBar {
+    /* 0x00 */ TallyRect cap;
+    /* 0x08 */ TallyRect fill;
+    /* 0x10 */ TallyRect uv;
+} TallyBar;
+
+typedef struct TallyBackdrops {
+    /* 0x0 */ TallyBar bars[6];
+} TallyBackdrops;
+
+void drawSemiTransSprite(u_long *ot, RectWords *rect, const u32 *uvClut);
+void drawSemiTransQuad(u_long *ot, RECT *rect, const RECT *uv, u16 clut);
+
+#define tallyKeepRect(rect) __asm__ volatile("" : : "r"(rect))
+
+/* Draws the tally's three labels and the two backdrops for each. Only the first label changes in a bonus game.
+ * The match depends on copying the two sets of rectangles separately, grouping each cap with its fill and
+ * texture rectangle, and keeping the next sprite's rectangle in a register around the label draws. */
+void func_800CE388(ScoreTally *this, u_long *ot) {
+    s32 firstX = this->unk3C;
+    s32 secondX = this->unk40;
+    s32 thirdX = this->unk44;
+    s32 scoreX = this->unk48;
+    TallyLabels labels;
+    TallyLabels labelInit = { {
+        { { firstX + 16, 0x3C, 0x28, 16 } },
+        { { firstX + 16, 0x3C, 0x40, 16 } },
+        { { secondX + 12, 0x64, 0x44, 16 } },
+        { { thirdX + 16, 0x64, 0x28, 16 } },
+    } };
+    TallyBackdrops backdrops;
+    TallyBackdrops barInit;
+    TallyRect *nextCap;
+    TallyRect *label;
+    const u32 *uvClut;
+
+    labels = labelInit;
+    barInit = (TallyBackdrops){ {
+        {
+            { { firstX + 0x50, 0x38, 16, 0x18 } },
+            { { 0, 0x38, firstX + 0x50, 0x17 } },
+            { { 0x34, 0xC0, 3, 0x17 } },
+        },
+        {
+            { { firstX + 0x30, 0x50, 0x30, 12 } },
+            { { 0, 0x50, firstX + 0x30, 11 } },
+            { { 4, 0xE0, 3, 11 } },
+        },
+        {
+            { { secondX + 0x50, 0x60, 16, 0x18 } },
+            { { 0, 0x60, secondX + 0x50, 0x17 } },
+            { { 0x34, 0xC0, 3, 0x17 } },
+        },
+        {
+            { { secondX + 0x30, 0x78, 0x30, 12 } },
+            { { 0, 0x78, secondX + 0x30, 11 } },
+            { { 4, 0xE0, 3, 11 } },
+        },
+        {
+            { { thirdX, 0x60, 16, 0x18 } },
+            { { thirdX + 16, 0x60, 320 - thirdX, 0x17 } },
+            { { 0x30, 0xC0, 3, 0x17 } },
+        },
+        {
+            { { scoreX, 0x78, 0x20, 0x20 } },
+            { { scoreX + 0x20, 0x78, 320 - scoreX, 0x1F } },
+            { { 0x1E, 0xC0, 1, 0x1F } },
+        },
+    } };
+    backdrops = barInit;
+
+    label = &labels.rects[1];
+    if (this->unk1C) {
+        label--;
+        tallyKeepRect(label);
+    }
+    uvClut = D_8006DC90;
+    if (!this->unk1C) {
+        uvClut++;
+    }
+    drawSemiTransSprite(ot, (RectWords *)label++, uvClut);
+    uvClut++;
+    if (this->unk1C) {
+        label++;
+        uvClut++;
+    }
+    drawSemiTransSprite(ot, (RectWords *)&backdrops.bars[0].cap, uvClut++);
+    drawSemiTransQuad(ot, &backdrops.bars[0].fill.rect, &backdrops.bars[0].uv.rect, 0x7A3B);
+    drawSemiTransSprite(ot, (RectWords *)&backdrops.bars[1].cap, uvClut++);
+    drawSemiTransQuad(ot, &backdrops.bars[1].fill.rect, &backdrops.bars[1].uv.rect, 0x7A3B);
+
+    nextCap = &backdrops.bars[2].cap;
+    tallyKeepRect(nextCap);
+    drawSemiTransSprite(ot, (RectWords *)label++, uvClut++);
+    drawSemiTransSprite(ot, (RectWords *)nextCap, uvClut++);
+    drawSemiTransQuad(ot, &backdrops.bars[2].fill.rect, &backdrops.bars[2].uv.rect, 0x7A3B);
+    drawSemiTransSprite(ot, (RectWords *)&backdrops.bars[3].cap, uvClut++);
+    drawSemiTransQuad(ot, &backdrops.bars[3].fill.rect, &backdrops.bars[3].uv.rect, 0x7A3B);
+
+    nextCap = &backdrops.bars[4].cap;
+    drawSemiTransSprite(ot, (RectWords *)label++, uvClut++);
+    tallyKeepRect(nextCap);
+    drawSemiTransSprite(ot, (RectWords *)nextCap, uvClut++);
+    drawSemiTransQuad(ot, &backdrops.bars[4].fill.rect, &backdrops.bars[4].uv.rect, 0x7A3B);
+    drawSemiTransSprite(ot, (RectWords *)&backdrops.bars[5].cap, uvClut++);
+    drawSemiTransQuad(ot, &backdrops.bars[5].fill.rect, &backdrops.bars[5].uv.rect, 0x7A3B);
+    addFontTpage(ot);
+}
+
+#undef tallyKeepRect
 
 /* the panel's texture rectangle (u, v, w, h) */
 const RECT SCORE_TALLY_PANEL_UV = { 0, 0xA0, 0x7F, 0x1F };
-
-void drawSemiTransQuad(u_long *ot, RECT *rect, const RECT *uv, u16 clut);
 
 /* The rectangle of the tally's panel, whose x and y are its centre. */
 static inline RECT getPanelRect(ScoreTally *this) {
@@ -1693,7 +1812,7 @@ void func_800CEEDC(u_long *ot, s32 brightness) {
 }
 
 /* Draws one semi-transparent sprite: the place and size from rect, the texture coordinates and clut from uvClut. */
-void drawSemiTransSprite(u_long *ot, RectWords *rect, u32 *uvClut) {
+void drawSemiTransSprite(u_long *ot, RectWords *rect, const u32 *uvClut) {
     SpriteWords *sprite = (SpriteWords *)allocSprt();
 
     sprite->rgbCode = (((SPRT *)sprite)->code << 24) | 0x808080;

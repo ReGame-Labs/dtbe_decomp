@@ -1130,7 +1130,58 @@ void GokumonSpecial3Hitbox_setPulse(GokumonSpecial3Hitbox *this) {
     Hit_setKnockback(hit, &kb);
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/gokumon", GokumonSpecial3Hitbox_spawnParticles);
+Particle *GokumonSpecial3Particle_init(Particle *this, VECTOR *pos, VECTOR *vel, s32 flags);
+
+static inline void setRingVector(VECTOR *out, s32 x, s32 y, s32 z) {
+    out->vx = x;
+    out->vy = y;
+    out->vz = z;
+}
+
+/* The point one ring up and one vertex on from rings[row][col], wrapping both. */
+static inline SVECTOR *nextRingPoint(GokumonSpecial3Hitbox *this, s32 row, s32 col) {
+    return &this->rings[(row + 1) % 8][(col + 1) % 8];
+}
+
+/* Spawns two particles from a random ring point: one at the point, moving toward the next ring's next point, and one
+ * at its mirror (x and z) around the hitbox, moving back. The match depends on the two helpers, on the point's x and y
+ * read into locals before the sums, and on the position reached through a pointer. */
+void GokumonSpecial3Hitbox_spawnParticles(GokumonSpecial3Hitbox *this) {
+    s32 col = mersenneTwisterGenerate(&RANDOM) % 7;
+    s32 row = mersenneTwisterGenerate(&RANDOM) % 7;
+    SVECTOR *point = &this->rings[row][col];
+    SVECTOR *next;
+    VECTOR position;
+    VECTOR velocity;
+    VECTOR *pos;
+    Entity *child;
+    Entity *child2;
+    s32 x;
+    s32 y;
+
+    next = nextRingPoint(this, row, col);
+    pos = &position;
+    x = point->vx;
+    y = point->vy;
+    position.vx = this->position.vx + x;
+    position.vy = this->position.vy + y;
+    position.vz = this->position.vz + point->vz;
+    setRingVector(&velocity, (next->vx - point->vx) >> 3, (next->vy - point->vy) >> 2, (next->vz - point->vz) >> 3);
+    child = allocEntityMemory(0x58);
+    if (child != NULL) {
+        GokumonSpecial3Particle_init(entityOperatorNewAt(0x58, child), pos, &velocity, this->vramY);
+    }
+    entityAddSibling(&this->parts.entity, child);
+    position.vx = this->position.vx - point->vx;
+    position.vz = this->position.vz - point->vz;
+    velocity.vx = -velocity.vx >> 2;
+    velocity.vz = -velocity.vz >> 2;
+    child2 = allocEntityMemory(0x58);
+    if (child2 != NULL) {
+        func_8006D54C_init(entityOperatorNewAt(0x58, child2), pos, &velocity, 0x40, 0);
+    }
+    entityAddSibling(&this->parts.entity, child2);
+}
 
 #define UV_BYTES(uv) ((u8 *)&(uv))
 

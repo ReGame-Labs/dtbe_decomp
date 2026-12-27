@@ -67,7 +67,7 @@ typedef struct StageIceberg {
     /* 0x1FFC */ s16 fallStrengths[2]; /* 0x1000 at reset, less mass >> 13 of each fighter on it (st04_weighDownFall);
                                        * at 0 the fall tilts */
     /* 0x2000 */ s16 fallAngles[2];    /* the node's z turn while it tilts: fallFrames >> 5 */
-    /* 0x2004 */ s16 fallScales[2];    /* the node's scale, 0x1000 at reset */
+    /* 0x2004 */ u16 fallScales[2];    /* the node's scale, 0x1000 at reset */
     /* by side, what st04_tickFalls drops (st04_stepFall steps it, st04_resetFall resets it): */
     /* 0x2008 */ VECTOR fallPosition[2]; /* reset to fallHome */
     /* 0x2028 */ VECTOR fallHome[2];
@@ -751,9 +751,120 @@ s32 st04_isFighterUnderPart(StageIceberg *this, s32 part) {
     return 0;
 }
 
+struct St04PartDust;
+struct St04PartImpact;
+struct St04PartDust *St04PartDust_init(struct St04PartDust *this, StageIceberg *stage, VECTOR position);
+struct St04PartImpact *St04PartImpact_init(struct St04PartImpact *this, StageIceberg *stage, VECTOR position);
+s32 st04_stepPart(StageIceberg *this, s32 part);
+
+/* The sound of a part that lands. */
+#define ST04_SOUND_PART_LANDED 0x63
+
+/* The stage taken row vectors further on, so that the first element of one of its VECTOR arrays is the array's row.
+ * The match depends on this helper being a function and on its integer sum: the address is then a plain sum the
+ * scheduler can't tell from the stack, which keeps each word's store before the next word's load in the copies of
+ * st04_tickParts. */
+static inline StageIceberg *stageAtRow(StageIceberg *stage, s32 row) {
+    return (StageIceberg *)(row * sizeof(VECTOR) + (s32)stage);
+}
+
 /* Steps each part by its state: reset, grow back, wait for a fighter under it (St04PartDust), wait 0x3D frames, fall
- * until it lands (sound 0x63), then St04PartImpact; its node takes its position, scale and angle. */
-INCLUDE_ASM("st04/nonmatchings/st04", st04_tickParts);
+ * until it lands (sound 0x63), then St04PartImpact; its node takes its position, scale and angle.
+ * The match depends on the two effects being given a copy of the position made in the call (position). */
+void st04_tickParts(StageIceberg *this) {
+    MatrixWords m;
+    VECTOR offset;
+    VECTOR position;
+    s32 part;
+
+    for (part = 0; part < 6; part++) {
+        switch (this->partStates[part]) {
+        case 0:
+            st04_resetPart(this, part);
+            this->partStates[part]++;
+            break;
+        case 1:
+            this->partScales[part] += 8;
+            if ((s16)this->partScales[part] < 0x1000) {
+                break;
+            }
+            this->partStates[part]++;
+            /* fallthrough */
+        case 2: {
+            Entity *entity;
+
+            if (st04_isFighterUnderPart(this, part) != 1) {
+                break;
+            }
+            if (part == 5) {
+                offset.vx = this->partPositions[5].vx + this->fallPosition[1].vx;
+                offset.vy = this->partPositions[5].vy + this->fallPosition[1].vy;
+                offset.vz = this->partPositions[5].vz;
+                entity = NEW_ENTITY(0xE4, St04PartDust_init, this, position = offset);
+            } else {
+                entity =
+                    NEW_ENTITY(0xE4, St04PartDust_init, this, position = stageAtRow(this, part)->partPositions[0]);
+            }
+            if (entity != NULL) {
+                Fight_addStageEntity(&this->base, entity);
+            }
+            this->partStates[part]++;
+            this->partFrames[part] = 0;
+            /* fallthrough */
+        }
+        case 3:
+            this->partFrames[part]++;
+            if (this->partFrames[part] < 0x3D) {
+                break;
+            }
+            this->partStates[part]++;
+            /* fallthrough */
+        case 4:
+            if (st04_stepPart(this, part) != 1) {
+                break;
+            }
+            this->partScales[part] = 0;
+            soundControlPlaySound(&SOUND_CONTROL, ST04_SOUND_PART_LANDED, 0);
+            this->partStates[part]++;
+            /* fallthrough */
+        case 5:
+            this->partStates[part] = 0;
+            {
+                Entity *entity =
+                    NEW_ENTITY(0x58, St04PartImpact_init, this, position = stageAtRow(this, part)->partPositions[0]);
+
+                if (entity != NULL) {
+                    Fight_addStageEntity(&this->base, entity);
+                }
+            }
+            break;
+        }
+        copy32BytesLocal(&m, meshSceneGetLocalMatrix(this->meshScene, ST04_PART_NODES[part]));
+        m.words[0] = 0x1000;
+        m.words[1] = 0;
+        m.words[2] = 0x1000;
+        m.words[3] = 0;
+        m.words[4] = 0x1000;
+        m.m.t[0] = this->partPositions[part].vx;
+        m.m.t[1] = this->partPositions[part].vy;
+        m.m.t[2] = this->partPositions[part].vz;
+        {
+            s32 scale = this->partScales[part];
+
+            m.words[1] = 0;
+            m.words[3] = 0;
+            m.words[0] = scale;
+            m.words[2] = scale;
+            m.words[4] = scale;
+        }
+        {
+            MATRIX *matrix = &m.m;
+
+            matrixRotateZ(matrix, -this->partAngles[part]);
+            meshSceneSetLocalMatrix(this->meshScene, matrix, ST04_PART_NODES[part]);
+        }
+    }
+}
 
 /* One fall step of a part (st04_stepFall's twin, with a mass of 2): gravity into its force, the force into the
  * velocity and the step (in 256ths) into the position. Then the segment from the old position to 0x100 below the new
@@ -858,10 +969,153 @@ s32 st04_weighDownFall(StageIceberg *this, s32 side) {
     return strength;
 }
 
+struct St04FallSplash;
+struct St04FallSplash *St04FallSplash_init(struct St04FallSplash *this, StageIceberg *stage, VECTOR position);
+s32 st04_stepFall(StageIceberg *this, s32 side);
+
+/* Stores the absolute value of value. The match depends on this helper taking a pointer (as setCornerHeight's height):
+ * the instructions it adds before the addresses are folded change the size of GCSE's table, whose order gives the
+ * addresses kept on the stack their slots. */
+static inline void storeAbs(s32 *absolute, s32 value) {
+    *absolute = ABS(value);
+}
+
 /* Steps each side's fall by its state: reset, wear down (st04_weighDownFall), tilt for 0x100 frames, drop until it is
  * below the water (three St04FallSplashes and sound 0x64, as a plunge), then drift outwards for 0x190 frames, its node
- * hidden at 0x15E; the node takes the fall's position, scale and angle. */
-INCLUDE_ASM("st04/nonmatchings/st04", st04_tickFalls);
+ * hidden at 0x15E; the node takes the fall's position, scale and angle. While it drifts, it carries the fighters who
+ * stand on it. */
+void st04_tickFalls(StageIceberg *this) {
+    MatrixWords m;
+    Vec3 position;
+    s32 step = 0;
+    s32 side;
+
+    for (side = 0; side < 2; side++) {
+        switch (this->fallStates[side]) {
+        case 0:
+            st04_resetFall(this, side);
+            this->fallStates[side]++;
+            break;
+        case 1:
+            if (st04_weighDownFall(this, side) > 0) {
+                break;
+            }
+            this->fallStates[side]++;
+            this->fallFrames[side] = 0;
+            /* fallthrough */
+        case 2:
+            this->fallAngles[side] = this->fallFrames[side] >> 5;
+            if (side != 0) {
+                this->fallAngles[side] = -this->fallAngles[side];
+            }
+            if (++this->fallFrames[side] < 0x100) {
+                break;
+            }
+            this->fallStates[side]++;
+            /* fallthrough */
+        case 3: {
+            s32 i;
+
+            if (st04_stepFall(this, side) != 1) {
+                break;
+            }
+            for (i = 0; i < 3; i++) {
+                VECTOR splashPosition;
+                VECTOR passedPosition; /* the match depends on passing a copy */
+                Entity *entity;
+
+                splashPosition.vx = i * 0x1C0 + 0x7D0;
+                splashPosition.vy = 0;
+                splashPosition.vz = -0x400;
+                if (side == 0) {
+                    splashPosition.vx = -splashPosition.vx;
+                }
+                entity = NEW_ENTITY(0x6C, St04FallSplash_init, this, passedPosition = splashPosition);
+                if (entity != NULL) {
+                    Fight_addStageEntity(&this->base, entity);
+                }
+            }
+            this->fallFrames[side] = 0;
+            soundControlPlaySound(&SOUND_CONTROL, ST04_SOUND_PLUNGE, 0);
+            this->fallStates[side]++;
+            /* fallthrough */
+        }
+        case 4:
+            if (side != 0) {
+                step = 8;
+                this->fallPosition[side].vx += 8;
+            } else {
+                step = -8;
+                this->fallPosition[0].vx -= 8;
+            }
+            if (++this->fallFrames[side] == 0x15E) {
+                meshSceneHideNode(this->meshScene, ST04_FALL_NODES[side]);
+            }
+            if (this->fallFrames[side] >= 0x190) {
+                this->fallStates[side]++;
+            }
+            break;
+        }
+        copy32BytesLocal(&m, meshSceneGetLocalMatrix(this->meshScene, ST04_FALL_NODES[side]));
+        {
+            s32 x = this->fallPosition[side].vx;
+            s32 y = this->fallPosition[side].vy;
+            s32 z = this->fallPosition[side].vz;
+
+            m.words[0] = ONE;
+            m.words[1] = 0;
+            m.words[2] = ONE;
+            m.words[3] = 0;
+            m.words[4] = ONE;
+            m.m.t[0] = x;
+            m.m.t[1] = y;
+            m.m.t[2] = z;
+        }
+        {
+            s32 scale = this->fallScales[side];
+
+            m.words[1] = 0;
+            m.words[3] = 0;
+            m.words[0] = scale;
+            m.words[2] = scale;
+            m.words[4] = scale;
+        }
+        {
+            MATRIX *matrix = &m.m;
+
+            matrixRotateZ(matrix, -this->fallAngles[side]);
+            meshSceneSetLocalMatrix(this->meshScene, matrix, ST04_FALL_NODES[side]);
+        }
+        position.vx = m.m.t[0];
+        position.vy = m.m.t[1];
+        position.vz = m.m.t[2];
+        if (this->fallStates[side] == 4) {
+            s32 i;
+
+            for (i = 0; i < 2; i++) {
+                s32 dx;
+                s32 dy;
+                s32 isOnFall = 0;
+
+                storeAbs(&dx, position.vx - this->fighterPositions[i].vx);
+                storeAbs(&dy, position.vy - this->fighterPositions[i].vy);
+                if (side == 0) {
+                    if (dx < 0x500 && (u32)(dy - 1) < 0xE8) {
+                        isOnFall = 1;
+                    }
+                } else {
+                    if (dx < 0x500 && (u32)(dy - 1) < 0xF5) {
+                        isOnFall = 1;
+                    }
+                }
+                if (isOnFall && Fighter_isOnGround(Fight_getFighter(&this->base, i))) {
+                    this->fighterPositions[i].vx += step;
+                    Fighter_setPosition(Fight_getFighter(&this->base, i), (Vec3 *)&this->fighterPositions[i]);
+                }
+            }
+        }
+    }
+}
 
 /* One fall step of a side's fallPosition: gravity into the force, the force over a mass of 3 into the velocity and
  * the step (in 256ths) into the position. Returns whether it is below the floor (y > 0), stopping its fall there. */
@@ -1574,7 +1828,52 @@ void St04Plunge_tick(St04Plunge *this) {
 VramPoint ST04_PLUNGE_PICTURES[3] = { { 0x218, 0 }, { 0x228, 0 }, { 0x208, 0x40 } };
 VramPoint ST04_PLUNGE_CLUTS[3] = { { 0x230, 0xFB }, { 0x230, 0xFE }, { 0x230, 0xFD } };
 
-INCLUDE_ASM("st04/nonmatchings/st04", St04Plunge_draw);
+/* The splash's draw: each quad still rising or falling, in its shade, semi-transparent, with one of the three 64 by 64
+ * pictures of ST04_PLUNGE_PICTURES (and its CLUT), picked by how far the quad has still to rise, on the texture page
+ * at x 0x200. The match depends on the camera parameter taken as an integer (its register is then not marked a pointer
+ * and sched1 keeps the camera's loads after the shape's stores) and on the order of the shape's statements. */
+void St04Plunge_draw(St04Plunge *this, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    PolyFT4Shape shape;
+    u8 shade;
+    s32 index;
+    s16 u;
+    s16 v;
+    s32 i;
+
+    gte_loadRotTransScratch(SCRATCH_VIEW_MATRIX);
+    for (i = 0; i < 4; i++) {
+        if (this->states[i] < SPLASH_LANDED) {
+            PolyFT4Shape *p = &shape;
+
+            shape.flags = 0;
+            index = (0x200 - this->heights[i]) >> 8;
+            if (index < 0) {
+                index = 0;
+            }
+            shape.corners[0] = (SVECTOR *)&this->corners[i][0];
+            shape.corners[1] = (SVECTOR *)&this->corners[i][1];
+            shape.corners[2] = (SVECTOR *)&this->corners[i][2];
+            shape.corners[3] = (SVECTOR *)&this->corners[i][3];
+            u = (ST04_PLUNGE_PICTURES[index].x - 0x200) << 2;
+            shade = this->shades[i];
+            shape.color = shade | shade << 8 | shade << 16;
+            shape.tpage = getTPage(0, 1, 0x200, 0);
+            v = ST04_PLUNGE_PICTURES[index].y;
+            UV_BYTES(shape.uv0)[0] = u;
+            UV_BYTES(shape.uv0)[1] = v;
+            UV_BYTES(shape.uv1)[0] = u + 0x3F;
+            UV_BYTES(shape.uv1)[1] = v;
+            UV_BYTES(shape.uv2)[0] = u;
+            UV_BYTES(shape.uv2)[1] = v + 0x3F;
+            UV_BYTES(shape.uv3)[0] = u + 0x3F;
+            UV_BYTES(shape.uv3)[1] = v + 0x3F;
+            shape.flags = SPRITE_SEMI_TRANS | 1;
+            shape.clut = getClut(ST04_PLUNGE_CLUTS[index].x, ST04_PLUNGE_CLUTS[index].y);
+            PRIM_BUFFER_FREE = buildPolyFT4(p, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift);
+        }
+    }
+}
 
 /* The splash of a side's fall that drops below the water (St04FallSplash_init, virtual table ST04_FALL_SPLASH_VTABLE,
  * 0x6C bytes; three made by st04_tickFalls): one quad and two points around a random center near a position. Its tick

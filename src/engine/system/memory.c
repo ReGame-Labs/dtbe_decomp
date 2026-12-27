@@ -1,6 +1,10 @@
 #include "common.h"
 #include "engine/system/memory.h"
 #include "engine/lib/heap.h"
+#include "engine/system/main.h"
+#include "engine/text/screen_print.h"
+#include "libetc.h"
+#include "libgpu.h"
 #include "stdio.h"
 
 /* die's message when the main heap is out of memory, which OUT_OF_MEMORY_FORMAT points
@@ -113,9 +117,27 @@ void operatorVecDelete(void *ptr) {
     heapFree(&MAIN_HEAP, ptr);
 }
 
-/* Stops the game on an error: shows the build, the address die was called
- * from and the message (a printf format) on a cleared screen, then crashes on
- * purpose. It reads its return address with `move s1, ra` and subtracts 8
- * apart, which only inline asm gives: this GCC's __builtin_return_address(0)
- * loads the saved $ra from the frame instead. So it stays assembly. */
-INCLUDE_ASM("main/nonmatchings/system/memory", die);
+/* Read $ra directly. This GCC's __builtin_return_address(0) loads the
+ * saved return address from the stack frame. */
+#define readRa(out) __asm__ volatile("move %0, $ra" : "=r"(out))
+
+/* Stops the game on an error. Shows the build, the address die was called
+ * from and the message (a printf format) on a cleared screen, then crashes
+ * on purpose. */
+void die(const char *format, ...) {
+    u32 caller;
+    VaList args;
+
+    readRa(caller);
+    /* The return address follows the call and its delay slot. */
+    caller -= 8;
+    ResetCallback();
+    ResetGraph(0);
+    ClearImage2(&DIE_DISPENV.disp, 0, 0, 0x80);
+    PutDispEnv(&DIE_DISPENV);
+    screenPrint("%s\n\ndie function called at $%08X\n\n", BUILD_NAME, caller);
+    VA_START(args, format);
+    screenVprint(format, args);
+    SetDispMask(1);
+    *(s32 *)1 = 1;
+}

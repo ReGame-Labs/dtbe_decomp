@@ -197,6 +197,26 @@
         __asm__ volatile("" : :); \
     }
 
+/* A 32-byte copy from a returned pointer (DukemonSpecial3Effect_draw). The tied input copies result_ into
+ * src_. The second use of result_ and the early clobber keep that copy distinct from the return register,
+ * and both addresses stay above the word registers. As in copy32BytesFixedBarrier, forget dst afterwards. */
+#define copy32BytesFromResult(dst, result) \
+    { \
+        const void *result_ = (result); \
+        void *dst_ = (dst); \
+        const void *src_; \
+        __asm__ volatile("" : "=&r"(src_) : "0"(result_), "r"(result_), "r"(dst_)); \
+        __asm__ volatile( \
+            "lw $a2, 0(%0); lw $a1, 4(%0); lw $a0, 8(%0); lw $v1, 12(%0); " \
+            "sw $a2, 0(%1); sw $a1, 4(%1); sw $a0, 8(%1); sw $v1, 12(%1); " \
+            "lw $a2, 16(%0); lw $a1, 20(%0); lw $a0, 24(%0); lw $v1, 28(%0); " \
+            "sw $a2, 16(%1); sw $a1, 20(%1); sw $a0, 24(%1); sw $v1, 28(%1)" \
+            : \
+            : "r"(src_), "r"(dst_) \
+            : "$2", "$3", "$4", "$5", "$6", "memory"); \
+        __asm__ volatile("" : :); \
+    }
+
 /* matrixCopy, inline: copies src into dst and returns dst. */
 static inline MATRIX *copyMatrix(MATRIX *dst, MATRIX *src) {
     copy32BytesScratch(dst, src);

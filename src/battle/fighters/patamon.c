@@ -6,6 +6,8 @@
 #include "battle/game_classes.h"
 #include "engine/game/game_state.h"
 #include "engine/gfx/display.h"
+#include "engine/gfx/prim/alloc_dr_move.h"
+#include "engine/gfx/prim/build_line_f3.h"
 #include "engine/gfx/prim/build_line_g2.h"
 #include "engine/gfx/prim_buffer.h"
 #include "engine/gfx/scene_graph.h"
@@ -678,8 +680,145 @@ void PatamonSpecial1Hitbox_tick(PatamonSpecial1Hitbox *this) {
     this->ticks++;
 }
 
-void PatamonSpecial1Hitbox_draw(PatamonSpecial1Hitbox *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/patamon", PatamonSpecial1Hitbox_draw);
+/* The shape buildPolyFT3 projects (engine/gfx/prim/build_line_f3.h takes it as void *): a PolyFT4Shape of
+ * three corners. */
+typedef struct PolyFT3Shape {
+    /* 0x00 */ u32 flags;
+    /* 0x04 */ const SVECTOR *corners[3];
+    /* 0x10 */ u32 color;
+    /* 0x14 */ u16 uv0, clut;
+    /* 0x18 */ u16 uv1, tpage;
+    /* 0x1C */ u16 uv2, pad1E;
+} PolyFT3Shape; /* size 0x20 */
+
+static inline void setCorner(SVECTOR *corner, s16 x, s16 y, s16 z) {
+    corner->vx = x;
+    corner->vy = y;
+    corner->vz = z;
+}
+
+/* Draws the special move 1's hitbox. When the last draw grabbed the framebuffer around it, a disc of 16 triangles of
+ * that picture (a 15-bit page at x 0x1C0, 0x80 below vramY), its radius of 31 texels stretched to the hitbox's, which
+ * magnifies what is behind it; then a glow quad a quarter wider. Once per tick it then projects its position and grabs
+ * the 64 by 64 framebuffer square around it for the next draw, or notes in grabbed that the point is too close to the
+ * edge (0) or off screen (-1).
+ * The match depends on taking the camera as the s32 the vtable passes and casting it in a local (as in
+ * SeraphimonSpecial1Hitbox_draw), on the disc's color and texels in locals, on size serving the disc and the glow, and
+ * on the disc's shape and the grab's rect sharing a stack slot. */
+void PatamonSpecial1Hitbox_draw(PatamonSpecial1Hitbox *this, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    VECTOR position;
+    SVECTOR corners[4];
+    union {
+        PolyFT3Shape shape;
+        RECT rect;
+    } disc; /* the disc's triangles, then the square to grab */
+    u_long *ot;
+    void *packet;
+    s32 zShift;
+    s32 radius;
+    s32 size;
+    s16 grab;
+
+    gte_loadRotTransKeepA1A3(SCRATCH_VIEW_MATRIX);
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    position = this->position;
+    radius = this->radius;
+    if (this->grabbed > 0 && this->grabDepth != 0) {
+        u32 color = 0x808080;
+        s32 texels;
+        s32 i;
+
+        size = radius;
+        texels = 31;
+        disc.shape.flags = 0;
+        disc.shape.corners[0] = &corners[0];
+        disc.shape.corners[1] = &corners[1];
+        disc.shape.corners[2] = &corners[2];
+        UV_BYTES(disc.shape.uv0)[0] = 0x20;
+        UV_BYTES(disc.shape.uv0)[1] = 0xA0;
+        disc.shape.color = color;
+        corners[0].vx = position.vx;
+        corners[0].vy = position.vy;
+        corners[0].vz = corners[1].vz = corners[2].vz = position.vz;
+        disc.shape.tpage = ((this->vramY & 0x100) >> 4) | 0x107 | ((this->vramY & 0x200) << 2);
+        for (i = 0; i <= 0x1000; i += 0x100) {
+            s32 angle = i & 0xFFF;
+            s32 sin = COS_SIN_TABLE[angle].sin;
+            s32 cos = COS_SIN_TABLE[angle].cos;
+            s32 dx = (size * sin * this->scale[0]) >> 20;
+            s32 dy = (size * cos * this->scale[1]) >> 20;
+
+            corners[1].vx = corners[2].vx;
+            corners[1].vy = corners[2].vy;
+            corners[2].vx = position.vx + dx;
+            corners[2].vy = position.vy - dy;
+            UV_BYTES(disc.shape.uv1)[0] = UV_BYTES(disc.shape.uv2)[0];
+            UV_BYTES(disc.shape.uv1)[1] = UV_BYTES(disc.shape.uv2)[1];
+            UV_BYTES(disc.shape.uv2)[0] = ((texels * sin * this->scale[0]) >> 20) + 0x20;
+            UV_BYTES(disc.shape.uv2)[1] = -0x60 - ((texels * cos * this->scale[1]) >> 20);
+            if (i != 0) {
+                packet = buildPolyFT3(&disc.shape, packet, ot, zShift);
+            }
+        }
+    }
+    {
+        PolyFT4Shape shape;
+        s32 half = radius + (radius >> 2);
+
+        size = (half * this->scale[0]) >> 8;
+        corners[0].vx = corners[2].vx = position.vx - size;
+        corners[1].vx = corners[3].vx = position.vx + size;
+        size = (half * this->scale[1]) >> 8;
+        corners[0].vy = corners[1].vy = position.vy - size;
+        corners[2].vy = corners[3].vy = position.vy + size;
+        corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = position.vz;
+        shape.corners[0] = &corners[0];
+        shape.corners[1] = &corners[1];
+        shape.corners[2] = &corners[2];
+        shape.corners[3] = &corners[3];
+        UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0xFF;
+        UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0xFF;
+        UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0xC0;
+        UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0xC0;
+        shape.color = 0x101010;
+        shape.clut = ((this->vramY + 0xFF) << 6) | 0x1D;
+        shape.tpage = ((this->vramY & 0x100) >> 4) | 0x27 | ((this->vramY & 0x200) << 2);
+        shape.flags = 9;
+        PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
+    }
+    grab = this->grabNow;
+    if (grab == 1) {
+        long screen;
+        long depth;
+        long flag;
+        RECT *shown;
+        s32 x;
+        s32 y;
+
+        this->grabNow = 0;
+        shown = getShownBufferRect();
+        setCorner(&corners[0], position.vx, position.vy, position.vz);
+        this->grabDepth = RotTransPers(&corners[0], &screen, &depth, &flag);
+        x = ((DVECTOR *)&screen)->vx;
+        y = ((DVECTOR *)&screen)->vy;
+        /* The match depends on the (s16) in this range test and none in the next. */
+        if ((s16)x < -0x20 || (s16)x > 0x160 || y < -0x20 || y > 0x110) {
+            this->grabbed = -1;
+        } else if (x < 0x20 || x > 0x120 || y < 0x20 || y > 0xD0) {
+            this->grabbed = 0;
+        } else {
+            disc.rect.x = x - 0x20 + shown->x;
+            disc.rect.y = y - 0x20 + shown->y;
+            disc.rect.w = 0x40;
+            disc.rect.h = 0x40;
+            AddPrim(ot, allocDrMove(&disc.rect, 0x1C0, this->vramY + 0x80));
+            this->grabbed = grab;
+        }
+    }
+}
 
 /* The special move 1's effect (0x4C bytes), which the hitbox leaves every frame while it shrinks: a ring of 16
  * quads around a point that widens for 8 frames. */

@@ -1751,8 +1751,73 @@ void StingmonSpecial3Effect_tick(StingmonSpecial3Effect *this) {
     this->ticks++;
 }
 
-void StingmonSpecial3Effect_draw(StingmonSpecial3Effect *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/stingmon", StingmonSpecial3Effect_draw);
+/* Draws the special move 3's effect: the quads between each two of its rings, with the 64 by 64 picture at v 0xA0 of
+ * the owner's texture page, semi-transparent; each twice at the position, scaled by scale: turned by angle in red, and
+ * turned the other way in blue, shaded by the nearer ring's shade.
+ * The match depends on the camera's copy (its extra use ranks it above the kept j + 1 for a saved register) and on the
+ * steps of the flags and of the scale's mask (their count of insns orders the spilled registers' stack slots). */
+void StingmonSpecial3Effect_draw(StingmonSpecial3Effect *this, Camera *camera) {
+    MatrixWords m;
+    PolyFT4Shape shape;
+    Camera *cam = camera;
+    s32 i;
+    s32 j;
+    s32 k;
+
+    shape.flags = 0;
+    UV_BYTES(shape.uv0)[1] = 0xA0;
+    UV_BYTES(shape.uv1)[1] = 0xA0;
+    UV_BYTES(shape.uv0)[0] = 0;
+    UV_BYTES(shape.uv1)[0] = 0x3F;
+    UV_BYTES(shape.uv2)[0] = 0;
+    UV_BYTES(shape.uv2)[1] = 0xDF;
+    UV_BYTES(shape.uv3)[0] = 0x3F;
+    UV_BYTES(shape.uv3)[1] = 0xDF;
+    shape.flags &= ~3;
+    shape.flags |= 9;
+    shape.tpage = getTPage(0, 1, 0x1C0, (u16)this->vramY);
+    shape.clut = getClut(0x1C0, (u16)this->vramY + 0xFB);
+    for (i = 0; i < 5; i++) {
+        for (j = 0; j < 8; j++) {
+            shape.corners[0] = (SVECTOR *)&this->rings[i][j];
+            shape.corners[1] = (SVECTOR *)&this->rings[i][j + 1];
+            shape.corners[2] = (SVECTOR *)&this->rings[i + 1][j];
+            shape.corners[3] = (SVECTOR *)&this->rings[i + 1][j + 1];
+            for (k = 0; k < 2; k++) {
+                if (k == 0) {
+                    MATRIX *mat = &m.m;
+                    s32 scale;
+
+                    m.words[1] = 0;
+                    m.words[3] = 0;
+                    setTranslation(m.m.t, &this->position);
+                    scale = this->scale & 0xFFFF;
+                    m.words[0] = scale;
+                    m.words[2] = scale;
+                    m.words[4] = scale;
+                    matrixRotateZ(mat, this->angle);
+                    setModelMatrix(mat);
+                    shape.color = this->shades[i] | ((this->shades[i] >> 2) << 8) | ((this->shades[i] >> 3) << 16);
+                } else {
+                    MATRIX *mat = &m.m;
+                    s32 scale;
+
+                    m.words[1] = 0;
+                    m.words[3] = 0;
+                    setTranslation(m.m.t, &this->position);
+                    scale = this->scale & 0xFFFF;
+                    m.words[0] = scale;
+                    m.words[2] = scale;
+                    m.words[4] = scale;
+                    matrixRotateZ(mat, -this->angle);
+                    setModelMatrix(mat);
+                    shape.color = (this->shades[i] >> 3) | ((this->shades[i] >> 2) << 8) | (this->shades[i] << 16);
+                }
+                PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, cam->ot.slots, cam->zShift);
+            }
+        }
+    }
+}
 
 /* Builds the attack 3's hitbox at position, knocking back by velocity, on the owner's side. */
 StingmonAttack3Hitbox *StingmonAttack3Hitbox_init(StingmonAttack3Hitbox *this, Fighter *fighter, Vec3 *position,

@@ -494,8 +494,88 @@ void HolydramonSpecial1Hitbox_tick(HolydramonSpecial1Hitbox *this) {
     }
 }
 
-void HolydramonSpecial1Hitbox_draw(HolydramonSpecial1Hitbox *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/holydramon", HolydramonSpecial1Hitbox_draw);
+/* Draws a tapering spiral along the hitbox's path. Taking the address of the next radius
+ * separately keeps the initial loop test as a signed halfword load from the stack. */
+void HolydramonSpecial1Hitbox_draw(HolydramonSpecial1Hitbox *this, Camera *camera) {
+    VECTOR position;
+    VECTOR velocity;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    GridVertex points[64];
+    u_long *ot;
+    u16 vramY;
+    s32 age;
+    s32 shade;
+    s32 i;
+    s16 *nextRadius;
+    s32 j;
+    s32 radius;
+
+    gte_loadRotTransScratch(SCRATCH_VIEW_MATRIX);
+    shape.flags = 0;
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    position = *(VECTOR *)&this->position;
+    /* The original code also copies the velocity, though only the position feeds the spiral. */
+    velocity = *(VECTOR *)&this->velocity;
+    ot = camera->ot.slots;
+    vramY = this->vramY;
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv1)[0] = 0x3F;
+    UV_BYTES(shape.uv2)[0] = UV_BYTES(shape.uv3)[0] = 0;
+    if (this->facing > 0) {
+        UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv2)[1] = 0xC0;
+        UV_BYTES(shape.uv1)[1] = UV_BYTES(shape.uv3)[1] = 0xEF;
+    } else {
+        UV_BYTES(shape.uv1)[1] = UV_BYTES(shape.uv3)[1] = 0xC0;
+        UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv2)[1] = 0xEF;
+    }
+
+    shade = 64 - this->age;
+    if (shade > 16) {
+        shade = 16;
+    }
+    if (shade < 0) {
+        shade = 0;
+    }
+    shape.color = ((shade * 40) >> 4) | ((shade * 5) << 8) | (shade << 19);
+    shape.clut = getClut(0x1C0, vramY + 0xFA);
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
+    shape.flags = (shape.flags & ~3) | 9;
+
+    radius = this->age + 20;
+    age = this->age;
+    for (i = 0; i < 64; i++) {
+        s32 angle = (age << 9) - (i << 8);
+
+        points[i].vy = position.vy + ((COS_SIN_TABLE[angle & 0xFFF].cos * radius) >> 9);
+        points[i].vz = position.vz + ((COS_SIN_TABLE[angle & 0xFFF].sin * radius) >> 9);
+        points[i].vx = position.vx - ((i * age * this->facing * 3) >> 2);
+        points[i].pad = radius;
+        radius--;
+    }
+
+    /* Each strip runs from one point on the spiral to the next. The pad holds its radius. */
+    radius = this->age * 10;
+    for (i = 0; i < 63; i++) {
+        j = i + 1;
+        nextRadius = &points[j].pad;
+        if (*nextRadius <= 0) {
+            break;
+        }
+
+        corners[0].vx = points[i].vx;
+        corners[0].vy = corners[1].vy = points[i].vy;
+        corners[0].vz = corners[1].vz = points[i].vz;
+        corners[1].vx = points[i].vx + radius;
+        corners[2].vx = points[i + 1].vx;
+        corners[2].vy = corners[3].vy = points[i + 1].vy;
+        corners[2].vz = corners[3].vz = points[i + 1].vz;
+        corners[3].vx = points[i + 1].vx + radius;
+        PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, ot, camera->zShift);
+    }
+}
 
 /* The special move 1's effect, at the fighter for 11 frames. */
 typedef struct HolydramonSpecial1Effect {
@@ -1107,8 +1187,57 @@ void HolydramonSpecial2Hitbox_tick(HolydramonSpecial2Hitbox *this) {
     }
 }
 
-void HolydramonSpecial2Hitbox_draw(HolydramonSpecial2Hitbox *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/holydramon", HolydramonSpecial2Hitbox_draw);
+/* Draws the growing hitbox, stepping through the texture cells every eight frames.
+ * The match depends on the integer draw argument and the GTE load temporaries. */
+void HolydramonSpecial2Hitbox_draw(HolydramonSpecial2Hitbox *this, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    VECTOR position;
+    u8 *packet;
+    u_long *ot;
+    u16 vramY;
+    s32 cell;
+    s32 shade;
+    s16 size;
+    s32 zShift;
+
+    gte_loadRotTransScratch(SCRATCH_VIEW_MATRIX);
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    zShift = camera->zShift + 1;
+    shape.flags = 0;
+    vramY = this->vramY;
+    cell = this->age >> 3;
+    if (cell < 3) {
+        cell *= 0x30;
+        UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0;
+        UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0x2F;
+    } else {
+        cell = (cell - 3) * 0x30;
+        UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0x30;
+        UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0x5F;
+    }
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = cell + 0x30;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = cell + 0x5F;
+    shape.clut = getClut(0x1C0, vramY + 0xFC);
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    shade = 40 - this->age;
+    shape.color = (shade << 1) | (shade << 9) | (shade << 17);
+    shape.flags = (shape.flags & ~3) | 9;
+    position = *(VECTOR *)&this->position;
+    size = (s16)this->age * 8;
+    corners[0].vx = corners[2].vx = position.vx - size;
+    corners[1].vx = corners[3].vx = position.vx + size;
+    corners[0].vy = corners[1].vy = position.vy - size;
+    corners[2].vy = corners[3].vy = position.vy + size;
+    corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = position.vz;
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
+}
 
 /* The special move 2's hit effect (made by HolydramonSpecial2Hitbox_hit, one a hit): it stays 24 frames where the
  * character was struck. */
@@ -1325,8 +1454,55 @@ void HolydramonSpecial2Spark_tick(HolydramonSpecial2Spark *this) {
     }
 }
 
-void HolydramonSpecial2Spark_draw(HolydramonSpecial2Spark *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/holydramon", HolydramonSpecial2Spark_draw);
+/* Draws a fading, fixed-size spark using the first three cells of the hitbox texture.
+ * The match depends on the same camera cast and GTE load as HolydramonSpecial2Hitbox_draw. */
+void HolydramonSpecial2Spark_draw(HolydramonSpecial2Spark *this, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    VECTOR position;
+    u8 *packet;
+    u_long *ot;
+    u16 vramY;
+    s32 cell;
+    s32 shade;
+    s32 zShift;
+
+    gte_loadRotTransScratch(SCRATCH_VIEW_MATRIX);
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    zShift = camera->zShift + 1;
+    shape.flags = 0;
+    vramY = this->vramY;
+    cell = this->frames >> 3;
+    if (cell < 3) {
+        cell *= 0x30;
+        UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0;
+        UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0x2F;
+    } else {
+        cell = (cell - 3) * 0x30;
+        UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0x30;
+        UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0x5F;
+    }
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = cell + 0x30;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = cell + 0x5F;
+    shape.clut = getClut(0x1C0, vramY + 0xFC);
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    shade = 24 - this->frames;
+    shape.color = (shade << 3) | (shade << 11) | (shade << 19);
+    shape.flags = (shape.flags & ~3) | 9;
+    position = *(VECTOR *)&this->position;
+    corners[0].vx = corners[2].vx = position.vx - 0x80;
+    corners[1].vx = corners[3].vx = position.vx + 0x80;
+    corners[0].vy = corners[1].vy = position.vy - 0x80;
+    corners[2].vy = corners[3].vy = position.vy + 0x80;
+    corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = position.vz;
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
+}
 
 const EntityVtableData HOLYDRAMON_SPECIAL3_START_EFFECT_VTABLE VTABLE_ALIGN = {
     {

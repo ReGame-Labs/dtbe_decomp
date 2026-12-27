@@ -1382,8 +1382,99 @@ void BeelzebumonSpecial2Hitbox_tick(BeelzebumonSpecial2Hitbox *this, void *arg) 
     this->ticks++;
 }
 
-void BeelzebumonSpecial2Hitbox_draw(BeelzebumonSpecial2Hitbox *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/beelzebumon", BeelzebumonSpecial2Hitbox_draw);
+/* Draws the special move 2: the arc it sweeps around the point 0x140 above the fighter, one edge every sixteenth of a
+ * turn (4 on tick 1, 7 on tick 2, then 10) and a quad with the 32 by 32 picture at (0, 0x80) between each two. From edge
+ * to edge its outer and inner radius shrink and its shade grows; the last edge is black. The match depends on setting
+ * the shape's flags after its tpage and on computing step before gray. */
+void BeelzebumonSpecial2Hitbox_draw(BeelzebumonSpecial2Hitbox *this, Camera *camera) {
+    Vec3 position;
+    SVECTOR corners[4];
+    PolyGT4Shape shape;
+    u8 *packet;
+    u_long *ot;
+    s32 zShift;
+    s32 angle;
+    s32 angleStep;
+    s32 layers;
+    s32 outer;
+    s32 inner;
+    s32 shade;
+    s32 step;
+    s32 gray;
+    s32 i;
+    u16 vramY;
+
+    gte_loadRotTrans(SCRATCH_VIEW_MATRIX);
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    vramY = this->vramY;
+    Fighter_getPosition(this->fighter, &position);
+    outer = this->unk94;
+    inner = this->unk98;
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    shape.u2 = shape.u3 = 0;
+    shape.u0 = shape.u1 = 0x1F;
+    shape.v0 = shape.v2 = 0x80;
+    shape.v1 = shape.v3 = 0x9F;
+    shape.clut = getClut(0x1C0, vramY + 0xFF);
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
+    shape.flags = 8;
+    position.vy -= 0x140;
+    corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = position.vz;
+    shade = this->unk90;
+    if (this->facing > 0) {
+        angle = 0x600;
+        angleStep = -0x100;
+    } else {
+        angle = 0xA00;
+        angleStep = 0x100;
+    }
+    switch (this->ticks) {
+    case 1:
+        layers = 4;
+        break;
+    case 2:
+        layers = 7;
+        break;
+    default:
+        layers = 10;
+        break;
+    }
+    for (i = 0; i < layers; i++) {
+        s32 sin = COS_SIN_TABLE[angle].sin;
+        s32 cos = COS_SIN_TABLE[angle].cos;
+
+        angle = (angle + angleStep) & 0xFFF;
+        corners[0].vx = corners[1].vx;
+        corners[0].vy = corners[1].vy;
+        corners[2].vx = corners[3].vx;
+        corners[2].vy = corners[3].vy;
+        shape.colors[0] = shape.colors[1];
+        shape.colors[2] = shape.colors[3];
+        corners[1].vx = position.vx + ((outer * sin) >> 12);
+        corners[1].vy = position.vy - ((outer * cos) >> 12);
+        corners[3].vx = position.vx + ((inner * sin) >> 12);
+        corners[3].vy = position.vy - ((inner * cos) >> 12);
+        step = shade * 20;
+        gray = (i * step) >> 7;
+        if (i == layers - 1) {
+            gray = 0;
+        }
+        shape.colors[1] = gray | (gray << 8) | (gray << 16);
+        gray >>= 1;
+        shape.colors[3] = gray | (gray << 8) | (gray << 16);
+        outer -= outer >> 3;
+        inner -= inner >> 5;
+        if (i != 0) {
+            packet = buildPolyGT4(&shape, packet, ot, zShift);
+        }
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* The special move 2's particle (Beelzebumon_spawnSpecial2Particle spawns 20): a Particle with an angle. */
 typedef struct BeelzebumonSpecial2Particle {

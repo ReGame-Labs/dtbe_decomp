@@ -3,12 +3,15 @@
  * through one stack copy per call, g++'s argument temporary (C passes the variable itself). */
 
 #include "common.h"
+#include "gte.h"
 #include <stdio.h>
+#include <libetc.h>
 #include "engine/cd/file_load.h"
 #include "engine/debug/system_menu.h"
 #include "engine/game/game_state.h"
 #include "engine/gfx/camera.h"
 #include "engine/gfx/display.h"
+#include "engine/gfx/fade.h"
 #include "engine/gfx/prim/alloc_dr_area.h"
 #include "engine/gfx/prim/alloc_poly_f4.h"
 #include "engine/gfx/prim/alloc_poly_ft4.h"
@@ -108,12 +111,163 @@ void drawSelectSpriteShaded(u_long *ot, DVECTOR *pos, s32 sprite, s32 shade, s32
 u32 getTriangularSum(s32 count);
 EXTERN_C_END
 
-INCLUDE_ASM("title/nonmatchings/chara_select", characterSelectTaskInit);
+extern const VECTOR CHARACTER_SELECT_CAMERA_UP;
+extern const VECTOR CHARACTER_SELECT_CAMERA_TARGET;
+extern const VECTOR CHARACTER_SELECT_CAMERA_EYE;
+extern const char PATH_CHARASEL_TIM[];
+extern s32 EVOLVED_ROW_PICKABLE;
 
-INCLUDE_RODATA("title/nonmatchings/chara_select", CHARACTER_SELECT_CAMERA_UP);
-INCLUDE_RODATA("title/nonmatchings/chara_select", CHARACTER_SELECT_CAMERA_TARGET);
-INCLUDE_RODATA("title/nonmatchings/chara_select", CHARACTER_SELECT_CAMERA_EYE);
-INCLUDE_RODATA("title/nonmatchings/chara_select", PATH_CHARASEL_TIM);
+/* Set up the screen, host and sounds, then restore the arena and characters for this mode.
+ * The grid is indexed by cell, while the unlock bits are indexed by character. The match depends on
+ * keeping the transform pointers across the allocation and on the local grid pointer in the sides loop. */
+CharacterSelectTask::CharacterSelectTask(SystemContext *context, s32 selectFlags)
+    : Task(0x2000, "Character Select") {
+    Display *display;
+    PadManager *pads;
+    u32 *file;
+    Vec3 *position;
+    Vec3 *rotation;
+    s32 i;
+    s32 cell;
+    u32 pickable;
+
+    cameraInit(&this->camera, 0xC);
+    entityGroupInit(&this->entities);
+    soundControlUnloadSeps(&SOUND_CONTROL);
+    soundControlUnloadVabs(&SOUND_CONTROL);
+    soundControlLoadSound(&SOUND_CONTROL, 0x8002, 1);
+    soundControlLoadSound(&SOUND_CONTROL, 0x8007, 1);
+    cameraReset(&this->camera);
+    matrixInitLookAt(&this->view, (VECTOR *)&CHARACTER_SELECT_CAMERA_EYE,
+                     (VECTOR *)&CHARACTER_SELECT_CAMERA_TARGET, (VECTOR *)&CHARACTER_SELECT_CAMERA_UP);
+    cameraSetView(&this->camera, &this->view);
+    display = CURRENT_DISPLAY;
+    displaySetSize(display, 0x140, 0xF0);
+    displaySetVsyncMode(display, 0);
+    displaySetClearColor(display, 0, 0, 0);
+    displayDisable(display, DISPLAY_NO_DRAW_SYNC);
+    displayDisable(display, DISPLAY_DITHER);
+    pads = PAD_MANAGER_INSTANCE;
+    resetPads(pads);
+    padManagerSetRepeat(pads, 0x10, 4);
+
+    position = &this->position;
+    rotation = &this->rotation;
+    this->position.vx = 0;
+    this->position.vy = 0;
+    this->position.vz = -0x380;
+    this->rotation.vx = 0;
+    this->rotation.vy = 0x800;
+    this->rotation.vz = 0;
+    this->chara = (TitleChara *)NEW_ENTITY_OF(TitleChara, TitleChara_init, &this->camera, position, rotation);
+    if (this->chara != NULL) {
+        entityGroupAppend(&this->entities, (Entity *)this->chara);
+    }
+    this->chara->interruptible = 1;
+
+    file = (u32 *)loadFile((char *)PATH_CHARASEL_TIM);
+    uploadTims(file);
+    mainHeapFree(file);
+    soundControlLoadSound(&SOUND_CONTROL, 0x5C, 1);
+    soundControlLoadSound(&SOUND_CONTROL, 0x17, 1);
+    soundControlLoadSound(&SOUND_CONTROL, 0x23, 1);
+
+    this->backedOut = 0;
+    this->challengerJoined = 0;
+    this->step = CHARACTER_SELECT_STEP_ENTER;
+    this->selectFlags = selectFlags;
+    this->exitTime = 0;
+    this->unk98 = 0;
+    this->fade = 0;
+    this->frame = 0;
+    this->tamerVoiceSound = 0;
+    this->sound = 0;
+
+    if (GAME_STATE.singleFight == 0) {
+        this->arena = GAME_STATE.arena;
+    } else if (!(this->selectFlags & SELECT_BONUS)) {
+        this->arena = GAME_STATE.lastVersusArena;
+    } else {
+        this->arena = GAME_STATE.lastBonusArena;
+    }
+    if (!(this->selectFlags & SELECT_BONUS)) {
+        if (this->arena >= ARENA_FIGHT_COUNT) {
+            this->arena = 0;
+        }
+    } else {
+        /* Advance past locked bonus games, wrapping at the last one. */
+        for (s32 attempt = 0; attempt < BONUS_GAME_COUNT; attempt++) {
+            if (GAME_STATE.save.bonusGamesUnlocked & ARENA_BIT(this->arena)) {
+                break;
+            }
+            this->arena++;
+            if (this->arena >= ARENA_BONUS + BONUS_GAME_COUNT) {
+                this->arena = ARENA_BONUS;
+            }
+        }
+    }
+
+    if (GAME_STATE.singleFight == 0) {
+        this->characters[0] = CHARACTER_AGUMON;
+        this->characters[1] = CHARACTER_V_MON;
+        if (GAME_STATE.challenge != 0) {
+            s32 side = GAME_STATE.challengerSide ^ 1;
+            this->characters[side] = GAME_STATE.fighters[side].character;
+        }
+    } else {
+        this->characters[0] = GAME_STATE.lastCharacters[0];
+        this->characters[1] = GAME_STATE.lastCharacters[1];
+    }
+    this->tamers[0] = GAME_STATE.fighters[0].tamer;
+    this->tamers[1] = GAME_STATE.fighters[1].tamer;
+
+    EVOLVED_ROW_PICKABLE = 0;
+    pickable = gameStateGetPickableCharacters(&GAME_STATE);
+    for (i = 0; i < CHARACTER_COUNT; i++) {
+        if (pickable & CHARACTER_BIT(i)) {
+            cell = CHARACTER_CELLS[i];
+            this->pickable[cell] = 1;
+            if (cell >= 0xF) {
+                EVOLVED_ROW_PICKABLE = 1;
+            }
+        } else {
+            this->pickable[CHARACTER_CELLS[i]] = 0;
+        }
+    }
+    if (GAME_STATE.singleFight == 0) {
+        for (i = 0xF; i < CHARACTER_COUNT; i++) {
+            this->pickable[i] = 0;
+        }
+    }
+
+    for (i = 0; i < FIGHTER_COUNT; i++) {
+        GridCell *grid = GRID_CELLS;
+
+        this->sides[i].index = i;
+        this->sides[i].entry = &grid[CHARACTER_CELLS[this->characters[i]]];
+        this->sides[i].pickFlash = 0;
+        this->sides[i].gaugeFlash = 0;
+        this->sides[i].cell = CHARACTER_CELLS[this->characters[i]];
+        this->sides[i].cellFrame = 0;
+        this->sides[i].tamer = 0;
+    }
+    this->sides[0].picked = (this->selectFlags & (SELECT_SIDE_0 | SELECT_COMPUTER_0)) == 0;
+    this->sides[0].gaugePicked = (this->selectFlags & (SELECT_SIDE_0 | SELECT_COMPUTER_0)) == 0;
+    this->sides[1].picked = (this->selectFlags & (SELECT_SIDE_1 | SELECT_COMPUTER_1)) == 0;
+    this->sides[1].gaugePicked = (this->selectFlags & (SELECT_SIDE_1 | SELECT_COMPUTER_1)) == 0;
+    this->sides[0].computer = (this->selectFlags >> 4) & 1;
+    this->sides[1].computer = (this->selectFlags >> 5) & 1;
+    this->sides[0].gauge = GAME_STATE.fighters[0].versusGauge;
+    this->sides[1].gauge = GAME_STATE.fighters[1].versusGauge;
+    this->sides[0].gaugeSlide = 0xE;
+    this->sides[1].gaugeSlide = 0xE;
+    soundControlPlaySound(&SOUND_CONTROL, 0x8002, 0);
+}
+
+extern const VECTOR CHARACTER_SELECT_CAMERA_UP = { 0, ONE, 0, ONE };
+extern const VECTOR CHARACTER_SELECT_CAMERA_TARGET = { 0, 0, 0, ONE };
+extern const VECTOR CHARACTER_SELECT_CAMERA_EYE = { 0, 0, -0xA00, ONE };
+extern const char PATH_CHARASEL_TIM[] = "title/charasel.tim";
 
 /* The character select's destructor: turns dithering back on, deletes the host, leaves the scene's result
  * for the sequencer (-1 when a side backed out, else CHARACTER_SELECT_CHALLENGE when a player joined in, 0
@@ -142,7 +296,6 @@ INCLUDE_RODATA("title/nonmatchings/chara_select", CELL_PAIRS);
 extern s32 CELL_NEIGHBORS[CHARACTER_COUNT][4];
 /* by cell: the two cells that cannot both be picked (a rookie and its evolution, in either order) */
 extern const s32 CELL_PAIRS[CHARACTER_COUNT][2];
-extern s32 EVOLVED_ROW_PICKABLE;
 
 /* The host's refusal line: sound 0x1E in the JP release, 0x1C in the US. */
 #if VERSION_JP
@@ -327,7 +480,7 @@ typedef struct CharacterTamers {
     /* 0x0C */ s32 voices[2][2]; /* by tamer: the first voice line and how many */
 } CharacterTamers;
 
-extern CharacterTamers CHARACTER_TAMERS[CHARACTER_COUNT];
+extern const CharacterTamers CHARACTER_TAMERS[CHARACTER_COUNT];
 
 /* the kinds of a side's pictures */
 #define SIDE_PICTURE_ROOKIE 0
@@ -946,7 +1099,352 @@ void CharacterSelectTask_storeArena(CharacterSelectTask *task) {
     }
 }
 
-INCLUDE_ASM("title/nonmatchings/chara_select", CharacterSelectTask_draw);
+#define select_keepReg(value) __asm__ volatile("" : : "r"(value))
+
+/* Draw the grid or the sliding character pictures and their tamers. The match depends on the
+ * two separate steps that extract the run's side and on keeping the second cursor and the
+ * entity group live at the two branches marked below. */
+void CharacterSelectTask_draw(CharacterSelectTask *task, s32 arg) {
+    u_long *ot;
+    s32 cell0;
+    s32 cell1;
+    s32 slide;
+    s32 offset;
+    s32 gridY;
+    s32 side;
+    DVECTOR pos;
+    u_long *scratch;
+    Camera *camera;
+
+    cameraClearOt(&task->camera);
+    ot = task->camera.ot.lastDrawn;
+    fadeControlFadeTo(&FADE_CONTROL, 0, task->fade);
+    switch (task->step) {
+    case CHARACTER_SELECT_STEP_ENTER:
+        task->gridSlide = 20;
+        /* fall through */
+    case CHARACTER_SELECT_STEP_PICK:
+        cell0 = task->sides[0].cell;
+        cell1 = task->sides[1].cell;
+        if (--task->gridSlide < 0) {
+            task->gridSlide = 0;
+        }
+        gridY = getTriangularSum(task->gridSlide);
+        if (!GAME_STATE.challenge) {
+            /* Show a computer's cursor once its opponent has finished picking. In versus
+             * mode the opponent has to finish the gauge pick too. */
+            if ((task->selectFlags & (SELECT_VERSUS | SELECT_BONUS)) != SELECT_VERSUS) {
+                if ((!(task->selectFlags & SELECT_COMPUTER_0) || !task->sides[1].picked) &&
+                    !(task->selectFlags & SELECT_SIDE_0)) {
+                    cell0 = -1;
+                }
+                if ((task->selectFlags & SELECT_COMPUTER_1) && task->sides[0].picked) {
+                    goto drawGrid;
+                }
+            } else {
+                if ((!(task->selectFlags & SELECT_COMPUTER_0) || !task->sides[1].gaugePicked) &&
+                    !(task->selectFlags & SELECT_SIDE_0)) {
+                    cell0 = -1;
+                }
+                if ((task->selectFlags & SELECT_COMPUTER_1) && task->sides[0].gaugePicked) {
+                    goto drawGrid;
+                }
+            }
+            if (!(task->selectFlags & SELECT_SIDE_1)) {
+                cell1 = -1;
+            }
+            select_keepReg(cell1);
+        }
+    drawGrid:
+        CharacterSelectTask_drawGrid(task, ot, 0x10, gridY + 0x7A, cell0, cell1, task->frame);
+        break;
+
+    case CHARACTER_SELECT_STEP_RUN_LOAD:
+    case CHARACTER_SELECT_STEP_ARENA_LOAD:
+        task->frame = 0;
+        task->arenaStep = ARENA_STEP_INIT;
+        task->tamerVoiceWait = 60;
+        task->tamerFlash[0] = 0;
+        task->tamerFlash[1] = 0;
+        task->tamerVoiceStep = 0;
+        task->slideSoundPlayed = 0;
+        break;
+
+    case CHARACTER_SELECT_STEP_RUN_SHOW:
+        if (--task->tamerVoiceWait < 0) {
+            task->tamerVoiceWait = 0;
+        }
+        task->tamerFlash[0] -= 4;
+        if (task->tamerFlash[0] < 0) {
+            task->tamerFlash[0] = 0;
+        }
+        task->tamerFlash[1] -= 4;
+        if (task->tamerFlash[1] < 0) {
+            task->tamerFlash[1] = 0;
+        }
+
+        /* A run only shows the player's side, on the left. */
+        side = task->selectFlags >> 1;
+        side &= 1;
+        if (CHARACTER_TAMERS[task->characters[side]].tamerCount != 0 && task->frame > 30) {
+            slide = (task->frame - 30) * 8;
+            if (slide > 0x80) {
+                slide = 0x80;
+            }
+            pos.vx = 0xB4 - slide;
+            pos.vy = 0xF0 - slide;
+            if (CHARACTER_TAMERS[task->characters[side]].tamerPair == 1 ||
+                CharacterSelectTask_isTamerPictureWide(task, side)) {
+                if (CharacterSelectTask_isTamerPictureWide(task, side)) {
+                    pos.vx -= 0x1C;
+                }
+                drawSelectSpriteShaded(ot, &pos, 0x14, task->tamerFlash[0] + 0x80, 0);
+            } else {
+                drawSelectSpriteShaded(ot, &pos, 0x12, task->tamerFlash[0] + 0x80, 0);
+            }
+        }
+
+        slide = task->frame * 8;
+        if (slide > 0xA8) {
+            slide = 0xA8;
+            if (!task->slideSoundPlayed) {
+                task->slideSoundPlayed = 1;
+                soundControlPlaySound(&SOUND_CONTROL, 0x5D, 0);
+            }
+        }
+        func_8006F274(ot, slide - 0x9B, 8, CHARACTER_TAMERS[task->characters[side]].rookie);
+        pos.vx = 0x142 - slide;
+        pos.vy = 8;
+        drawSelectSpriteShaded(ot, &pos, 0x16, 0x80, 0);
+
+        switch (task->tamerVoiceStep) {
+        case 0:
+            if (!task->tamerVoiceWait) {
+                if (CHARACTER_TAMERS[task->characters[side]].tamerCount != 0) {
+                    task->tamerVoiceStep = 1;
+                } else {
+                    task->tamerVoiceWait = 0;
+                    task->tamerVoiceStep = 5;
+                }
+            }
+            break;
+        case 1:
+            task->tamerVoiceSound = soundControlPlaySound(&SOUND_CONTROL, task->voices[side], 0);
+            task->tamerFlash[0] = 0x7F;
+            task->tamerVoiceStep++;
+            /* fall through */
+        case 2:
+            if (!isSoundPlaying(task->tamerVoiceSound)) {
+                task->tamerVoiceWait = 20;
+                if (task->voiceHasReply[side]) {
+                    task->tamerVoiceStep = 3;
+                } else {
+                    task->tamerVoiceStep = 5;
+                }
+            }
+            break;
+        case 3:
+            if (task->tamerVoiceWait) {
+                break;
+            }
+            task->tamerVoiceSound = soundControlPlaySound(&SOUND_CONTROL, task->voices[side] + 1, 0);
+            task->tamerVoiceStep++;
+            /* fall through */
+        case 4:
+            if (!isSoundPlaying(task->tamerVoiceSound)) {
+                task->tamerVoiceWait = 20;
+                task->tamerVoiceStep = 5;
+            }
+            break;
+        }
+        break;
+
+    case CHARACTER_SELECT_STEP_ARENA:
+        if (--task->tamerVoiceWait < 0) {
+            task->tamerVoiceWait = 0;
+        }
+        task->tamerFlash[0] -= 4;
+        if (task->tamerFlash[0] < 0) {
+            task->tamerFlash[0] = 0;
+        }
+        task->tamerFlash[1] -= 4;
+        if (task->tamerFlash[1] < 0) {
+            task->tamerFlash[1] = 0;
+        }
+
+        CharacterSelectTask_drawArena(task, ot);
+        if (GAME_STATE.singleFight) {
+            drawSingleFightSideStrips(ot, task->frame);
+        }
+        if (CHARACTER_TAMERS[task->characters[0]].tamerCount != 0 && task->frame > 30) {
+            offset = (task->frame - 30) * 8;
+            if (offset > 0x80) {
+                offset = 0x80;
+            }
+            pos.vx = 0xB4 - offset;
+            pos.vy = 0xF0 - offset;
+            if (CHARACTER_TAMERS[task->characters[0]].tamerPair == 1 ||
+                CharacterSelectTask_isTamerPictureWide(task, 0)) {
+                pos.vx -= 0x24;
+                if (CharacterSelectTask_isTamerPictureWide(task, 0)) {
+                    pos.vx -= 0x1C;
+                }
+                drawSelectSpriteShaded(ot, &pos, 0x14, task->tamerFlash[0] + 0x80, 0);
+            } else {
+                pos.vx -= 0x24;
+                drawSelectSpriteShaded(ot, &pos, 0x12, task->tamerFlash[0] + 0x80, 0);
+            }
+        }
+        if (CHARACTER_TAMERS[task->characters[1]].tamerCount != 0 && task->frame > 30) {
+            offset = (task->frame - 30) * 8;
+            if (offset > 0x80) {
+                offset = 0x80;
+            }
+            pos.vx = 0x8C + offset;
+            pos.vy = 0xF0 - offset;
+            if (CHARACTER_TAMERS[task->characters[1]].tamerPair == 1 ||
+                CharacterSelectTask_isTamerPictureWide(task, 1)) {
+                pos.vx -= 0x5C;
+                if (CharacterSelectTask_isTamerPictureWide(task, 1)) {
+                    pos.vx += 0x1C;
+                }
+                drawSelectSpriteShaded(ot, &pos, 0x15, task->tamerFlash[1] + 0x80, 0);
+            } else {
+                pos.vx -= 0x24;
+                drawSelectSpriteShaded(ot, &pos, 0x13, task->tamerFlash[1] + 0x80, 0);
+            }
+        }
+
+        slide = task->frame * 8;
+        if (slide > 0xA8) {
+            slide = 0xA8;
+            if (!task->slideSoundPlayed) {
+                task->slideSoundPlayed = 1;
+                soundControlPlaySound(&SOUND_CONTROL, 0x5D, 0);
+            }
+        }
+        func_8006F274(ot, slide - 0x9B, 8, CHARACTER_TAMERS[task->characters[0]].rookie);
+        func_8006F31C(ot, 0x143 - slide, 8, CHARACTER_TAMERS[task->characters[1]].rookie);
+
+        /* Play each tamer's line and optional reply, then open the arena pick or zoom. */
+        switch (task->tamerVoiceStep) {
+        case 0:
+            if (!task->tamerVoiceWait) {
+                if (CHARACTER_TAMERS[task->characters[0]].tamerCount != 0) {
+                    task->tamerVoiceStep = 1;
+                } else {
+                    task->tamerVoiceWait = 0;
+                    task->tamerVoiceStep = 5;
+                }
+            }
+            break;
+        case 1:
+            task->tamerVoiceSound = soundControlPlaySound(&SOUND_CONTROL, task->voices[0], 0);
+            task->tamerFlash[0] = 0x7F;
+            task->tamerVoiceStep++;
+            /* fall through */
+        case 2:
+            if (!isSoundPlaying(task->tamerVoiceSound)) {
+                task->tamerVoiceWait = 20;
+                if (task->voiceHasReply[0]) {
+                    task->tamerVoiceStep = 3;
+                } else if (CHARACTER_TAMERS[task->characters[1]].tamerCount != 0) {
+                    task->tamerVoiceStep = 5;
+                } else {
+                    task->tamerVoiceStep = 9;
+                }
+            }
+            break;
+        case 3:
+            if (task->tamerVoiceWait) {
+                break;
+            }
+            task->tamerVoiceSound = soundControlPlaySound(&SOUND_CONTROL, task->voices[0] + 1, 0);
+            task->tamerVoiceStep++;
+            /* fall through */
+        case 4:
+            if (!isSoundPlaying(task->tamerVoiceSound)) {
+                s32 count = CHARACTER_TAMERS[task->characters[1]].tamerCount;
+
+                task->tamerVoiceWait = 20;
+                if (count != 0) {
+                    task->tamerVoiceStep = 5;
+                } else {
+                    task->tamerVoiceStep = 9;
+                }
+            }
+            break;
+        case 5:
+            if (task->tamerVoiceWait) {
+                break;
+            }
+            task->tamerVoiceSound = soundControlPlaySound(&SOUND_CONTROL, task->voices[1], 0);
+            task->tamerFlash[1] = 0x7F;
+            task->tamerVoiceStep++;
+            /* fall through */
+        case 6:
+            if (!isSoundPlaying(task->tamerVoiceSound)) {
+                task->tamerVoiceWait = 20;
+                if (task->voiceHasReply[1]) {
+                    task->tamerVoiceStep = 7;
+                } else {
+                    task->tamerVoiceStep = 9;
+                }
+            }
+            break;
+        case 7:
+            if (!task->tamerVoiceWait) {
+                task->tamerVoiceSound = soundControlPlaySound(&SOUND_CONTROL, task->voices[1] + 1, 0);
+                task->tamerVoiceStep++;
+            }
+            break;
+        case 8:
+            if (!isSoundPlaying(task->tamerVoiceSound)) {
+                task->tamerVoiceStep++;
+            }
+            break;
+        case 9:
+            if (!task->arenaStep && slide == 0xA8) {
+                if (GAME_STATE.singleFight || (task->selectFlags & SELECT_BONUS)) {
+                    task->arenaStep = ARENA_STEP_SLIDE_IN;
+                } else {
+                    task->arenaStep = ARENA_STEP_ZOOM_INIT;
+                }
+            }
+            break;
+        }
+        /* With no tamers, start as soon as both pictures are in place. */
+        if (!CHARACTER_TAMERS[task->characters[0]].tamerCount &&
+            !CHARACTER_TAMERS[task->characters[1]].tamerCount && !task->arenaStep && slide == 0xA8) {
+            if (GAME_STATE.singleFight || (task->selectFlags & SELECT_BONUS)) {
+                task->arenaStep = ARENA_STEP_SLIDE_IN;
+            } else {
+                task->arenaStep = ARENA_STEP_ZOOM_INIT;
+            }
+        }
+        break;
+    }
+
+    /* The host's tick and draw each use the top of the scratchpad as their stack. */
+    scratch = getScratchAddr(0x100);
+    scratchStackEnterAt(scratch);
+    entityGroupTick(&task->entities, (s32)task);
+    scratchStackRestore();
+    if (task->step < CHARACTER_SELECT_STEP_ARENA) {
+        EntityGroup *entities = &task->entities;
+
+        select_keepReg(entities);
+        scratch = getScratchAddr(0x100);
+        scratchStackEnterAt(scratch);
+        entityGroupDraw(entities, (s32)task);
+        scratchStackRestore();
+    }
+    camera = &task->camera;
+    drawSelectBackground(task, task->camera.ot.firstDrawn);
+    orderingTableLinkAfter(&camera->ot, FRAME_OT.firstDrawn + 5);
+}
+
+#undef select_keepReg
 
 /* The place of cell `cell` of the character grid, from (x, y): row 1 holds cells 0-5 with a gap after the third,
  * row 2 cells 6-14, row 3 the rest, 30 pixels apart. */

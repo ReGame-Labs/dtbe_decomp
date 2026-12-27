@@ -135,6 +135,42 @@
     "ctc2 $6, $4; ctc2 $5, $5; ctc2 $3, $6; ctc2 $2, $7"                    \
     : : "r"(m) : "$2", "$3", "$5", "$6", "memory")
 
+/* The same registers as gte_loadRotTransA2A1V1V0, but $5 is not clobbered: each half's second load goes through an
+ * operand the compiler puts in $5, as gte_loadRotTransTempA2 does for $6. $5 then counts one set in the function,
+ * the call's argument move, so sched1 orders the moves into $a0 and $a1 as they are numbered (St03Strike_draw). */
+#define gte_loadRotTransTempA1(m)                                           \
+    {                                                                       \
+        unsigned int gte_temp;                                              \
+        unsigned int *gte_base = (unsigned int *)(m);                       \
+        __asm__ volatile("" : "=r"(gte_temp));                              \
+        __asm__ volatile(                                                   \
+            "lw $6, 0(%1); lw %0, 4(%1); lw $3, 8(%1); lw $2, 12(%1);"      \
+            "ctc2 $6, $0; ctc2 %0, $1; ctc2 $3, $2; ctc2 $2, $3;"           \
+            "lw $6, 16(%1); lw %0, 20(%1); lw $3, 24(%1); lw $2, 28(%1);"   \
+            "ctc2 $6, $4; ctc2 %0, $5; ctc2 $3, $6; ctc2 $2, $7"            \
+            : "+&r"(gte_temp) : "r"(gte_base) : "$2", "$3", "$6");          \
+    }
+
+/* The same registers as gte_loadRotTrans, but neither $5 nor $4 is clobbered: each half's first two loads go through
+ * operands the compiler puts in $5 and $4, as gte_loadRotTransTempA2 does for $6. $4 and $5 then count one set in the
+ * function, the call's argument moves, so sched1 leaves the moves into $a0 and $a1 next to the call (St05Ember_draw).
+ * The match depends on the two empty asms, one for each operand: with them local-alloc gives $5 and $4 to the
+ * operands and $6 to the base. */
+#define gte_loadRotTransTempA1A0(m)                                         \
+    {                                                                       \
+        unsigned int gte_temp0;                                             \
+        unsigned int gte_temp1;                                             \
+        unsigned int *gte_base = (unsigned int *)(m);                       \
+        __asm__ volatile("" : "=r"(gte_temp0));                             \
+        __asm__ volatile("" : "=r"(gte_temp1));                             \
+        __asm__ volatile(                                                   \
+            "lw %0, 0(%2); lw %1, 4(%2); lw $3, 8(%2); lw $2, 12(%2);"      \
+            "ctc2 %0, $0; ctc2 %1, $1; ctc2 $3, $2; ctc2 $2, $3;"           \
+            "lw %0, 16(%2); lw %1, 20(%2); lw $3, 24(%2); lw $2, 28(%2);"   \
+            "ctc2 %0, $4; ctc2 %1, $5; ctc2 $3, $6; ctc2 $2, $7"            \
+            : "+&r"(gte_temp0), "+&r"(gte_temp1) : "r"(gte_base) : "$2", "$3"); \
+    }
+
 /* Loads x, y and z into the GTE's IR1-IR3 (vecNormalize). */
 #define gte_loadIR(x, y, z) \
     __asm__ volatile("mtc2 %0, $9; mtc2 %1, $10; mtc2 %2, $11" : : "r"(x), "r"(y), "r"(z))
@@ -488,5 +524,34 @@
     __asm__ volatile("ctc2 %0, $0\n\tctc2 %1, $2\n\tctc2 %2, $4"             \
                      : : "r"(r0), "r"(r2), "r"(r4));                         \
 }
+
+/* gte_loadRotTrans with no register pinned (St04Plunge_draw). The first asm gives birth to the four words and the
+ * second works in them, so local-alloc gives them the lowest free registers ($a1, $a0, $v1, $v0) before the base
+ * ($a2); and a call's argument registers count one set in the function, its own, so sched1 keeps the argument loads
+ * next to it. */
+#define gte_loadRotTransScratch(m)                                           \
+    {                                                                        \
+        long w0_, w1_, w2_, w3_;                                             \
+        long *m_ = (long *)(m);                                              \
+        __asm__ volatile("" : "=r"(w0_), "=r"(w1_), "=r"(w2_), "=r"(w3_));   \
+        __asm__ volatile(                                                    \
+            "lw %0, 0(%4); lw %1, 4(%4); lw %2, 8(%4); lw %3, 12(%4);"       \
+            "ctc2 %0, $0; ctc2 %1, $1; ctc2 %2, $2; ctc2 %3, $3;"            \
+            "lw %0, 16(%4); lw %1, 20(%4); lw %2, 24(%4); lw %3, 28(%4);"    \
+            "ctc2 %0, $4; ctc2 %1, $5; ctc2 %2, $6; ctc2 %3, $7"             \
+            : "+&r"(w0_), "+&r"(w1_), "+&r"(w2_), "+&r"(w3_)                 \
+            : "r"(m_));                                                      \
+    }
+
+/* The scratchpad stack switch also used by tintTim (engine/game/character.cpp).
+ * Pass the word just beyond the stack. The top two words save the old frame and stack
+ * pointers while both point into the scratchpad. Restore them before using stack locals. */
+#define scratchStackEnterAt(top)                                                                            \
+    __asm__ volatile("addiu %0, %0, -8; sw $fp, 0(%0); sw $sp, 4(%0); "                                     \
+                     "addu $sp, %0, $zero; addu $fp, $sp, $zero"                                            \
+                     : "+r"(top)                                                                            \
+                     :                                                                                      \
+                     : "memory")
+#define scratchStackRestore() __asm__ volatile("lw $fp, 0($sp); lw $sp, 4($sp)" : : : "memory")
 
 #endif /* GTE_H */

@@ -6,6 +6,8 @@
 #include "engine/gfx/prim/build_line_f3.h"
 #include "engine/gfx/prim/build_line_f4.h"
 #include "engine/gfx/prim/build_line_g2.h"
+#include "engine/gfx/prim/build_line_g3.h"
+#include "engine/gfx/prim/build_poly_f4.h"
 #include "engine/gfx/prim_buffer.h"
 #include "engine/gfx/scene_graph.h"
 #include "engine/math/block_copy.h"
@@ -714,10 +716,97 @@ void St02Grid_tick(St02Grid *this) {
     this->scroll += 0x40;
 }
 
-/* Not matched yet (BLOCKED.md): St02Grid's draw, a green floor grid of lines that scrolls with scroll (LINE_G3s
- * across in steps of z, clipped LINE_G2s along it), each point the greener the nearer it is to x 0 and z 0. */
-void St02Grid_draw(St02Grid *this, Camera *camera);
-INCLUDE_ASM("st02/nonmatchings/st02", St02Grid_draw);
+/* The shape buildLineG3 projects: flags (as LineG2Shape's), three points and a color for each. */
+typedef struct LineG3Shape {
+    /* 0x00 */ u32 flags;
+    /* 0x04 */ SVECTOR *corners[3];
+    /* 0x10 */ u32 colors[3];
+} LineG3Shape; /* size 0x1C */
+
+/* The green of the grid at x, z: 0xFF at x 0 and z 0, down to 0 at x +-0x2000 and at z 0x4000. The match depends on
+ * level taking both products. */
+static inline u32 st02_gridColor(s16 x, s16 z) {
+    s16 distance = x < 0 ? -x : x;
+    s32 level;
+
+    level = (0x4000 - z) * 0xFF / 0x4000;
+    level = (0x2000 - distance) * level / 0x2000;
+    return level << 8;
+}
+
+static inline void st02_setPoint(SVECTOR *point, s16 x, s16 y, s16 z) {
+    point->vx = x;
+    point->vy = y;
+    point->vz = z;
+}
+
+/* St02Grid's draw, a green grid of lines on the floor and the ceiling that scrolls with scroll: LINE_G3s across in
+ * steps of z, then clipped LINE_G2s along it, each point the greener the nearer it is to x 0 and z 0. The match
+ * depends on view, a copy of camera, in the second loop (the game keeps it in a register of its own). */
+void St02Grid_draw(St02Grid *this, Camera *camera) {
+    MatrixWords m;
+    SVECTOR points[3];
+    LineG3Shape across;
+    LineG2Shape along;
+    Camera *view = camera;
+    u8 *packet;
+    u_long *ot;
+    s32 z;
+    s32 x;
+    s32 scroll;
+    s32 end;
+
+    packet = PRIM_BUFFER_FREE;
+    m.words[0] = ONE;
+    m.words[1] = 0;
+    m.words[2] = ONE;
+    m.words[3] = 0;
+    m.words[4] = ONE;
+    m.m.t[0] = 0;
+    m.m.t[1] = 0;
+    m.m.t[2] = 0;
+    ot = camera->ot.firstDrawn;
+    setModelMatrix(&m.m);
+    points[0].vx = -0x2000;
+    points[1].vx = 0;
+    points[2].vx = 0x2000;
+    across.flags = 0;
+    across.corners[0] = &points[0];
+    across.corners[1] = &points[1];
+    across.corners[2] = &points[2];
+    for (z = 0; z < 0x4000; z += 0x800) {
+        points[0].vy = points[1].vy = points[2].vy = (0x4000 - z) >> 2;
+        points[0].vz = points[1].vz = points[2].vz = z;
+        across.colors[0] = st02_gridColor(points[0].vx, z);
+        across.colors[1] = st02_gridColor(points[1].vx, z);
+        across.colors[2] = st02_gridColor(points[2].vx, z);
+        packet = buildLineG3(&across, packet, ot, 0x10);
+        points[0].vy = points[1].vy = points[2].vy = -((0x4000 - z) >> 2);
+        packet = buildLineG3(&across, packet, ot, 0x10);
+    }
+    scroll = this->scroll & 0x3FF;
+    along.flags = 0;
+    along.ends[0] = &points[0];
+    along.ends[1] = &points[1];
+    end = 0x2000 - scroll;
+    for (x = -0x1C00 - scroll; x < end; x += 0x400) {
+        st02_setPoint(&points[0], x, 0x1000, 0);
+        st02_setPoint(&points[1], x, 0, 0x4000);
+        if (cameraClipLine(view, &points[0], &points[1]) == 0) {
+            along.colors[0] = st02_gridColor(points[0].vx, points[0].vz);
+            along.colors[1] = st02_gridColor(points[1].vx, points[1].vz);
+            packet = buildLineG2(&along, packet, ot, 0x10);
+        }
+        st02_setPoint(&points[0], -x, -0x1000, 0);
+        st02_setPoint(&points[1], -x, 0, 0x4000);
+        if (cameraClipLine(view, &points[0], &points[1]) == 0) {
+            along.colors[0] = st02_gridColor(points[0].vx, points[0].vz);
+            along.colors[1] = st02_gridColor(points[1].vx, points[1].vz);
+            packet = buildLineG2(&along, packet, ot, 0x10);
+        }
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* A hit of the stage (St02Hit_init): game.bin's Hit without its owner, derived from CollisionOwner. */
 typedef struct St02Hit {
@@ -1224,12 +1313,115 @@ s32 St02Block_isStoodOn(St02Block *this, StageTurn *stage) {
     return 0;
 }
 
+/* the points of the two boxes St02Block_draw draws, and the faces of each: four indices into its points */
+extern const SVECTOR D_800D3C8C[8];
+extern const SVECTOR D_800D3CCC[12];
+extern const s32 D_800D3D2C[5][4];
+extern const s32 D_800D3D7C[8][4];
 INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3C8C);
 INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3CCC);
 INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3D2C);
 INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3D7C);
-void St02Block_draw(St02Block *this, Camera *camera);
-INCLUDE_ASM("st02/nonmatchings/st02", St02Block_draw);
+/* out = level at brightness (0x80 = 1), at most 0xFF */
+#define SCALE_LEVEL(out, level, brightness)  \
+    out = ((brightness) * (level)) >> 7;     \
+    if (out >= 0x100) {                      \
+        out = 0xFF;                          \
+    }
+
+/* Draws the block's box at scale and brightness, when visible: each face of its edge table (four indices into the
+ * points) as a POLY_F4 added (red 0x80, green 0x10, blue 0x30) and one subtracted (a grey that dims again past 0x80),
+ * the first faces with an orange LINE_F4 around them too. The match depends on scale in a local. */
+void St02Block_draw(St02Block *this, Camera *camera) {
+    MATRIX m;
+    FlatShape face;
+    FlatShape line;
+    u8 *packet;
+    u_long *ot;
+    s32 zShift;
+    s32 brightness;
+    s32 kind;
+    s32 scale;
+    s32 lineRed;
+    s32 lineGreen;
+    s32 red;
+    s32 green;
+    s32 blue;
+    s32 grey;
+    u32 lit;
+    u32 dark;
+    const SVECTOR *points;
+    const s32 *edge;
+    const s32 *mid;
+    const s32 *end;
+
+    if (!cameraIsSphereVisible(camera, (VECTOR *)meshSceneGetWorldMatrix(this->scene, this->node)->t, 0x180)) {
+        return;
+    }
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    m = *st02_getWorldMatrix(&this->mesh->object);
+    scale = this->scale;
+    matrixScale(&m, scale, scale, scale);
+    setModelMatrix(&m);
+    brightness = this->brightness;
+    kind = this->shape;
+    SCALE_LEVEL(lineRed, 0xFF, brightness);
+    SCALE_LEVEL(lineGreen, 0x80, brightness);
+    SCALE_LEVEL(red, 0x80, brightness);
+    SCALE_LEVEL(green, 0x10, brightness);
+    SCALE_LEVEL(blue, 0x30, brightness);
+    grey = (brightness * 0x50) >> 7;
+    if (grey > 0xA0) {
+        grey = 0xA0;
+    }
+    if (grey > 0x80) {
+        grey = 0xFF - grey;
+    }
+    line.color = lineRed | (lineGreen << 8);
+    line.flags = 9;
+    lit = red | (green << 8) | (blue << 16);
+    dark = grey | (grey << 8) | (grey << 16);
+    face.flags = 0;
+    if (kind == 0) {
+        points = D_800D3C8C;
+        edge = D_800D3D2C[0];
+        mid = edge + 4 * 4;
+        end = edge + 5 * 4;
+    } else {
+        points = D_800D3CCC;
+        edge = D_800D3D7C[0];
+        mid = edge + 6 * 4;
+        end = edge + 8 * 4;
+    }
+    for (; edge != mid; edge += 4) {
+        line.corners[0] = face.corners[0] = &points[edge[0]];
+        line.corners[1] = face.corners[1] = &points[edge[1]];
+        line.corners[2] = face.corners[3] = &points[edge[2]];
+        line.corners[3] = face.corners[2] = &points[edge[3]];
+        packet = buildLineF4(&line, packet, ot, zShift);
+        face.color = lit;
+        face.flags = (face.flags & ~3) | 9;
+        packet = buildPolyF4(&face, packet, ot, zShift);
+        face.color = dark;
+        face.flags = (face.flags & ~3) | 0xA;
+        packet = buildPolyF4(&face, packet, ot, zShift);
+    }
+    for (; edge != end; edge += 4) {
+        face.corners[0] = &points[edge[0]];
+        face.corners[1] = &points[edge[1]];
+        face.corners[2] = &points[edge[2]];
+        face.corners[3] = &points[edge[3]];
+        face.color = lit;
+        face.flags = (face.flags & ~3) | 9;
+        packet = buildPolyF4(&face, packet, ot, zShift);
+        face.color = dark;
+        face.flags = (face.flags & ~3) | 0xA;
+        packet = buildPolyF4(&face, packet, ot, zShift);
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* Constructs a St02MeshMover for a mesh of the stage and where it is (StageTurn_createNodeEntity). */
 StageMeshMover *St02MeshMover_init(StageMeshMover *this, Mesh *mesh, Vec3 *pos) {
@@ -1555,8 +1747,73 @@ void St02Terminal_printAt(St02Terminal *this, const u8 *text, s32 startColumn, s
     }
 }
 
-void St02Terminal_draw(St02Terminal *this, Camera *camera);
-INCLUDE_ASM("st02/nonmatchings/st02", St02Terminal_draw);
+/* Draws the terminal's text on its mesh (z 0x288), when visible: a quad of the font for each character of the grid
+ * from topRow on that is not 0 or a space (buildPolyFT4), then a blue square behind them (buildPolyF4). The match
+ * depends on the grid's row in a local of its own, inside the loop of the columns. */
+void St02Terminal_draw(St02Terminal *this, Camera *camera) {
+    MATRIX m;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    FlatShape frame;
+    u8 *packet;
+    u_long *ot;
+    s32 row;
+    s32 column;
+    s32 topRow;
+
+    if (!cameraIsSphereVisible(camera, (VECTOR *)&ZERO_VECTOR, 0x400)) {
+        return;
+    }
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.firstDrawn - 1;
+    m = *st02_getWorldMatrix(&this->mesh->object);
+    setModelMatrix(&m);
+    corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = 0x288;
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    shape.color = 0x808000;
+    shape.clut = 0x3FF4;
+    shape.tpage = 0xD;
+    shape.flags = 8;
+    topRow = this->topRow;
+    for (row = 0; row < 12; row++) {
+        for (column = 0; column < 16; column++) {
+            s32 gridRow = (topRow + row) % 12;
+            s32 c = this->grid[gridRow][column];
+
+            if (c != 0 && c != ' ') {
+                u8 u;
+                u8 v;
+
+                c -= 0x20;
+                corners[0].vx = corners[2].vx = column * 76 - 0x264;
+                corners[1].vx = corners[3].vx = (column + 1) * 76 - 0x264;
+                corners[0].vy = corners[1].vy = row * 102 - 0x264;
+                corners[2].vy = corners[3].vy = (row + 1) * 102 - 0x264;
+                u = (c & 0xF) << 3;
+                UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = u;
+                UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = u + 7;
+                v = (c & 0xF0) >> 1;
+                UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = v;
+                UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = v + 7;
+                packet = buildPolyFT4(&shape, packet, ot, 0x10);
+            }
+        }
+    }
+    corners[0].vx = corners[2].vx = -0x264;
+    corners[1].vx = corners[3].vx = 0x264;
+    corners[0].vy = corners[1].vy = -0x264;
+    corners[2].vy = corners[3].vy = 0x264;
+    frame.corners[0] = &corners[0];
+    frame.corners[1] = &corners[1];
+    frame.corners[2] = &corners[2];
+    frame.corners[3] = &corners[3];
+    frame.color = 0xFF0000;
+    frame.flags = 8;
+    PRIM_BUFFER_FREE = buildPolyF4(&frame, packet, ot, 0x10);
+}
 
 /* The sign of a turn (St02TurnSign_init, virtual table ST02_TURN_SIGN_VTABLE, 0x34 bytes), made on the screen mesh
  * 15 with each turn's text (StageTurn_tickScenery): a quad whose texture is the turn's row of ST02_TURN_SIGN_UVS. */

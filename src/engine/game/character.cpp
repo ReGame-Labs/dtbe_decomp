@@ -3,6 +3,7 @@
 #include "engine/cd/file_load.h"
 #include "engine/gfx/animator.h"
 #include "engine/gfx/color.h"
+#include "engine/gfx/color_shift.h"
 #include "engine/gfx/tmd.h"
 #include "engine/lib/list.h"
 #include "engine/system/memory.h"
@@ -279,12 +280,29 @@ s32 func_80031308(void) {
     return 0;
 }
 
-/*
- * Shifts the colors of a TIM's clut, and of its pixels when they are 16-bit
- * (mode 2), by tint (shiftColors). It runs on a stack in the scratchpad: it
- * saves $fp and $sp at 0x1F8003F8 and points both there, which C cannot
- * express (the original used inline asm for it).
- */
-INCLUDE_ASM("main/nonmatchings/game/character", tintTim);
+/* Save $fp and $sp in the last two words of the scratchpad and point both
+ * at 0x1F8003F8. C cannot switch stacks around the calls to shiftColors. */
+#define scratchStackEnter(top)                                                                              \
+    __asm__ volatile("addiu %0, %0, -8; sw $fp, 0(%0); sw $sp, 4(%0); "                                     \
+                     "addu $sp, %0, $zero; addu $fp, $sp, $zero"                                            \
+                     : "+r"(top)                                                                            \
+                     :                                                                                      \
+                     : "memory")
+#define scratchStackLeave() __asm__ volatile("lw $fp, 0($sp); lw $sp, 4($sp)" : : : "memory")
+
+/* Shifts the colors of a TIM's CLUT and, for 16-bit pixels (mode 2), the
+ * pixels themselves. Both shifts run in place on the scratchpad stack. */
+void tintTim(TIM_IMAGE *tim, HsvColor *tint) {
+    u32 *scratch = (u32 *)0x1F800400;
+
+    scratchStackEnter(scratch);
+    if (tim->caddr != NULL) {
+        shiftColors((u16 *)tim->caddr, (u16 *)tim->caddr, tim->crect->w * tim->crect->h, tint);
+    }
+    if (tim->mode == 2 && tim->paddr != NULL) {
+        shiftColors((u16 *)tim->paddr, (u16 *)tim->paddr, tim->prect->w * tim->prect->h, tint);
+    }
+    scratchStackLeave();
+}
 
 INCLUDE_RODATA("main/nonmatchings/game/character", CHARA_PATH_FORMAT);

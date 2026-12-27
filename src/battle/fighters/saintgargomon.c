@@ -5,11 +5,13 @@
 #include "common.h"
 #include <abs.h>
 #include "battle/game_classes.h"
+#include "engine/gfx/camera.h"
 #include "engine/gfx/prim/build_line_f3.h"
 #include "engine/gfx/prim/build_line_g2.h"
 #include "engine/gfx/prim_buffer.h"
 #include "engine/math/sin_cos.h"
 #include "engine/sound/sound_control.h"
+#include "gte.h"
 
 /* the barrage hitbox's detonation: an explosion and a burst, then it deletes itself */
 void SaintGargomonSpecial3BarrageHitbox_detonate(SaintGargomonSpecial3BarrageHitbox *this);
@@ -998,8 +1000,73 @@ void SaintGargomonSpecial3BulletHitbox_tick(SaintGargomonSpecial3BulletHitbox *t
 
 INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", D_8006B2D4);
 
-void SaintGargomonSpecial3BulletHitbox_draw(SaintGargomonSpecial3BulletHitbox *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/saintgargomon", SaintGargomonSpecial3BulletHitbox_draw);
+/* A texture column and row, as bytes. */
+typedef struct SaintGargomonBulletUv {
+    u8 u;
+    u8 v;
+} SaintGargomonBulletUv;
+
+/* The bullet's pictures by frame: two each, the left and the right column. */
+typedef struct SaintGargomonBulletUvs {
+    SaintGargomonBulletUv uvs[7 * 2];
+} SaintGargomonBulletUvs;
+
+extern const SaintGargomonBulletUvs D_8006B2D4;
+
+/* Draws the bullet hitbox: the frame's picture (columns D_8006B2D4 right of 0x40, rows 0x80 to 0x8F of the texture page
+ * at (0x1C0, vramY)), 0x20 high, from position along facing: 0x20 long for two frames, then 0x40. */
+void SaintGargomonSpecial3BulletHitbox_draw(SaintGargomonSpecial3BulletHitbox *this, Camera *camera) {
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    SaintGargomonBulletUvs uvs;
+    VECTOR position;
+    u8 *packet;
+    u_long *ot;
+    const SaintGargomonBulletUvs *src;
+    s32 zShift;
+    s32 color;
+    s32 frame;
+    s16 length;
+    u16 vramY;
+
+    gte_loadRotTransScratch(SCRATCH_VIEW_MATRIX);
+    /* The match depends on the color and the table's address in variables set before the empty loop, whose notes keep
+     * the scheduler from moving these four statements down the block. */
+    color = 0x808080;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    src = &D_8006B2D4;
+    do {
+    } while (0);
+    shape.flags = 0;
+    uvs = *src;
+    length = 0x40;
+    frame = this->frames;
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = uvs.uvs[frame * 2].u + 0x40;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = uvs.uvs[frame * 2 + 1].u + 0x40;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0x80;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0x8F;
+    shape.color = color;
+    vramY = this->vramY;
+    shape.clut = getClut(0x1C0, vramY + 0xF3);
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
+    shape.flags = (shape.flags & ~3) | 9;
+    position = *(VECTOR *)&this->position;
+    packet = PRIM_BUFFER_FREE;
+    if (frame < 2) {
+        length = 0x20;
+    }
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    corners[0].vx = corners[2].vx = position.vx;
+    corners[1].vx = corners[3].vx = position.vx + length * this->facing;
+    corners[0].vy = corners[1].vy = position.vy - 0x10;
+    corners[2].vy = corners[3].vy = position.vy + 0x10;
+    corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = position.vz;
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
+}
 
 /* Constructs the special move 3's barrage hitbox: the same as SaintGargomonSpecial3MissileHitbox_init. */
 SaintGargomonSpecial3BarrageHitbox *SaintGargomonSpecial3BarrageHitbox_init(SaintGargomonSpecial3BarrageHitbox *this,
@@ -1643,8 +1710,53 @@ void SaintGargomonExplosionHitbox_tick(SaintGargomonExplosionHitbox *this) {
     }
 }
 
-void SaintGargomonExplosionHitbox_draw(SaintGargomonExplosionHitbox *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/saintgargomon", SaintGargomonExplosionHitbox_draw);
+/* Draws the explosion hitbox: a disc of radius around position in the xy plane, four quads from its center, the center
+ * orange (darker each frame) and the rim black. */
+void SaintGargomonExplosionHitbox_draw(SaintGargomonExplosionHitbox *this, Camera *camera) {
+    PolyG4Shape shape;
+    SVECTOR ring[9];
+    SVECTOR center;
+    u8 *packet;
+    u_long *ot;
+    s32 zShift;
+    s32 radius;
+    s32 shade;
+    s32 color;
+    s32 i;
+    PolyG4Shape *shapePtr;
+
+    gte_loadRotTransScratch(SCRATCH_VIEW_MATRIX);
+    packet = PRIM_BUFFER_FREE;
+    radius = this->radius;
+    ot = camera->ot.slots;
+    zShift = camera->zShift + 1;
+    shape.flags = 0;
+    shade = (8 - this->frames) * 32;
+    center.vx = this->position.vx;
+    center.vy = this->position.vy;
+    center.vz = this->position.vz;
+    for (i = 0; i < 9; i++) {
+        SVECTOR *corner = &ring[i];
+
+        corner->vx = this->position.vx + ((COS_SIN_TABLE[(i << 9) & 0xE00].cos * radius) >> 12);
+        corner->vy = this->position.vy + ((COS_SIN_TABLE[(i << 9) & 0xE00].sin * radius) >> 12);
+        corner->vz = this->position.vz;
+    }
+    color = shade | (shade << 7) | (shade << 14);
+    for (i = 0; i < 4; i++) {
+        shape.corners[0] = &ring[i * 2];
+        shape.corners[1] = &center;
+        shape.corners[2] = &ring[i * 2 + 1];
+        shape.corners[3] = &ring[i * 2 + 2];
+        shape.colors[1] = color;
+        shape.colors[0] = shape.colors[2] = shape.colors[3] = 0;
+        shape.flags = (shape.flags & ~3) | 9;
+        /* The match depends on the shape's address in a variable set here, after &center is taken. */
+        shapePtr = &shape;
+        packet = buildPolyG4(shapePtr, packet, ot, zShift);
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 const VtableEntry SAINTGARGOMON_EXPLOSION_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
     VTABLE_START(-0x18),

@@ -2057,9 +2057,70 @@ void St03JitterLine_draw(St03JitterLine *this, Camera *camera) {
     }
 }
 
-/* Not matched yet. Draws the segment from point to the next one: a buildPolyGT4 band across it, as wide as width
- * scales, in the two points' colors. */
-INCLUDE_ASM("st03/nonmatchings/st03", St03JitterLine_drawSegment);
+extern const u8 D_800D3A6C[7][4];
+
+/* Draws the segment from point to the next one: a buildPolyGT4 band across it, as wide as width scales, in the two
+ * points' colors, textured with the 16-pixel column of D_800D3A6C's entry unk100. The match depends on reading
+ * point[1] whole before subtracting point[0], on z0 and z1, and on the ordering table read between u and v. */
+void St03JitterLine_drawSegment(St03JitterLine *this, Camera *camera, VECTOR *point, u32 *color, s32 unk100) {
+    VECTOR delta;
+    SVECTOR corners[4];
+    PolyGT4Shape shape;
+    s32 length;
+    s32 x, y, z;
+    s16 dx, dy;
+    s16 z0, z1;
+    u_long *ot;
+    u8 u;
+    u8 v;
+
+    x = point[1].vx;
+    y = point[1].vy;
+    z = point[1].vz;
+    x -= point[0].vx;
+    y -= point[0].vy;
+    z -= point[0].vz;
+    delta.vx = x;
+    delta.vy = y;
+    delta.vz = z;
+    length = vecGetLength(&delta);
+    if (length == 0) {
+        return;
+    }
+    dx = (delta.vy * this->width) / length;
+    dy = -(delta.vx * this->width) / length;
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    shape.v0 = shape.v1 = 0;
+    corners[0].vx = point[0].vx - dx;
+    corners[0].vy = point[0].vy - dy;
+    z0 = point[0].vz;
+    corners[0].vz = z0;
+    corners[1].vx = point[0].vx + dx;
+    corners[1].vy = point[0].vy + dy;
+    corners[1].vz = z0;
+    corners[2].vx = point[1].vx - dx;
+    corners[2].vy = point[1].vy - dy;
+    z1 = point[1].vz;
+    corners[2].vz = z1;
+    corners[3].vx = point[1].vx + dx;
+    corners[3].vy = point[1].vy + dy;
+    corners[3].vz = z1;
+    u = D_800D3A6C[unk100][0];
+    ot = camera->ot.slots;
+    v = D_800D3A6C[unk100][2];
+    shape.u0 = shape.u2 = u;
+    shape.u1 = shape.u3 = u + 0xF;
+    shape.v2 = shape.v3 = v;
+    shape.colors[0] = shape.colors[1] = color[0];
+    shape.clut = 0x3FE0;
+    shape.colors[2] = shape.colors[3] = color[1];
+    shape.tpage = getTPage(0, 1, 512, 0);
+    shape.flags = SPRITE_SEMI_TRANS | 1;
+    PRIM_BUFFER_FREE = buildPolyGT4(&shape, PRIM_BUFFER_FREE, ot, camera->zShift);
+}
 
 /* Lays the targets out evenly from from to to, one per 128 units of length (3 to 8 of them); when their count
  * changes, the points jump straight to their targets. */
@@ -2357,13 +2418,19 @@ void St03Strike_tick(St03Strike *this, StageShrine *stage) {
     this->level = level;
 }
 
-/* Not matched yet. Loads the scratchpad's view matrix (SCRATCH_VIEW_MATRIX) into the GTE (gte_setMatrix) and draws
- * the four St03JitterLines of the entity from 0x18, 0x14C apart. A draft is 11 differences off, all in the
- * registers of the eight loads: the game has the matrix address in $a3 and the temporaries in $a2, $a1, $v1 and
- * $v0, GCC puts it in $v0. It matches with the address in a register variable pinned to $a3, which the project
- * does not allow (tools/hacks.py); the temporaries' declaration order does not give it. */
-void St03Strike_draw(St03Strike *this, Camera *camera);
-INCLUDE_ASM("st03/nonmatchings/st03", St03Strike_draw);
+/* St03Strike's draw: loads the scratchpad's view matrix (SCRATCH_VIEW_MATRIX) into the GTE and draws the four
+ * St03JitterLines. */
+void St03Strike_draw(St03Strike *this, Camera *camera) {
+    St03JitterLine *line;
+    s32 i;
+
+    gte_loadRotTransTempA1(SCRATCH_VIEW_MATRIX);
+    line = this->lines;
+    for (i = 3; i >= 0; i--) {
+        St03JitterLine_draw(line, camera);
+        line++;
+    }
+}
 
 extern const EntityVtableData ST03_PILLAR_VTABLE;
 
@@ -2489,8 +2556,70 @@ void St03Pillar_tick(St03Pillar *this, StageShrine *stage) {
     }
 }
 
-void St03Pillar_draw(St03Pillar *this, Camera *camera);
-INCLUDE_ASM("st03/nonmatchings/st03", St03Pillar_draw);
+/* An empty asm with no operands: GCC 2.95 moves no instruction across it, so the camera's two loads stay before the
+ * position's. */
+#define cseBarrier() __asm__ volatile("" : :)
+
+/* St03Pillar's draw: at the position, a semi-transparent quad 0x2C0 high and twice life wide, with frame's 16-pixel
+ * column of the picture (CLUT 0x3FE0); its color flickers between two tints as the timer runs out. The match depends
+ * on cseBarrier, on x read through this and y and z through position, and on the shape's fields in this order. */
+void St03Pillar_draw(St03Pillar *this, Camera *camera) {
+    MatrixWords m;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    MATRIX *matrix;
+    VECTOR *position;
+    u_long *ot;
+    s32 zShift;
+    s32 x, y, z;
+    u32 level;
+    u32 color;
+    u8 u;
+
+    gte_loadRotTransTempA2(SCRATCH_VIEW_MATRIX);
+    matrix = &m.m;
+    position = &this->position;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    cseBarrier();
+    x = this->position.vx;
+    y = position->vy;
+    z = position->vz;
+    m.words[0] = ONE;
+    m.words[1] = 0;
+    m.words[2] = ONE;
+    m.words[3] = 0;
+    m.words[4] = ONE;
+    m.m.t[0] = x;
+    m.m.t[1] = y;
+    m.m.t[2] = z;
+    setModelMatrix(matrix);
+    corners[0].vy = corners[1].vy = -0x2C0;
+    corners[2].vy = corners[3].vy = 0;
+    corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = 0;
+    corners[0].vx = corners[2].vx = -this->life;
+    corners[1].vx = corners[3].vx = this->life;
+    level = this->timer * 2;
+    if (level & 2) {
+        color = (level + 0x7F) | ((level >> 1) << 8) | (level << 16);
+    } else {
+        color = (level >> 1) | (level << 8) | ((level + 0x7F) << 16);
+    }
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    shape.color = color;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0x3F;
+    shape.clut = 0x3FE0;
+    shape.tpage = getTPage(0, 1, 512, 0);
+    shape.flags = SPRITE_SEMI_TRANS | 1;
+    u = this->frame << 4;
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = u;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = u + 0xF;
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, ot, zShift);
+}
 
 extern const EntityVtableData ST03_HIT_EFFECT_VTABLE;
 

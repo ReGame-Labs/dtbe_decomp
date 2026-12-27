@@ -1923,8 +1923,194 @@ void ImperialdramonSpecial3Effect_tick(ImperialdramonSpecial3Effect *this) {
     this->timer++;
 }
 
-void ImperialdramonSpecial3Effect_draw(ImperialdramonSpecial3Effect *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/imperialdramon", ImperialdramonSpecial3Effect_draw);
+static inline void setVertexImp(SVECTOR *v, s16 x, s16 y, s16 z) {
+    v->vx = x;
+    v->vy = y;
+    v->vz = z;
+}
+
+/* The x and y scales of a diagonal matrix. */
+static inline void setScaleXYImp(MatrixWords *m, s32 x, s32 y) {
+    m->words[0] = x & 0xFFFF;
+    m->words[2] = y & 0xFFFF;
+}
+
+/* Draws the special move 3's effect: a line from each particle back along two frames of its velocity; the two quads at
+ * position, grey by brightness and mirrored by side (the first is skipped once the second is at 0x80); and from state 1
+ * the trail, a ribbon of 15 quads 0x180 above and below its points at trailPosition, with a cell of its own at each
+ * end.
+ * The match depends on these forms: the first matrix's address kept in mp (a saved register), the first quad's flags
+ * cleared and set in two statements, the trail's scales through setScaleXYImp (both read before the matrix stores),
+ * tpage and clut set after uv0 (the registers of the middle cells' coordinates) and the trail quads' colour set after
+ * their corners (the loop's scheduling). */
+void ImperialdramonSpecial3Effect_draw(ImperialdramonSpecial3Effect *this, Camera *camera) {
+    MatrixWords m;
+    SVECTOR ends[2];
+    SVECTOR corners[4];
+    PolyFT4Shape quad;
+    LineG2Shape line;
+    s32 i;
+    MATRIX *mp = &m.m;
+
+    quad.flags = 0;
+    line.flags = 0;
+    m.words[0] = 0x1000;
+    m.words[1] = 0;
+    m.words[2] = 0x1000;
+    m.words[3] = 0;
+    m.words[4] = 0x1000;
+    m.words[5] = 0;
+    m.words[6] = 0;
+    m.words[7] = 0;
+    setTranslationImp1(m.m.t, &this->position);
+    setModelMatrix(mp);
+    for (i = 0; i < this->count; i++) {
+        setVertexImp(&ends[0], this->particles[i].vx, this->particles[i].vy, 0);
+        setVertexImp(&ends[1], this->particles[i].vx - (this->velocities[i].vx << 1),
+                 this->particles[i].vy - (this->velocities[i].vy << 1), 0);
+        line.ends[0] = &ends[0];
+        line.ends[1] = &ends[1];
+        line.colors[0] = 0x806040;
+        line.colors[1] = 0;
+        line.flags = (line.flags & ~3) | 9;
+        PRIM_BUFFER_FREE = buildLineG2(&line, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift);
+    }
+    m.words[0] = 0x1000;
+    m.words[1] = 0;
+    m.words[2] = 0x1000;
+    m.words[3] = 0;
+    m.words[4] = 0x1000;
+    m.words[5] = 0;
+    m.words[6] = 0;
+    m.words[7] = 0;
+    setTranslationImp1(m.m.t, &this->position);
+    setModelMatrix(&m.m);
+    for (i = 0; i < 2; i++) {
+        if (this->brightness[1] == 0x80 && i == 0) {
+            continue;
+        }
+        quad.corners[0] = &this->corners[0];
+        quad.corners[1] = &this->corners[1];
+        quad.corners[2] = &this->corners[2];
+        quad.corners[3] = &this->corners[3];
+        quad.color = impGray(this->brightness[i]);
+        if (i == 0) {
+            if (this->side < 0) {
+                UV_BYTES(quad.uv0)[0] = 0x40;
+                UV_BYTES(quad.uv0)[1] = 0xA0;
+                UV_BYTES(quad.uv1)[0] = 0x7F;
+                UV_BYTES(quad.uv1)[1] = 0xA0;
+                UV_BYTES(quad.uv2)[0] = 0x40;
+                UV_BYTES(quad.uv2)[1] = 0xBF;
+                UV_BYTES(quad.uv3)[0] = 0x7F;
+                UV_BYTES(quad.uv3)[1] = 0xBF;
+            } else {
+                UV_BYTES(quad.uv0)[0] = 0x7F;
+                UV_BYTES(quad.uv0)[1] = 0xA0;
+                UV_BYTES(quad.uv1)[0] = 0x40;
+                UV_BYTES(quad.uv1)[1] = 0xA0;
+                UV_BYTES(quad.uv2)[0] = 0x7F;
+                UV_BYTES(quad.uv2)[1] = 0xBF;
+                UV_BYTES(quad.uv3)[0] = 0x40;
+                UV_BYTES(quad.uv3)[1] = 0xBF;
+            }
+            quad.flags &= ~3;
+            quad.flags |= 8;
+            quad.tpage = getTPage(0, 0, 0x1C0, (u16)this->vramY);
+            quad.clut = getClut(0x1C0, (u16)this->vramY + 0xF7);
+        } else {
+            if (this->side < 0) {
+                UV_BYTES(quad.uv0)[0] = 0x80;
+                UV_BYTES(quad.uv0)[1] = 0x80;
+                UV_BYTES(quad.uv1)[0] = 0xBF;
+                UV_BYTES(quad.uv1)[1] = 0x80;
+                UV_BYTES(quad.uv2)[0] = 0x80;
+                UV_BYTES(quad.uv2)[1] = 0x9F;
+                UV_BYTES(quad.uv3)[0] = 0xBF;
+                UV_BYTES(quad.uv3)[1] = 0x9F;
+            } else {
+                UV_BYTES(quad.uv0)[0] = 0xBF;
+                UV_BYTES(quad.uv0)[1] = 0x80;
+                UV_BYTES(quad.uv1)[0] = 0x80;
+                UV_BYTES(quad.uv1)[1] = 0x80;
+                UV_BYTES(quad.uv2)[0] = 0xBF;
+                UV_BYTES(quad.uv2)[1] = 0x9F;
+                UV_BYTES(quad.uv3)[0] = 0x80;
+                UV_BYTES(quad.uv3)[1] = 0x9F;
+            }
+            if (this->brightness[1] != 0x80) {
+                quad.flags = (quad.flags & ~3) | 8;
+            }
+            quad.tpage = getTPage(0, 0, 0x1C0, (u16)this->vramY);
+            quad.clut = getClut(0x1C0, (u16)this->vramY + 0xFF);
+        }
+        PRIM_BUFFER_FREE = buildPolyFT4(&quad, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift);
+    }
+    if (this->state != 0) {
+        setScaleXYImp(&m, this->trailScaleX, this->trailScaleY);
+        m.words[5] = 0;
+        m.words[6] = 0;
+        m.words[7] = 0;
+        m.words[1] = 0;
+        m.words[3] = 0;
+        m.words[4] = 0x1000;
+        setTranslationImp1(m.m.t, &this->trailPosition);
+        setModelMatrix(&m.m);
+        for (i = 0; i < 15; i++) {
+            quad.corners[0] = &corners[0];
+            quad.corners[1] = &corners[1];
+            quad.corners[2] = &corners[2];
+            quad.corners[3] = &corners[3];
+            quad.color = 0x808080;
+            setVertexImp(&corners[0], this->trail[i].vx, this->trail[i].vy - 0x180, this->trail[i].vz);
+            setVertexImp(&corners[1], this->trail[i + 1].vx, this->trail[i].vy - 0x180, this->trail[i].vz);
+            setVertexImp(&corners[2], this->trail[i].vx, this->trail[i].vy + 0x180, this->trail[i].vz);
+            setVertexImp(&corners[3], this->trail[i + 1].vx, this->trail[i].vy + 0x180, this->trail[i].vz);
+            switch (i) {
+            case 0:
+                UV_BYTES(quad.uv0)[0] = 0xFF;
+                UV_BYTES(quad.uv0)[1] = 0x60;
+                quad.tpage = getTPage(0, 1, 0x1C0, (u16)this->vramY);
+                quad.clut = getClut(0x1C0, (u16)this->vramY + 0xF9);
+                UV_BYTES(quad.uv1)[0] = 0xE0;
+                UV_BYTES(quad.uv1)[1] = 0x60;
+                UV_BYTES(quad.uv2)[0] = 0xFF;
+                UV_BYTES(quad.uv2)[1] = 0x9F;
+                UV_BYTES(quad.uv3)[0] = 0xE0;
+                UV_BYTES(quad.uv3)[1] = 0x9F;
+                break;
+            case 1:
+            case 2:
+            case 3:
+                UV_BYTES(quad.uv0)[0] = 0xDF;
+                UV_BYTES(quad.uv0)[1] = 0x20;
+                quad.tpage = getTPage(0, 1, 0x1C0, (u16)this->vramY);
+                quad.clut = getClut(0x1C0, (u16)this->vramY + 0xFE);
+                UV_BYTES(quad.uv1)[0] = 0xC0;
+                UV_BYTES(quad.uv1)[1] = 0x20;
+                UV_BYTES(quad.uv2)[0] = 0xDF;
+                UV_BYTES(quad.uv2)[1] = 0x5F;
+                UV_BYTES(quad.uv3)[0] = 0xC0;
+                UV_BYTES(quad.uv3)[1] = 0x5F;
+                break;
+            case 14:
+                UV_BYTES(quad.uv0)[0] = 0xE0;
+                UV_BYTES(quad.uv0)[1] = 0x60;
+                quad.tpage = getTPage(0, 1, 0x1C0, (u16)this->vramY);
+                quad.clut = getClut(0x1C0, (u16)this->vramY + 0xF9);
+                UV_BYTES(quad.uv1)[0] = 0xFF;
+                UV_BYTES(quad.uv1)[1] = 0x60;
+                UV_BYTES(quad.uv2)[0] = 0xE0;
+                UV_BYTES(quad.uv2)[1] = 0x9F;
+                UV_BYTES(quad.uv3)[0] = 0xFF;
+                UV_BYTES(quad.uv3)[1] = 0x9F;
+                break;
+            }
+            quad.flags = (quad.flags & ~3) | 9;
+            PRIM_BUFFER_FREE = buildPolyFT4(&quad, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift);
+        }
+    }
+}
 
 /* The special move 3's hitbox (0xAC bytes): parts that move from position by velocity every frame until they have gone
  * 0x3000. */
