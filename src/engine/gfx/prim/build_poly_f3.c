@@ -1,20 +1,61 @@
 #include "common.h"
 #include "engine/gfx/prim/build_poly_f3.h"
+#include "engine/gfx/prim/alloc_sprt.h"
+#include <libgpu.h>
+#include <libgte.h>
+#include "gte.h"
 
-/* Projects a flat triangle (three SVECTOR pointers and a color) into a POLY_F3
- * packet, semi-transparent and raw by its flags (raw forced for the neutral
- * color 0x808080), adds it to the ordering table at its average depth >> shift,
- * then a DR_TPAGE with its blend rate when semi-transparent, and returns the
- * next packet (the same one when RTPT flags an error). Compiled C, not written
- * by hand: GCC frame, filled delay slots, GCC's registers. In C with game
- * macros for the lw/lwc2 of the vertices, RTPT, AVSZ3 and the FLAG and OTZ
- * reads, all matches but the registers: GCC gives shape and ot $s2 and $s1 (the
- * game's $s1 and $s2), and 0xFFFFFF, 0x808080, the packet length and the color
- * other registers than the game's $v1, $v0, $a1 and $a0, as in buildPolyGT3
- * (build_poly_gt3.c) and the other packet builders (buildLineF2, buildLineG2,
- * buildPolyFT4, buildPolyFT4Windowed, buildPolyGT4). The shape/ot swap is
- * shape's parameter REG_EQUIV, which doubles its live length in global-alloc:
- * with a second set of shape it outranks ot as in the game (and the packet
- * too, so the game's live lengths also differ), so the game's shape was set
- * more than once; no meaningful source for that was found. */
-INCLUDE_ASM("main/nonmatchings/gfx/prim/build_poly_f3", buildPolyF3);
+typedef struct PolyF3Shape {
+    u32 flags;
+    SVECTOR *corners[3];
+    u32 color;
+} PolyF3Shape;
+
+#define POLY_F3_CODE 0x20
+
+static inline u_char inline_fn(int arg0) {
+    return (u_char)arg0;
+}
+
+/* Projects a flat triangle into a POLY_F3 packet and adds it, plus its
+ * DR_TPAGE when semi-transparent, to the ordering table. */
+void *buildPolyF3(void *shape, void *packet, u_long *ot, s32 shift) {
+    PolyF3Shape *s = (PolyF3Shape *)shape;
+    u32 color;
+    u32 flags;
+    s32 flag;
+    s32 otz;
+    void *next;
+
+    gte_loadV3Array(s->corners);
+    gte_rotTransPers3();
+    gte_stsxy3_f3((POLY_F3 *)packet);
+    gte_avsz3();
+    gte_getFlag(flag);
+    gte_getOtz(otz);
+    if (flag < 0) {
+        return packet;
+    }
+    ot += otz >> shift;
+    setlen((POLY_F3 *)packet, inline_fn(4));
+    color = s->color & 0xFFFFFF;
+    if (color == 0x808080) {
+        do {
+            color |= (POLY_F3_CODE | PRIM_RAW_TEXTURE | ((s->flags >> 2) & PRIM_SEMI_TRANS)) << 24;
+        } while (0);
+    } else {
+        do {
+            color |= (POLY_F3_CODE | ((s->flags >> 2) & (PRIM_RAW_TEXTURE | PRIM_SEMI_TRANS))) << 24;
+        } while (0);
+    }
+    do { *(u32 *)&((POLY_F3 *)packet)->r0 = color; } while (0);
+    AddPrim(ot, (POLY_F3 *)packet);
+    next = (void *)((POLY_F3 *)packet + 1);
+    flags = s->flags;
+    if (flags & 8) {
+        setDrawTPage((DR_TPAGE *)((POLY_F3 *)packet + 1), 0, 1, (flags & 3) << 5);
+        AddPrim(ot, (DR_TPAGE *)((POLY_F3 *)packet + 1));
+        return (void *)((DR_TPAGE *)((POLY_F3 *)packet + 1) + 1);
+    }
+    return next;
+}

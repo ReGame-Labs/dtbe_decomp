@@ -10,6 +10,8 @@
 #include "engine/gfx/sprite.h"
 #include "engine/gfx/prim/alloc_sprt.h"
 #include "engine/gfx/prim/alloc_line_g2.h"
+#include "engine/gfx/prim/alloc_poly_f3.h"
+#include "engine/gfx/prim/alloc_poly_f4.h"
 #include "engine/gfx/camera.h"
 #include "engine/math/sin_cos.h"
 #include "gte.h"
@@ -252,7 +254,7 @@ void spriteAnimFillShape(SpriteAnim *this, PolyFT4Shape *shape, const SVECTOR *c
 }
 
 /* Constructs a particle on an anim row, at pos moving by vel (Particle_setMotion), with size and color. */
-Particle *Particle_init(Particle *this, const SpriteAnimRow *anim, VECTOR *pos, VECTOR *vel, s32 size, u32 color,
+Particle *Particle_init(Particle *this, const SpriteAnimRow *anim, VECTOR *pos, const VECTOR *vel, s32 size, u32 color,
                         s32 flags) {
     entityInit(&this->entity, 0);
     spriteAnimInit(&this->sprite, anim, flags);
@@ -266,7 +268,7 @@ extern const SpriteAnimRow PARTICLE_ANIMS[];
 
 /* Constructs a particle like Particle_init, on row anim of PARTICLE_ANIMS. The match depends on the table taken
  * into a local first (its address is loaded before the index is scaled). */
-Particle *Particle_initById(Particle *this, s32 anim, VECTOR *pos, VECTOR *vel, s32 size, u32 color, s32 flags) {
+Particle *Particle_initById(Particle *this, s32 anim, VECTOR *pos, const VECTOR *vel, s32 size, u32 color, s32 flags) {
     const SpriteAnimRow *anims;
 
     entityInit(&this->entity, 0);
@@ -605,8 +607,51 @@ DizzyRing *DizzyRing_init(DizzyRing *this, Fighter *fighter) {
     return this;
 }
 
-void DizzyRing_tick(DizzyRing *this);
-INCLUDE_ASM("game/nonmatchings/game_0g", DizzyRing_tick);
+void DizzyRing_tick(DizzyRing *this) {
+    DizzyRing *self = this;
+    Fighter *fighter = (Fighter *)getEntityByHandle(self->fighterHandle);
+    VECTOR position;
+    MATRIX m;
+    const FighterParams *params;
+    VECTOR *point;
+    MATRIX *matrix;
+    s32 radius;
+    s32 angle;
+    s32 i;
+    s32 x, y, z;
+
+    if (fighter == NULL || Fighter_getBodyStateId(fighter) != FIGHTER_STATE_DIZZY) {
+        entityDelete(&self->entity);
+        return;
+    }
+    Fighter_getPosition(fighter, &position);
+    params = Fighter_getParams(fighter);
+    position.vy -= 0x80 + params->height * 2;
+    radius = 0xC0;
+    matrix = &m;
+    angle = 0;
+    point = self->points;
+    for (i = 11; i >= 0; i--) {
+        point->vx = radius;
+        point->vy = 0;
+        point->vz = 0;
+        matrixInitRotationX(matrix, 0x80);
+        matrixRotateY(matrix, self->angle + angle);
+        matrixTransformVec(matrix, point, point);
+        angle += 0x155;
+        x = point->vx;
+        y = point->vy;
+        z = point->vz;
+        x += position.vx;
+        y += position.vy;
+        z += position.vz;
+        point->vx = x;
+        point->vy = y;
+        point->vz = z;
+        point++;
+    }
+    self->angle += Fighter_getFacing(fighter) << 6;
+}
 
 /* the dizzy ring's four corners, read by DizzyRing_draw */
 const SVECTOR DIZZY_RING_CORNERS[4] = {
@@ -616,8 +661,71 @@ const SVECTOR DIZZY_RING_CORNERS[4] = {
     { 0x30, 0x30, 0, 0 },
 };
 
-void DizzyRing_draw(DizzyRing *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/game_0g", DizzyRing_draw);
+/* Sets a matrix's translation t to v. */
+static inline void setTranslation(long *t, Vec3 *v) {
+    s32 x = v->vx;
+    s32 y = v->vy;
+    s32 z = v->vz;
+
+    t[0] = x;
+    t[1] = y;
+    t[2] = z;
+}
+
+void DizzyRing_draw(DizzyRing *this, Camera *camera) {
+    PolyFT4Shape shape;
+    MatrixWords m;
+    MATRIX *mat;
+    u8 *packet;
+    u_long *ot;
+    s32 zShift;
+    u8 u;
+    const SpriteAnimRow *anim;
+    s32 i;
+
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    packet = PRIM_BUFFER_FREE;
+    anim = PARTICLE_ANIMS;
+    shape.flags = 0;
+    shape.corners[0] = &DIZZY_RING_CORNERS[0];
+    shape.corners[1] = &DIZZY_RING_CORNERS[1];
+    shape.corners[2] = &DIZZY_RING_CORNERS[2];
+    shape.corners[3] = &DIZZY_RING_CORNERS[3];
+    shape.color = 0x808080;
+    u = anim[10].x;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = anim[10].y;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = anim[10].y + 0xF;
+    shape.clut = anim[10].clut;
+    shape.tpage = anim[10].tpage;
+    for (i = 0; i < 12; i++) {
+        s32 phase;
+
+        mat = &m.m;
+        m.words[0] = ONE;
+        m.words[1] = 0;
+        m.words[2] = ONE;
+        m.words[3] = 0;
+        m.words[4] = ONE;
+        setTranslation(m.m.t, (Vec3 *)&this->points[i]);
+        mat = &m.m;
+        matrixSetRotationZ(mat, -this->angle);
+        phase = i & 3;
+        if (phase != 0) {
+            s32 scale = ONE - phase * 0x300;
+
+            matrixScale(mat, scale, scale, scale);
+            UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = u + 16;
+            UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = u + 31;
+        } else {
+            UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = u;
+            UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = u + 15;
+        }
+        setModelMatrix(mat);
+        packet = buildPolyFT4(&shape, packet, ot, zShift);
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 extern const EntityVtableData FLARE_VTABLE;
 
@@ -662,8 +770,113 @@ void Flare_tick(Flare *this) {
     }
 }
 
-void Flare_draw(Flare *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/game_0g", Flare_draw);
+/* Sets w to the identity with the translation v. The diagonal's later words copied from words[0] keep their stores
+ * relative to sp, as in the original (as wargreymon.c's setIdentityAt). */
+static inline void setIdentityAt(MatrixWords *w, Vec3 *v) {
+    s32 x = v->vx;
+    s32 y = v->vy;
+    s32 z = v->vz;
+
+    w->words[0] = 0x1000;
+    w->words[1] = 0;
+    w->words[2] = w->words[0];
+    w->words[3] = 0;
+    w->words[4] = w->words[0];
+    w->m.t[0] = x;
+    w->m.t[1] = y;
+    w->m.t[2] = z;
+}
+
+/* The flare's draw: two crossing quads sized by the sine of its age over its life, colored its color and half its
+ * color plus 0x7F, spun about its random axis by its angle three times (0x555 apart). */
+void Flare_draw(Flare *this, Camera *camera) {
+    SVECTOR corners[5];
+    CVECTOR color;
+    CVECTOR color0;
+    CVECTOR color1;
+    PolyG4Shape shapes[2];
+    VECTOR axis;
+    MatrixWords m;
+    u8 *packet;
+    u_long *ot;
+    s32 zShift;
+    s32 s;
+    s32 size;
+    s32 width;
+    s32 angle;
+    s32 i;
+    s32 j;
+    PolyG4Shape *shape;
+    s16 vx;
+    u32 color0Word;
+    u32 color1Word;
+    s32 div;
+
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    div = (this->age << 11) / this->life;
+    s = COS_SIN_TABLE[div & 0xFFF].sin;
+    size = this->size * s;
+    width = this->width * s;
+    corners[0].vx = (u32)size >> 15;
+    corners[0].vy = 0;
+    corners[0].vz = 0;
+    vx = size >> 12;
+    corners[1].vx = vx;
+    corners[1].vy = -(width >> 12);
+    corners[1].vz = 0;
+    corners[2].vx = vx;
+    corners[2].vy = 0;
+    corners[2].vz = 0;
+    corners[3].vx = vx;
+    corners[3].vy = width >> 12;
+    corners[3].vz = 0;
+    corners[4].vx = (size >> 12) + (size >> 14);
+    corners[4].vy = 0;
+    corners[4].vz = 0;
+    color = *(CVECTOR *)&this->color;
+    color0.r = (color.r * s) >> 12;
+    color0.g = (color.g * s) >> 12;
+    color0.b = (color.b * s) >> 12;
+    color1.r = (((color.r + 0xFF) >> 1) * s) >> 12;
+    color1.g = (((color.g + 0xFF) >> 1) * s) >> 12;
+    color1.b = (((color.b + 0xFF) >> 1) * s) >> 12;
+    color0Word = *(u32 *)&color0;
+    color1Word = *(u32 *)&color1;
+    for (shape = shapes, j = 1; j != -1; j--, shape++) {
+        shape->flags = 0;
+    }
+    shapes[0].corners[0] = &corners[1];
+    shapes[0].corners[1] = &corners[0];
+    shapes[0].corners[2] = &corners[2];
+    shapes[0].corners[3] = &corners[3];
+    shapes[0].colors[0] = 0;
+    shapes[0].colors[1] = color1Word;
+    shapes[0].colors[2] = color0Word;
+    shapes[0].colors[3] = 0;
+    shapes[0].flags = (shapes[0].flags & ~3) | 9;
+    shapes[1].corners[0] = &corners[1];
+    shapes[1].corners[1] = &corners[4];
+    shapes[1].corners[2] = &corners[2];
+    shapes[1].corners[3] = &corners[3];
+    shapes[1].colors[0] = 0;
+    shapes[1].colors[1] = 0;
+    shapes[1].colors[2] = color0Word;
+    shapes[1].colors[3] = 0;
+    shapes[1].flags = (shapes[1].flags & ~3) | 9;
+    axis = this->axis;
+    setIdentityAt(&m, (Vec3 *)&this->position);
+    angle = this->angle;
+    for (i = 0; i < 3; i++) {
+        matrixSetRotationAxis(&m.m, &axis, angle);
+        setModelMatrix(&m.m);
+        packet = buildPolyG4(&shapes[0], packet, ot, zShift);
+        packet = buildPolyG4(&shapes[1], packet, ot, zShift);
+        angle += 0x555;
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* where each side's cut-in keeps its palette and its image in VRAM */
 const RECT CUTIN_CLUT_RECTS[] = { { 0x240, 0x178, 16, 2 }, { 0x260, 0x178, 16, 2 } };
@@ -734,8 +947,155 @@ void CutIn_tick(CutIn *this) {
     this->frame++;
 }
 
-void CutIn_draw(CutIn *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/game_0g", CutIn_draw);
+/* Draws the cut-in: the side's image twice, semi-transparent, from palette rows 0x178 and 0x179 (0x40 further in the
+ * second time), then four speed streaks, a G4 and an F4 above and below the centre line y: the G4 pair fades towards
+ * the side's other colour and the F4 pair is flat, all at 3/4 alpha. The streaks go from x0 (0xAC past the base) to
+ * the base and from x1 (30 past) to x2 (60 past) for the upper band's top and lower band's bottom.
+ * The match depends on the image's x computed into a local before the PRIM_BUFFER_FREE read (so the read is placed
+ * with the image setup), on d as (dir * 15) << 2 (so the value gets a real variable's stack slot before y0's), and
+ * on the local declarations' order (x0, x1, x2, d, y, y0, y2, sx). */
+void CutIn_draw(CutIn *this, Camera *camera) {
+    u_long *ot;
+    u8 *packet;
+    s32 alpha;
+    s32 side;
+    s32 dir;
+    s32 base;
+    s32 clutX;
+    s32 red;
+    s32 blue;
+    u8 grey;
+    s32 x0;
+    s32 x1;
+    s32 x2;
+    s32 d;
+    s32 y;
+    s32 y0;
+    s32 y2;
+    s32 sx;
+    DR_TPAGE *tp0;
+    DR_TPAGE *tp1;
+    POLY_G4 *g4a;
+    POLY_G4 *g4b;
+    POLY_F4 *f4a;
+    POLY_F4 *f4b;
+
+    alpha = this->alpha;
+    ot = camera->ot.lastDrawn + 1;
+    side = this->side;
+    if (side != 0) {
+        dir = 1;
+        clutX = 0x260;
+        red = alpha;
+        blue = 0;
+        base = 0x140 - this->slide;
+    } else {
+        dir = -1;
+        clutX = 0x240;
+        red = 0;
+        base = this->slide;
+        blue = alpha;
+    }
+    sx = base + dir * 0x9C - side * 0x60;
+    grey = (alpha + 1) >> 1;
+    packet = PRIM_BUFFER_FREE;
+    this->sprite.x = sx;
+    this->sprite.color = grey | (grey << 8) | (grey << 16);
+    this->sprite.clut = getClut(clutX, 0x178);
+    this->sprite.flags = (this->sprite.flags & ~SPRITE_ABR_MASK) | SPRITE_SEMI_TRANS | 1;
+    x0 = base + dir * 0xAC;
+    d = (dir * 15) << 2;
+    x2 = base + d;
+    x1 = base + dir * 30;
+    y = 0x68 + dir * 16;
+    y0 = y + d;
+    y2 = y - d;
+    packet = spriteDraw(&this->sprite, packet, ot);
+    this->sprite.clut = getClut(clutX, 0x179);
+    this->sprite.flags = (this->sprite.flags & ~SPRITE_ABR_MASK) | SPRITE_SEMI_TRANS | 2;
+    packet = spriteDraw(&this->sprite, packet, ot);
+    PRIM_BUFFER_FREE = packet;
+    tp0 = allocDrTpage(0x29);
+    tp1 = allocDrTpage(0x49);
+    g4a = allocPolyG4();
+    g4b = allocPolyG4();
+    f4a = allocPolyF4();
+    f4b = allocPolyF4();
+    alpha -= alpha >> 2;
+    g4a->r0 = red;
+    g4a->g0 = 0;
+    g4a->b0 = blue;
+    g4a->r1 = red;
+    g4a->g1 = 0;
+    g4a->b1 = blue;
+    g4a->r2 = red;
+    g4a->g2 = alpha;
+    g4a->b2 = blue;
+    g4a->r3 = red;
+    g4a->g3 = alpha;
+    g4a->b3 = blue;
+    g4a->x0 = x0;
+    g4a->y0 = y0;
+    g4a->x1 = base;
+    g4a->y1 = y0;
+    g4a->x2 = x0;
+    g4a->y2 = y;
+    g4a->x3 = x1;
+    g4a->y3 = y;
+    setSemiTrans(g4a, 1);
+    g4b->r0 = red;
+    g4b->g0 = alpha;
+    g4b->b0 = blue;
+    g4b->r1 = red;
+    g4b->g1 = alpha;
+    g4b->b1 = blue;
+    g4b->r2 = red;
+    g4b->g2 = 0;
+    g4b->b2 = blue;
+    g4b->r3 = red;
+    g4b->g3 = 0;
+    g4b->b3 = blue;
+    g4b->x0 = x0;
+    g4b->y0 = y;
+    g4b->x1 = x1;
+    g4b->y1 = y;
+    g4b->x2 = x0;
+    g4b->y2 = y2;
+    g4b->x3 = x2;
+    g4b->y3 = y2;
+    setSemiTrans(g4b, 1);
+    f4a->r0 = alpha;
+    f4a->g0 = alpha;
+    f4a->b0 = alpha;
+    f4a->x0 = x0;
+    f4a->y0 = y0;
+    f4a->x1 = base;
+    f4a->y1 = y0;
+    f4a->x2 = x0;
+    f4a->y2 = y;
+    f4a->x3 = x1;
+    f4a->y3 = y;
+    setSemiTrans(f4a, 1);
+    f4b->r0 = alpha;
+    f4b->g0 = alpha;
+    f4b->b0 = alpha;
+    f4b->x0 = x0;
+    f4b->y0 = y;
+    f4b->x1 = x1;
+    f4b->y1 = y;
+    f4b->x2 = x0;
+    f4b->y2 = y2;
+    f4b->x3 = x2;
+    f4b->y3 = y2;
+    setSemiTrans(f4b, 1);
+    ot += 2;
+    AddPrim(ot, g4a);
+    AddPrim(ot, g4b);
+    AddPrim(ot, tp0);
+    AddPrim(ot, f4a);
+    AddPrim(ot, f4b);
+    AddPrim(ot, tp1);
+}
 
 extern const EntityVtableData SPEED_LINE_VTABLE;
 
@@ -913,17 +1273,6 @@ const SVECTOR TRANSFORM_FLASH_DISC[18] = {
 
 /* the flash's disc: its center, then 17 points round a circle of radius 0x1000 in x and y (the last is the first) */
 extern const SVECTOR TRANSFORM_FLASH_DISC[18];
-
-/* Sets a matrix's translation t to v. */
-static inline void setTranslation(long *t, Vec3 *v) {
-    s32 x = v->vx;
-    s32 y = v->vy;
-    s32 z = v->vz;
-
-    t[0] = x;
-    t[1] = y;
-    t[2] = z;
-}
 
 /* Scales m (matrixScale) and makes it the GTE's model matrix (setModelMatrix). */
 static inline void setScaledModelMatrix(MATRIX *m, s32 x, s32 y, s32 z) {

@@ -5,9 +5,11 @@
 /* whether c is a decimal digit, in one unsigned compare */
 #define IS_DIGIT(c) ((u32)((c) - '0') < 10)
 
-INCLUDE_RODATA("main/nonmatchings/lib/format", HEX_DIGITS_UPPER);
+/* Digits for numbers and pointers, with uppercase letters for %X. */
+const u8 HEX_DIGITS_UPPER[20] = "0123456789ABCDEF";
 
-INCLUDE_RODATA("main/nonmatchings/lib/format", HEX_DIGITS_LOWER);
+/* Lowercase hexadecimal digits for %x. */
+const u8 HEX_DIGITS_LOWER[20] = "0123456789abcdef";
 
 /* Formats into buffer like vsprintf, without floating point; returns the
  * length of the output. */

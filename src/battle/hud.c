@@ -10,6 +10,7 @@
 #include "engine/gfx/prim/alloc_line_f2.h"
 #include "engine/gfx/prim/alloc_line_g2.h"
 #include "engine/gfx/prim/alloc_poly_f3.h"
+#include "engine/gfx/prim/alloc_poly_f4.h"
 #include "engine/gfx/prim/alloc_poly_ft4.h"
 #include "engine/gfx/prim/alloc_sprt.h"
 #include "engine/math/sin_cos.h"
@@ -165,6 +166,7 @@ void drawShadeBands(u_long *ot, s32 brightness);
 
 void drawGlyphAtCursor(u_long *ot, RECT *cursor, RECT *metrics, u8 c, s32 palette);
 void addFontTpage(u_long *ot);
+s32 getFontGlyphUv(u8 c);
 
 /* A draw of BATTLE_MESSAGE_DRAWS: draws the first shownChars characters of the text (drawGlyphAtCursor) from the
  * cursor, then the font's tpage (addFontTpage). */
@@ -399,12 +401,49 @@ void BattleMessage_tickKo(BattleMessage *arg) {
     this->frame++;
 }
 
-/* Not matched yet. Draws the KO message's two letters as slanted POLY_FT4s (the top 8 to the right and the bottom 8
- * to the left of the box), each at its HudText character's offset around (0x7C + 0x48 * i, 0x50), in the
- * character's color and its glyph (getFontGlyphUv) 0x20 square, clut 0x7ABB, tpage 0x3E, then addFontTpage. A draft
- * is 42 differences off (one instruction too few): the game keeps the glyph word in the register of u and takes v
- * from it first, which no order of the u and v locals (s32 or u8) gives, and decomp-permuter got to 970 from 1320. */
-INCLUDE_ASM("game/nonmatchings/hud", BattleMessage_drawKo);
+/* Draws the KO message's two letters as slanted POLY_FT4s (the top 8 to the right and the bottom 8 to the left of
+ * the box), each at its HudText character's offset around (0x7C + 0x48 * i, 0x50), in the character's color and its
+ * glyph (getFontGlyphUv) 0x20 square, clut 0x7ABB, tpage 0x3E, then addFontTpage.
+ * The match depends on the (u16) cast of dy (the game reads it as a half word) and on the glyph word's do-while. */
+void BattleMessage_drawKo(BattleMessage *this, u_long *ot) {
+    HudText *text = &this->hudText;
+    s32 left = 0x7C;
+    s32 i;
+
+    for (i = 0; i < 2; i++) {
+        HudTextChar *ch = &text->chars[i];
+        POLY_FT4 *poly;
+        s16 x;
+        s16 y;
+        s32 u;
+        s32 v;
+        s32 uv;
+
+        do {
+            uv = getFontGlyphUv(text->text[i]);
+
+            v = (uv >> 8) & 0xFF;
+            u = uv & 0xFF;
+        } while (0);
+        x = ch->dx + left - (ch->w >> 1);
+        y = (u16)ch->dy + 0x50 - (ch->h >> 1);
+        poly = allocPolyFT4();
+        poly->r0 = ch->color.r;
+        poly->g0 = ch->color.g;
+        poly->b0 = ch->color.b;
+        setXYWH(poly, x, y, ch->w, ch->h);
+        poly->x0 += 8;
+        poly->x1 += 8;
+        poly->x2 -= 8;
+        poly->x3 -= 8;
+        setUVWH(poly, u, v, 31, 31);
+        poly->tpage = 0x3E;
+        poly->clut = 0x7ABB;
+        AddPrim(ot, poly);
+        left += 0x48;
+    }
+    addFontTpage(ot);
+}
 
 /* The YOU WIN! tick (BATTLE_MESSAGE_TICKS): over 12 frames "YOU" closes in from the left (its 2nd and 3rd letters
  * 3 and 5 times faster) while it shrinks from wide to 0x20 square and fades in; over 8 frames the 4 characters
@@ -1135,10 +1174,58 @@ typedef struct ScoreTally {
 /* adds the tally's three bonuses into its score and clears them */
 void ScoreTally_addAll(ScoreTally *this);
 
-/* Not matched yet. A draft with this structure (the bonuses by FIGHT_MODE_BONUS, then the panel fields, wait
- * set last) is 27 instructions off, mostly fight and side taking s2 and s1 where the game has s1 and s2. Copies of
- * the parameters, the branches swapped and the store of player moved did not change it. */
-INCLUDE_ASM("game/nonmatchings/hud", ScoreTally_init);
+/* Constructs the tally for side: in a bonus game (FIGHT_MODE_BONUS), the bonuses 3 and 4 with no panel; else the
+ * bonuses 0 to 2, the panel opening when the first is not 0. The bars start off screen (barLength and the fields
+ * after it), the panel empty, and the tally waits 90 frames unless it cannot be skipped. */
+Entity *ScoreTally_init(ScoreTally *this, Fight *fight, s32 side) {
+    s32 bonus;
+    s32 wait;
+
+    entityInit(&this->entity, 0);
+    this->entity.vtable = &SCORE_TALLY_VTABLE.entries;
+    this->player = side;
+    if (!(fight->modeFlags & FIGHT_MODE_BONUS)) {
+        bonus = Fight_getBonus(fight, side, 0);
+        this->unk1C = 0;
+        this->unk20 = bonus != 0;
+        if (this->unk20) {
+            this->bonusIndex = 0;
+        } else {
+            this->bonusIndex = 1;
+        }
+        this->bonuses[0] = bonus;
+        this->bonuses[1] = Fight_getBonus(fight, side, 1);
+        this->bonuses[2] = Fight_getBonus(fight, side, 2);
+        this->score = Fight_getScore(fight, side);
+    } else {
+        this->unk1C = 1;
+        this->unk20 = 0;
+        this->bonusIndex = 1;
+        this->bonuses[0] = 0;
+        this->bonuses[1] = Fight_getBonus(fight, side, 3);
+        this->bonuses[2] = Fight_getBonus(fight, side, 4);
+        this->score = Fight_getScore(fight, side);
+    }
+    this->barLength = 0;
+    this->unk3C = -0x60;
+    this->unk40 = -0x180;
+    this->unk44 = 0x198;
+    this->unk48 = 0x32C;
+    this->panel.x = 0;
+    this->panel.y = 0;
+    this->panel.w = 0;
+    this->panel.h = 0;
+    if (this->unk1C) {
+        wait = 0;
+    } else {
+        wait = 90;
+    }
+    this->wait = wait;
+    this->brightness = 0;
+    this->state = 0;
+    this->frame = 0;
+    return &this->entity;
+}
 
 /* Destroys the score tally: adds what is left of the bonuses into the score first (ScoreTally_addAll). */
 void ScoreTally_destroy(Entity *this, s32 flags) {
@@ -1290,10 +1377,65 @@ void ScoreTally_addAll(ScoreTally *this) {
     }
 }
 
-/* Not matched yet. A draft with four RECT locals, each cleared with memset, copied into an array is 88
- * instructions off: its frame is 0x70 bytes against the game's 0x68, one saved register too many. */
-void ScoreTally_draw(ScoreTally *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/hud", ScoreTally_draw);
+void ScoreTally_drawPanel(ScoreTally *this, u_long *ot);
+void ScoreTally_drawNumber(ScoreTally *this, u_long *ot, RECT *rect, s32 value);
+void ScoreTally_drawBars(ScoreTally *this, u_long *ot);
+void func_800CE388(ScoreTally *this, u_long *ot);
+void drawShadeBands(u_long *ot, s32 brightness);
+
+/* The tally's four number rectangles. */
+typedef struct NumberRects {
+    /* 0x0 */ RECT r[4];
+} NumberRects;
+
+/* Draws the tally: the panel, the bonuses' numbers from their four rectangles (the first skipped while the tally
+ * opens), the bars and backdrops, and the shade bands. */
+void ScoreTally_draw(ScoreTally *this, Camera *camera) {
+    if (this->state > 0) {
+        u_long *ot = camera->ot.lastDrawn + 1;
+        NumberRects rects;
+        NumberRects n;
+        s32 i;
+
+        if (this->panel.w > 0) {
+            ScoreTally_drawPanel(this, ot);
+        }
+        memset(&n.r[0], 0, sizeof(RECT));
+        n.r[0].x = 0x29;
+        n.r[0].y = 0xA2;
+        n.r[0].w = 9;
+        n.r[0].h = 12;
+        memset(&n.r[1], 0, sizeof(RECT));
+        n.r[1].x = this->unk3C + 0x34;
+        n.r[1].y = 0x52;
+        n.r[1].w = 6;
+        n.r[1].h = 8;
+        memset(&n.r[2], 0, sizeof(RECT));
+        n.r[2].x = this->unk40 + 0x34;
+        n.r[2].y = 0x7A;
+        n.r[2].w = 6;
+        n.r[2].h = 8;
+        memset(&n.r[3], 0, sizeof(RECT));
+        n.r[3].x = this->unk48 + 0x20;
+        n.r[3].y = 0x80;
+        n.r[3].w = 12;
+        n.r[3].h = 16;
+        rects = n;
+        if (this->unk20 == 0 || this->state < 5) {
+            i = 1;
+        } else {
+            i = 0;
+        }
+        for (; i < 4; i++) {
+            ScoreTally_drawNumber(this, ot, &rects.r[i], (&this->bonuses[0])[i]);
+        }
+        ScoreTally_drawBars(this, ot);
+        func_800CE388(this, ot);
+        if (GAME_STATE.arena != 6) {
+            drawShadeBands(ot, this->brightness);
+        }
+    }
+}
 
 void drawSemiTransRect(u_long *ot, RECT *rect);
 void func_800CEEDC(u_long *ot, s32 arg);
@@ -1345,12 +1487,131 @@ const u32 D_8006DC90[10] = {
     0x7A3BC038, 0x7A3BE008, 0x7B7BA0C8, 0x7A3BC020, 0x7A3BC000,
 };
 
-INCLUDE_ASM("game/nonmatchings/hud", func_800CE388);
+/* One of the tally's rectangles. As with QuadPoint below, the match depends on the zero-length array
+ * making the compiler clear each rectangle before setting its fields. */
+typedef struct TallyRect {
+    /* 0x0 */ RECT rect;
+    /* 0x8 */ s16 end[0];
+} TallyRect;
+
+typedef struct TallyLabels {
+    /* 0x0 */ TallyRect rects[4];
+} TallyLabels;
+
+/* Each backdrop has a sprite at the end and a quad stretched from it to the edge of the screen. */
+typedef struct TallyBar {
+    /* 0x00 */ TallyRect cap;
+    /* 0x08 */ TallyRect fill;
+    /* 0x10 */ TallyRect uv;
+} TallyBar;
+
+typedef struct TallyBackdrops {
+    /* 0x0 */ TallyBar bars[6];
+} TallyBackdrops;
+
+void drawSemiTransSprite(u_long *ot, RectWords *rect, const u32 *uvClut);
+void drawSemiTransQuad(u_long *ot, RECT *rect, const RECT *uv, u16 clut);
+
+#define tallyKeepRect(rect) __asm__ volatile("" : : "r"(rect))
+
+/* Draws the tally's three labels and the two backdrops for each. Only the first label changes in a bonus game.
+ * The match depends on copying the two sets of rectangles separately, grouping each cap with its fill and
+ * texture rectangle, and keeping the next sprite's rectangle in a register around the label draws. */
+void func_800CE388(ScoreTally *this, u_long *ot) {
+    s32 firstX = this->unk3C;
+    s32 secondX = this->unk40;
+    s32 thirdX = this->unk44;
+    s32 scoreX = this->unk48;
+    TallyLabels labels;
+    TallyLabels labelInit = { {
+        { { firstX + 16, 0x3C, 0x28, 16 } },
+        { { firstX + 16, 0x3C, 0x40, 16 } },
+        { { secondX + 12, 0x64, 0x44, 16 } },
+        { { thirdX + 16, 0x64, 0x28, 16 } },
+    } };
+    TallyBackdrops backdrops;
+    TallyBackdrops barInit;
+    TallyRect *nextCap;
+    TallyRect *label;
+    const u32 *uvClut;
+
+    labels = labelInit;
+    barInit = (TallyBackdrops){ {
+        {
+            { { firstX + 0x50, 0x38, 16, 0x18 } },
+            { { 0, 0x38, firstX + 0x50, 0x17 } },
+            { { 0x34, 0xC0, 3, 0x17 } },
+        },
+        {
+            { { firstX + 0x30, 0x50, 0x30, 12 } },
+            { { 0, 0x50, firstX + 0x30, 11 } },
+            { { 4, 0xE0, 3, 11 } },
+        },
+        {
+            { { secondX + 0x50, 0x60, 16, 0x18 } },
+            { { 0, 0x60, secondX + 0x50, 0x17 } },
+            { { 0x34, 0xC0, 3, 0x17 } },
+        },
+        {
+            { { secondX + 0x30, 0x78, 0x30, 12 } },
+            { { 0, 0x78, secondX + 0x30, 11 } },
+            { { 4, 0xE0, 3, 11 } },
+        },
+        {
+            { { thirdX, 0x60, 16, 0x18 } },
+            { { thirdX + 16, 0x60, 320 - thirdX, 0x17 } },
+            { { 0x30, 0xC0, 3, 0x17 } },
+        },
+        {
+            { { scoreX, 0x78, 0x20, 0x20 } },
+            { { scoreX + 0x20, 0x78, 320 - scoreX, 0x1F } },
+            { { 0x1E, 0xC0, 1, 0x1F } },
+        },
+    } };
+    backdrops = barInit;
+
+    label = &labels.rects[1];
+    if (this->unk1C) {
+        label--;
+        tallyKeepRect(label);
+    }
+    uvClut = D_8006DC90;
+    if (!this->unk1C) {
+        uvClut++;
+    }
+    drawSemiTransSprite(ot, (RectWords *)label++, uvClut);
+    uvClut++;
+    if (this->unk1C) {
+        label++;
+        uvClut++;
+    }
+    drawSemiTransSprite(ot, (RectWords *)&backdrops.bars[0].cap, uvClut++);
+    drawSemiTransQuad(ot, &backdrops.bars[0].fill.rect, &backdrops.bars[0].uv.rect, 0x7A3B);
+    drawSemiTransSprite(ot, (RectWords *)&backdrops.bars[1].cap, uvClut++);
+    drawSemiTransQuad(ot, &backdrops.bars[1].fill.rect, &backdrops.bars[1].uv.rect, 0x7A3B);
+
+    nextCap = &backdrops.bars[2].cap;
+    tallyKeepRect(nextCap);
+    drawSemiTransSprite(ot, (RectWords *)label++, uvClut++);
+    drawSemiTransSprite(ot, (RectWords *)nextCap, uvClut++);
+    drawSemiTransQuad(ot, &backdrops.bars[2].fill.rect, &backdrops.bars[2].uv.rect, 0x7A3B);
+    drawSemiTransSprite(ot, (RectWords *)&backdrops.bars[3].cap, uvClut++);
+    drawSemiTransQuad(ot, &backdrops.bars[3].fill.rect, &backdrops.bars[3].uv.rect, 0x7A3B);
+
+    nextCap = &backdrops.bars[4].cap;
+    drawSemiTransSprite(ot, (RectWords *)label++, uvClut++);
+    tallyKeepRect(nextCap);
+    drawSemiTransSprite(ot, (RectWords *)nextCap, uvClut++);
+    drawSemiTransQuad(ot, &backdrops.bars[4].fill.rect, &backdrops.bars[4].uv.rect, 0x7A3B);
+    drawSemiTransSprite(ot, (RectWords *)&backdrops.bars[5].cap, uvClut++);
+    drawSemiTransQuad(ot, &backdrops.bars[5].fill.rect, &backdrops.bars[5].uv.rect, 0x7A3B);
+    addFontTpage(ot);
+}
+
+#undef tallyKeepRect
 
 /* the panel's texture rectangle (u, v, w, h) */
 const RECT SCORE_TALLY_PANEL_UV = { 0, 0xA0, 0x7F, 0x1F };
-
-void drawSemiTransQuad(u_long *ot, RECT *rect, const RECT *uv, u16 clut);
 
 /* The rectangle of the tally's panel, whose x and y are its centre. */
 static inline RECT getPanelRect(ScoreTally *this) {
@@ -1449,18 +1710,109 @@ void ScoreTally_drawNumber(ScoreTally *this, u_long *ot, RECT *rect, s32 value) 
 
 const CVECTOR SEMI_TRANS_RECT_COLOR = { 0xF0, 0, 0x28, 0 };
 
+/* A corner of a quad. The match depends on the zero-length array: it makes the game clear each corner with
+ * memset before setting it. */
+typedef struct QuadPoint {
+    /* 0x0 */ s16 x;
+    /* 0x2 */ s16 y;
+    /* 0x4 */ s16 end[0];
+} QuadPoint;
+
+/* The four corners of a quad, as a word at a time. */
+typedef struct QuadPoints {
+    /* 0x0 */ QuadPoint points[4];
+} QuadPoints;
+
 /* Draws rect as a semi-transparent flat quad (POLY_F4) of SEMI_TRANS_RECT_COLOR, red (0xF0, 0, 0x28). */
-INCLUDE_ASM("game/nonmatchings/hud", drawSemiTransRect);
+void drawSemiTransRect(u_long *ot, RECT *rect) {
+    CVECTOR color = SEMI_TRANS_RECT_COLOR;
+    QuadPoints quad;
+    QuadPoints corners = { {
+        { rect->x, rect->y },
+        { rect->x + rect->w + rect->h, rect->y },
+        { -rect->h + rect->x, rect->y + rect->h },
+        { rect->x + rect->w, rect->y + rect->h },
+    } };
+    POLY_F4 *poly;
+
+    quad = corners;
+    poly = allocPolyF4();
+    *(u32 *)&poly->r0 = *(u32 *)&color | (poly->code << 24);
+    *(u32 *)&poly->x0 = *(u32 *)&quad.points[0];
+    *(u32 *)&poly->x1 = *(u32 *)&quad.points[1];
+    *(u32 *)&poly->x2 = *(u32 *)&quad.points[2];
+    *(u32 *)&poly->x3 = *(u32 *)&quad.points[3];
+    setSemiTrans(poly, 1);
+    AddPrim(ot, poly);
+}
 
 /* func_800CEEDC's initializers: two sizes and a sprite's u, v (0x48, 0xC0) and clut */
 const DVECTOR D_8006DCE0 = { 0x68, 0x14 };
 const DVECTOR D_8006DCE4 = { 0x70, 0x18 };
 const u16 D_8006DCE8[2] = { 0xC048, 0x7BFB };
 
-INCLUDE_ASM("game/nonmatchings/hud", func_800CEEDC);
+/* Sets color to a grey of the given brightness, cleared first. */
+static inline void setGrey(CVECTOR *color, s32 brightness) {
+    memset(color, 0, sizeof(*color));
+    color->r = brightness;
+    color->g = brightness;
+    color->b = brightness;
+}
+
+/* A grey of the given brightness. */
+static inline CVECTOR getGrey(s32 brightness) {
+    CVECTOR color;
+
+    setGrey(&color, brightness);
+    return color;
+}
+
+/* Draws the tally's brightness over the whole screen: a bright sprite (D_8006DCE0's place, D_8006DCE4's size,
+ * D_8006DCE8's texture and clut) at brightness; below 0x80 also two draw modes (tpage 0x3E and 0x5E) and a second,
+ * semi-transparent sprite over it. */
+void func_800CEEDC(u_long *ot, s32 brightness) {
+    CVECTOR grey;
+    CVECTOR color;
+    DVECTOR position;
+    DVECTOR size;
+    DVECTOR uvClut;
+    SpriteWords *sprite;
+    DR_TPAGE *mode;
+    DR_TPAGE *mode2;
+
+    setGrey(&color, brightness);
+    grey = color;
+    position = D_8006DCE0;
+    size = D_8006DCE4;
+    uvClut = *(const DVECTOR *)D_8006DCE8;
+    sprite = (SpriteWords *)allocSprt();
+    sprite->rgbCode = *(u32 *)&grey | (((SPRT *)sprite)->code << 24);
+    sprite->xy = *(u32 *)&position;
+    sprite->uvClut = *(u32 *)&uvClut;
+    sprite->wh = *(u32 *)&size;
+    if (brightness < 0x80) {
+        setSemiTrans((SPRT *)sprite, 1);
+    } else {
+        setSemiTrans((SPRT *)sprite, 0);
+    }
+    AddPrim(ot, sprite);
+    if (brightness < 0x80) {
+        mode = allocDrTpageMode(0, 0, 0x3E);
+        mode2 = allocDrTpageMode(0, 0, 0x5E);
+        sprite = (SpriteWords *)allocSprt();
+        sprite->rgbCode = *(u32 *)&grey | (((SPRT *)sprite)->code << 24);
+        sprite->xy = *(u32 *)&position;
+        sprite->uvClut = *(u32 *)&uvClut;
+        sprite->wh = *(u32 *)&size;
+        setSemiTrans((SPRT *)sprite, 1);
+        AddPrim(ot, mode);
+        AddPrim(ot, sprite);
+        AddPrim(ot, mode2);
+    }
+}
 
 /* Draws one semi-transparent sprite: the place and size from rect, the texture coordinates and clut from uvClut. */
-void drawSemiTransSprite(u_long *ot, RectWords *rect, u32 *uvClut) {
+void drawSemiTransSprite(u_long *ot, RectWords *rect, const u32 *uvClut) {
     SpriteWords *sprite = (SpriteWords *)allocSprt();
 
     sprite->rgbCode = (((SPRT *)sprite)->code << 24) | 0x808080;
@@ -1498,22 +1850,6 @@ void drawSemiTransQuad(u_long *ot, RECT *rect, const RECT *uv, u16 clut) {
     poly->clut = clut;
     setSemiTrans(poly, 1);
     AddPrim(ot, poly);
-}
-
-/* Sets color to a grey of the given brightness, cleared first. */
-static inline void setGrey(CVECTOR *color, s32 brightness) {
-    memset(color, 0, sizeof(*color));
-    color->r = brightness;
-    color->g = brightness;
-    color->b = brightness;
-}
-
-/* A grey of the given brightness. */
-static inline CVECTOR getGrey(s32 brightness) {
-    CVECTOR color;
-
-    setGrey(&color, brightness);
-    return color;
 }
 
 /* Darkens the screen around its middle behind a message: two POLY_G4 bands 320 wide, black at y 8 and 184 and
@@ -1586,12 +1922,104 @@ s32 getFontGlyphUv(u8 c) {
     return (v << 8) | u;
 }
 
-/* Not matched yet. A draft (a switch on '\n', ' ' and a default that builds a POLY_FT4; the right and bottom edges
- * as s32 locals of x - 1 and y - 1) is 13 instructions off: the game loads the half width first, with a nop before
- * its use, and stores the color bytes before x0 and y0, where GCC schedules the loads and stores the other way. */
-INCLUDE_ASM("game/nonmatchings/hud", drawGlyphAtCursor);
+/* Draws a character at the cursor: a newline moves it to the metrics' x and down a line, a space half the metrics'
+ * w right, any other character's glyph (getFontGlyphUv) as a 0x20 POLY_FT4 of the HUD texture (tpage 0x1E) at the
+ * cursor, in grey, then the cursor a step right. */
+void drawGlyphAtCursor(u_long *ot, RECT *cursor, RECT *metrics, u8 c, s32 palette) {
+    switch (c) {
+    case '\n':
+        cursor->x = metrics->x;
+        cursor->y += metrics->h;
+        break;
+    case ' ':
+        cursor->x += metrics->w >> 1;
+        break;
+    default: {
+        POLY_FT4 *poly;
+        u8 u, v;
+        s16 x, y;
 
-INCLUDE_ASM("game/nonmatchings/hud", drawGlyph);
+        do {
+            s32 uv = getFontGlyphUv(c);
+
+            v = (uv >> 8) & 0xFF;
+            u = uv & 0xFF;
+        } while (0);
+        x = (s16)(cursor->x - (cursor->w >> 1));
+        y = (s16)(cursor->y - (cursor->h >> 1));
+        poly = allocPolyFT4();
+        setRGB0(poly, 0x80, 0x80, 0x80);
+        setXYWH(poly, x, y, cursor->w - 1, cursor->h - 1);
+        setUVWH(poly, u, v, 31, 31);
+        poly->tpage = 0x1E;
+        poly->clut = getClut(0x3B0, palette + 0x1E9);
+        AddPrim(ot, poly);
+        cursor->x += metrics->w;
+        break;
+    }
+    }
+}
+
+/* Draws a character's glyph as a 0x20 POLY_FT4 of the HUD texture (tpage 0x3E) centred on rect, in color's rgb
+ * scaled by its cd; a cd below 0x80 also adds a second, grey POLY_FT4 (tpage 0x5E) over it. */
+void drawGlyph(u_long *ot, RECT *rect, s32 palette, CVECTOR *color, u8 c) {
+    POLY_FT4 *poly;
+    POLY_FT4 *shade;
+    s32 uv;
+    s16 x, y;
+    u8 u, v;
+    u8 r, g, b;
+    u8 opacity;
+
+    if (color->cd == 0) {
+        return;
+    }
+    uv = getFontGlyphUv(c);
+    if (uv < 0) {
+        return;
+    }
+    do {
+        v = uv >> 8;
+        u = uv;
+    } while (0);
+    opacity = color->cd;
+    if (color->cd >= 0x80) {
+        r = color->r;
+        g = color->g;
+        b = color->b;
+        opacity = 0x80;
+    } else {
+        r = (color->r * opacity) >> 7;
+        g = (color->g * opacity) >> 7;
+        b = (color->b * opacity) >> 7;
+    }
+    x = rect->x - (rect->w >> 1);
+    y = rect->y - (rect->h >> 1);
+    poly = allocPolyFT4();
+    setRGB0(poly, r, g, b);
+    setXYWH(poly, x, y, rect->w - 1, rect->h - 1);
+    setUVWH(poly, u, v, 31, 31);
+    poly->tpage = 0x3E;
+    poly->clut = getClut(0x3B0, palette + 0x1E9);
+    SetSemiTrans(poly, opacity < 0x80);
+    AddPrim(ot, poly);
+    if (opacity < 0x80) {
+        shade = allocPolyFT4();
+        setRGB0(shade, opacity, opacity, opacity);
+        *(u32 *)&shade->x0 = *(u32 *)&poly->x0;
+        *(u32 *)&shade->x1 = *(u32 *)&poly->x1;
+        *(u32 *)&shade->x2 = *(u32 *)&poly->x2;
+        *(u32 *)&shade->x3 = *(u32 *)&poly->x3;
+        *(u32 *)&shade->u0 = *(u32 *)&poly->u0;
+        *(u32 *)&shade->u1 = *(u32 *)&poly->u1;
+        *(u32 *)&shade->u2 = *(u32 *)&poly->u2;
+        *(u32 *)&shade->u3 = *(u32 *)&poly->u3;
+        shade->tpage = 0x5E;
+        shade->clut = 0x7B3B;
+        SetSemiTrans(shade, 1);
+        AddPrim(ot, shade);
+    }
+}
 
 /* A triangle piece of a 32x32 font glyph flying off the screen (GlyphShard_init, virtual table GLYPH_SHARD_VTABLE;
  * spawnGlyphShards makes them from GAME OVER's letters): it waits its delay, then falls spinning, bounces off the
@@ -1623,7 +2051,52 @@ const VECTOR GLYPH_SHARD_CORNERS[4] = {
 
 GlyphShard *GlyphShard_init(GlyphShard *this, Vec3 *position, VECTOR *corners, u8 (*uv)[2]);
 
-INCLUDE_ASM("game/nonmatchings/hud", spawnGlyphShards);
+/* Breaks c's glyph (getFontGlyphUv: u low byte, v high) into 16 shards in group: two per 8x8 cell of its 32x32
+ * square, both at (x + i + 4, y + j + 4) for i and j from 0 to 24 by 8: the first the cell's corners 0-2 with uv
+ * 0-2, the second corners 1-3 with uv 1-3. Returns -1 when the character has no glyph.
+ * The match depends on v and u's assignments in a statement of their own (a do-while here) so that the outer
+ * loop's index starts after pos.vz is cleared. */
+s32 spawnGlyphShards(EntityGroup *group, s32 x, s32 y, u8 c) {
+    u8 uv[4][2];
+    Vec3 pos;
+    s32 glyph;
+    u8 u;
+    u8 v;
+    s32 i;
+    s32 j;
+
+    glyph = getFontGlyphUv(c);
+    if (glyph < 0) {
+        return -1;
+    }
+    do {
+        v = glyph >> 8;
+        u = glyph;
+    } while (0);
+    pos.vz = 0;
+    for (i = 0; i < 32; i += 8) {
+        for (j = 0; j < 32; j += 8) {
+            Entity *shard;
+
+            pos.vx = x + i + 4;
+            pos.vy = y + j + 4;
+            uv[0][0] = uv[2][0] = u + i;
+            uv[1][0] = uv[3][0] = u + i + 8;
+            uv[0][1] = uv[1][1] = v + j;
+            uv[2][1] = uv[3][1] = v + j + 8;
+            shard = NEW_ENTITY(sizeof(GlyphShard), GlyphShard_init, (Vec3 *)&pos, (VECTOR *)GLYPH_SHARD_CORNERS, uv);
+            if (shard != NULL) {
+                entityGroupAppend(group, shard);
+            }
+            shard = NEW_ENTITY(sizeof(GlyphShard), GlyphShard_init, (Vec3 *)&pos, (VECTOR *)&GLYPH_SHARD_CORNERS[1],
+                               &uv[1]);
+            if (shard != NULL) {
+                entityGroupAppend(group, shard);
+            }
+        }
+    }
+    return 0;
+}
 
 /* Copies a corner's x, y and z, read first as vecCopy does. */
 static inline void setCorner(VECTOR *dst, VECTOR *src) {

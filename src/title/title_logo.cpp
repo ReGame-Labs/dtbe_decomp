@@ -2,6 +2,8 @@
  * virtual table, the destructor deletes the sprites as g++'s delete does (tested for NULL), and tick calls the
  * steps through a table of pointers to member functions. */
 
+/* writes out the virtual table of its header's class */
+#pragma implementation
 #include "common.h"
 #include <abs.h>
 #include <libetc.h>
@@ -123,18 +125,19 @@ static inline void spriteDelete(Sprite *sprite) {
 
 EXTERN_C_BEGIN
 /* the virtual tables of the entity classes above */
-extern EntityVtable TITLE_SPARKLE_VTABLE;
-extern EntityVtable TITLE_STREAK_VTABLE;
+extern const EntityVtableData TITLE_SPARKLE_VTABLE;
+extern const EntityVtableData TITLE_STREAK_VTABLE;
 #if VERSION_JP
-extern EntityVtable TITLE_LETTER_VTABLE;
-extern EntityVtable TITLE_LOGO_PIECE_VTABLE;
+extern const EntityVtableData TITLE_LETTER_VTABLE;
+extern const EntityVtableData TITLE_LOGO_PIECE_VTABLE;
 #endif
 
 /* the title camera's eye, target and up */
-extern VECTOR TITLE_CAMERA_UP;
-extern VECTOR TITLE_CAMERA_TARGET;
-extern VECTOR TITLE_CAMERA_EYE;
-extern char PATH_TITLE_TIM[]; /* "title/title.tim" */
+extern const VECTOR TITLE_CAMERA_UP;
+extern const VECTOR TITLE_CAMERA_TARGET;
+extern const VECTOR TITLE_CAMERA_EYE;
+extern const char PATH_TITLE_TIM[]; /* "title/title.tim" */
+extern const VECTOR SPARKLE_CORNERS[]; /* a sparkle's four corners, 0x20 by 0x20 about its centre */
 
 /* the sum of an angle's sines (at 1/256), and the angle, which turns by 4 a frame (.bss: statics, which g++ leaves
  * out of .data) */
@@ -153,11 +156,8 @@ void TitleLogoTask_drawLogo(TitleLogoTask *task, u_long *ot);
 void TitleLogoTask_drawPressStart(TitleLogoTask *task, u_long *ot);
 void TitleLogoTask_checkSkip(TitleLogoTask *task);
 void TitleLogoTask_checkStart(TitleLogoTask *task);
-void func_80067B60(void);
-void func_80067B68(void);
-void func_80067B70(void);
-void func_80067B78(void);
 #if VERSION_JP
+void TitleLogoTask_spawnLogoPieces(TitleLogoTask *task);
 void func_800683D0(void);
 TitleLogoPiece *TitleLogoPiece_init(TitleLogoPiece *piece, TitleLogoTask *owner, s16 u, s16 v);
 void TitleLogoPiece_destroy(Entity *entity, s32 flags);
@@ -175,10 +175,11 @@ void TitleStreak_draw(TitleStreak *streak);
 TitleSparkle *TitleSparkle_init(TitleSparkle *sparkle, TitleLogoTask *owner);
 void TitleSparkle_destroy(Entity *entity, s32 flags);
 void TitleSparkle_tick(TitleSparkle *sparkle);
+void TitleSparkle_draw(TitleSparkle *sparkle);
 EXTERN_C_END
 
 /* the title logo task's steps, by step (TitleLogoTask.step) */
-extern void (TitleLogoTask::*TITLE_LOGO_STEPS[])();
+extern const void (TitleLogoTask::*TITLE_LOGO_STEPS[])();
 
 /* The title logo task's constructor: its camera looking from TITLE_CAMERA_EYE on a 512x480 screen, title.tim's
  * images uploaded and its sprites made (the copyright lines and the press Start prompt; the US title has three
@@ -193,7 +194,8 @@ TitleLogoTask::TitleLogoTask(SystemContext *context) : Task(0x2000, "Title Logo"
     cameraInit(&this->camera, 0);
     soundControlLoadSound(&SOUND_CONTROL, 0x8000, 1);
     cameraReset(&this->camera);
-    matrixInitLookAt(&this->view, &TITLE_CAMERA_EYE, &TITLE_CAMERA_TARGET, &TITLE_CAMERA_UP);
+    matrixInitLookAt(&this->view, (VECTOR *)&TITLE_CAMERA_EYE, (VECTOR *)&TITLE_CAMERA_TARGET,
+                     (VECTOR *)&TITLE_CAMERA_UP);
     cameraSetScreen(&this->camera, 512, 480, 16, 15);
     cameraSetView(&this->camera, &this->view);
     display = CURRENT_DISPLAY;
@@ -213,7 +215,7 @@ TitleLogoTask::TitleLogoTask(SystemContext *context) : Task(0x2000, "Title Logo"
     this->shakeX = 0;
     this->shakeY = 0;
 #endif
-    file = (u32 *)loadFile(PATH_TITLE_TIM);
+    file = (u32 *)loadFile((char *)PATH_TITLE_TIM);
     uploadTims(file);
 #if VERSION_JP
     OpenTIM((u_long *)findTim(file, 2));
@@ -271,10 +273,11 @@ TitleLogoTask::TitleLogoTask(SystemContext *context) : Task(0x2000, "Title Logo"
 }
 
 #if VERSION_JP
-INCLUDE_RODATA("title/nonmatchings/title_logo", TITLE_CAMERA_UP);
-INCLUDE_RODATA("title/nonmatchings/title_logo", TITLE_CAMERA_TARGET);
-INCLUDE_RODATA("title/nonmatchings/title_logo", TITLE_CAMERA_EYE);
-INCLUDE_RODATA("title/nonmatchings/title_logo", PATH_TITLE_TIM);
+/* the title camera's eye, target and up */
+extern const VECTOR TITLE_CAMERA_UP = { 0, 0x1000, 0, 0x1000 };
+extern const VECTOR TITLE_CAMERA_TARGET = { 0, 0, 0, 0x1000 };
+extern const VECTOR TITLE_CAMERA_EYE = { 0, 0, -0xA00, 0x1000 };
+extern const char PATH_TITLE_TIM[] = "title/title.tim";
 #endif
 
 /* The destructor of the title logo task: stops its sound, gives the display back its 320 x 240 size, tells
@@ -305,7 +308,19 @@ TitleLogoTask::~TitleLogoTask() {
 }
 
 #if VERSION_JP
-INCLUDE_RODATA("title/nonmatchings/title_logo", TITLE_LOGO_STEPS);
+/* the title logo task's steps, by step */
+extern const void (TitleLogoTask::*TITLE_LOGO_STEPS[])() __attribute__((section(".rodata"))) = {
+    &TitleLogoTask::stepWait,
+    &TitleLogoTask::stepShowLogo,
+    &TitleLogoTask::stepWaitStart,
+    &TitleLogoTask::stepHideLogo,
+    &TitleLogoTask::stepFadeSongs,
+    &TitleLogoTask::stepFadeOut,
+    &TitleLogoTask::func_80067B60,
+    &TitleLogoTask::func_80067B68,
+    &TitleLogoTask::func_80067B70,
+    &TitleLogoTask::func_80067B78,
+};
 
 /* The title screen's frame: kills the task once the fade ends at the end step, else runs the step, updates
  * and draws the entities, the logo and the screen fade, and makes an entity every 4 or 32 counts. */
@@ -645,19 +660,19 @@ void TitleLogoTask::stepFadeOut() {
 }
 
 /* Step 6 of TITLE_LOGO_STEPS, empty: stepFadeOut ends the steps before it. */
-void func_80067B60(void) {
+void TitleLogoTask::func_80067B60() {
 }
 
 /* Step 7 of TITLE_LOGO_STEPS, empty: stepFadeOut ends the steps before it. */
-void func_80067B68(void) {
+void TitleLogoTask::func_80067B68() {
 }
 
 /* Step 8 of TITLE_LOGO_STEPS, empty: stepFadeOut ends the steps before it. */
-void func_80067B70(void) {
+void TitleLogoTask::func_80067B70() {
 }
 
 /* Step 9 of TITLE_LOGO_STEPS, empty: stepFadeOut ends the steps before it. */
-void func_80067B78(void) {
+void TitleLogoTask::func_80067B78() {
 }
 
 /* Sets up the tunnel: lines off, every ring's scale 1, the 6 rings of 33 points (a closed circle of 32 steps, smaller
@@ -704,7 +719,115 @@ void TitleLogoTask_drawTunnel(TitleLogoTask *task) {
     TitleLogoTask_drawRingLines(task);
 }
 
-INCLUDE_ASM("title/nonmatchings/title_logo", TitleLogoTask_drawRingLines);
+/* The tunnel lines' level: Japan's lineLevel, the US object's makeStreaks (its title draws streaks instead of
+ * sparkles), which falls by 4 a frame instead of 2. */
+#if VERSION_JP
+#define LINE_LEVEL(task) ((task)->lineLevel)
+#define LINE_LEVEL_DECAY 2
+#else
+#define LINE_LEVEL(task) ((task)->makeStreaks)
+#define LINE_LEVEL_DECAY 4
+#endif
+
+/* The rings drawn: the US object has no lineLevel, so its ringCount sits at lineLevel's place in the header's
+ * Japanese layout (the header keeps one layout for both). */
+#if VERSION_JP
+#define RING_COUNT(task) ((task)->ringCount)
+#else
+#define RING_COUNT(task) (*(s16 *)&(task)->lineLevel)
+#endif
+
+/* Draws the tunnel's lines at PRIM_BUFFER_FREE: 33 lines of a circle (the walls' far rim, radius 0x10 at depth
+ * 0x800) from the tunnel's level, then the rings' lines (32 a ring, from the sixth ring's points, scaled by each
+ * ring's scale and 0x800 in front of the camera), one ring less than ringCount. A line's colour is its level,
+ * dimmer in red and green. */
+void TitleLogoTask_drawRingLines(TitleLogoTask *task) {
+    MATRIX m;
+    SVECTOR from;
+    SVECTOR to;
+    s16 x[2];
+    s16 y[2];
+    LineG2Shape shape;
+    u8 *packet = PRIM_BUFFER_FREE;
+    u_long *ot = task->camera.ot.slots;
+    s32 shift = task->camera.zShift;
+    s32 ring;
+    s32 depth;
+    s32 i;
+
+    if (task->shownCopyrightLevel >= 80) {
+        if (LINE_LEVEL(task) == 0) {
+            return;
+        }
+        LINE_LEVEL(task) -= LINE_LEVEL_DECAY;
+        if (LINE_LEVEL(task) < 0) {
+            LINE_LEVEL(task) = 0;
+        }
+    } else if (!(task->stepFrame & 1)) {
+        LINE_LEVEL(task)++;
+        if (LINE_LEVEL(task) > 0x80) {
+            LINE_LEVEL(task) = 0x80;
+        }
+    }
+    shape.flags = 0;
+    matrixInitRotationZ(&m, TITLE_SPIN);
+    setModelMatrix(&m);
+    for (i = 0, depth = 0x800; i < 33; i++) {
+        s32 angle = (i * 0x80) & 0xF80;
+
+        x[0] = COS_SIN_TABLE[angle].sin >> 7;
+        y[0] = COS_SIN_TABLE[angle].cos >> 7;
+        x[1] = COS_SIN_TABLE[angle].sin >> 2;
+        y[1] = COS_SIN_TABLE[angle].cos >> 2;
+        from.vx = x[0];
+        from.vy = y[0];
+        from.vz = depth;
+        to.vx = x[1];
+        to.vy = y[1];
+        to.vz = 0;
+        shape.ends[0] = &from;
+        shape.ends[1] = &to;
+        shape.colors[0] = (LINE_LEVEL(task) >> 2) | ((LINE_LEVEL(task) >> 1) << 8) | (LINE_LEVEL(task) << 16);
+        shape.colors[1] = 0;
+        packet = (u8 *)buildLineG2(&shape, packet, ot, shift);
+    }
+    if (((task->spawnCounter >> 1) & 0x1F) == 0) {
+        RING_COUNT(task)++;
+        if (RING_COUNT(task) > 16) {
+            RING_COUNT(task) = 16;
+        }
+    }
+    for (ring = 0; ring < RING_COUNT(task) - 1; ring++) {
+        matrixInitRotationZ(&m, TITLE_SPIN);
+        m.t[0] = 0;
+        m.t[1] = 0;
+        m.t[2] = 0x800;
+        matrixScale(&m, task->ringScales[ring], task->ringScales[ring], ONE);
+        setModelMatrix(&m);
+        for (i = 0; i < 32; i++) {
+            s16 x0 = task->ringPoints[5][i].vx;
+            s16 y0 = task->ringPoints[5][i].vy;
+            s16 z = task->ringPoints[5][i].vz;
+            s16 x1 = task->ringPoints[5][i + 1].vx;
+            s16 y1 = task->ringPoints[5][i + 1].vy;
+            u32 color = (LINE_LEVEL(task) >> 2) | ((LINE_LEVEL(task) >> 1) << 8) | (LINE_LEVEL(task) << 16);
+
+            from.vx = x0;
+            from.vy = y0;
+            from.vz = z;
+            to.vx = x1;
+            to.vy = y1;
+            to.vz = z;
+            shape.ends[0] = &from;
+            shape.ends[1] = &to;
+            shape.colors[0] = color;
+            shape.colors[1] = color;
+            packet = (u8 *)buildLineG2(&shape, packet, ot, shift);
+        }
+        task->ringScales[ring] = (task->ringScales[ring] + 0x10) & 0xFFF;
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* Draws the tunnel's walls: between each of the first five rings and the next, 32 shaded POLY_GT4 panels (page 8,
  * the CLUT at (0x200, 0xFF), US 0xFD, 16 texels of a 12-panel strip each, scrolling with spawnCounter), turned
@@ -785,11 +908,21 @@ void TitleLogoTask_drawPanels(TitleLogoTask *task) {
 }
 
 #if VERSION_JP
-/* Not matched yet. Two loops (u to 200, v to 88, by 8) that NEW_ENTITY a TitleLogoPiece and append it are 1
- * instruction off: GCC threads the first NULL test of the memory to the end of the body, where the game branches
- * to the second test. A variable outside the loops, an assignment in the if, a helper and the two-if form did not
- * change it. */
-INCLUDE_ASM("title/nonmatchings/title_logo", TitleLogoTask_spawnLogoPieces);
+/* Fills the tunnel with its logo pieces: one every 8 texels of the logo's 200 by 88 picture. */
+void TitleLogoTask_spawnLogoPieces(TitleLogoTask *task) {
+    Entity *piece = NULL;
+    s32 u;
+    s32 v;
+
+    for (u = 0; u < 200; u += 8) {
+        for (v = 0; v < 88; v += 8) {
+            piece = NEW_ENTITY_OF(TitleLogoPiece, TitleLogoPiece_init, task, u, v);
+            if (piece != NULL) {
+                entityGroupAppend(&task->group, piece);
+            }
+        }
+    }
+}
 
 /* Does nothing, in a stack frame of 0x18 bytes. */
 void func_800683D0(void) {
@@ -955,7 +1088,7 @@ void TitleLogoTask_checkStart(TitleLogoTask *task) {
  * random start angle, orbit speed and radius, and a random wait of up to 63 frames. */
 TitleLogoPiece *TitleLogoPiece_init(TitleLogoPiece *piece, TitleLogoTask *owner, s16 u, s16 v) {
     entityInit(&piece->entity, 0);
-    piece->entity.vtable = &TITLE_LOGO_PIECE_VTABLE;
+    piece->entity.vtable = &TITLE_LOGO_PIECE_VTABLE.entries;
     piece->move.orbit.angle = mersenneTwisterGenerate(&owner->random) & 0xFFF;
     piece->move.orbit.radius = 0;
     piece->move.orbit.speed = (s32)mersenneTwisterGenerate(&owner->random) % 16;
@@ -972,7 +1105,7 @@ TitleLogoPiece *TitleLogoPiece_init(TitleLogoPiece *piece, TitleLogoTask *owner,
 
 /* The destructor of the entity class of vtable TITLE_LOGO_PIECE_VTABLE, which TitleLogoPiece_init installs. */
 void TitleLogoPiece_destroy(Entity *entity, s32 flags) {
-    entity->vtable = &TITLE_LOGO_PIECE_VTABLE;
+    entity->vtable = &TITLE_LOGO_PIECE_VTABLE.entries;
     entityDestroy(entity, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(entity);
@@ -1095,7 +1228,10 @@ void TitleLogoPiece_draw(TitleLogoPiece *piece) {
 
 /* the (u, width) of each letter's glyph, by TitleLetter's index. The match depends on the const: its loads move
  * above the stores to the object. */
-extern const u8 TITLE_LETTERS[][2];
+static const u8 TITLE_LETTERS[][2] = {
+    { 0x01, 0x28 }, { 0x2C, 0x0C }, { 0x3B, 0x2D }, { 0x2C, 0x0C },
+    { 0x6A, 0x30 }, { 0x9D, 0x2D }, { 0xCD, 0x28 }, { 0x00, 0x00 },
+};
 
 /* TitleLetter's constructor: starts at a random point of the ellipse around (256, 240) (radii 0x180 and 0x1E0
  * in 20.12, the angle spread by index), heading there in 0x78 frames after a delay of 20 frames per index. */
@@ -1103,7 +1239,7 @@ TitleLetter *TitleLetter_init(TitleLetter *letter, TitleLogoTask *owner, s32 ind
     s32 angle;
 
     entityInit(&letter->entity, 0);
-    letter->entity.vtable = &TITLE_LETTER_VTABLE;
+    letter->entity.vtable = &TITLE_LETTER_VTABLE.entries;
     angle = index * 0x249 + (mersenneTwisterGenerate(&owner->random) & 0x7FF);
     letter->x = 0x100000 - COS_SIN_TABLE[angle & 0xFFF].cos * 0x180;
     letter->y = 0xF0000 - COS_SIN_TABLE[angle & 0xFFF].sin * 0x1E0;
@@ -1120,7 +1256,7 @@ TitleLetter *TitleLetter_init(TitleLetter *letter, TitleLogoTask *owner, s32 ind
 
 /* The destructor of the entity class of vtable TITLE_LETTER_VTABLE, which TitleLetter_init installs. */
 void TitleLetter_destroy(Entity *entity, s32 flags) {
-    entity->vtable = &TITLE_LETTER_VTABLE;
+    entity->vtable = &TITLE_LETTER_VTABLE.entries;
     entityDestroy(entity, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(entity);
@@ -1191,7 +1327,7 @@ TitleStreak *TitleStreak_init(TitleStreak *streak, TitleLogoTask *owner) {
     u32 angle;
 
     entityInit(&streak->entity, 0);
-    streak->entity.vtable = &TITLE_STREAK_VTABLE;
+    streak->entity.vtable = &TITLE_STREAK_VTABLE.entries;
     streak->owner = owner;
     streak->position.vx = 0;
     streak->position.vy = 0;
@@ -1209,7 +1345,7 @@ TitleStreak *TitleStreak_init(TitleStreak *streak, TitleLogoTask *owner) {
 
 /* The destructor of the entity class of vtable TITLE_STREAK_VTABLE, which TitleStreak_init installs. */
 void TitleStreak_destroy(Entity *entity, s32 flags) {
-    entity->vtable = &TITLE_STREAK_VTABLE;
+    entity->vtable = &TITLE_STREAK_VTABLE.entries;
     entityDestroy(entity, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(entity);
@@ -1283,7 +1419,7 @@ TitleSparkle *TitleSparkle_init(TitleSparkle *sparkle, TitleLogoTask *owner) {
     VECTOR *velocity;
 
     entityInit(&sparkle->entity, 0);
-    sparkle->entity.vtable = &TITLE_SPARKLE_VTABLE;
+    sparkle->entity.vtable = &TITLE_SPARKLE_VTABLE.entries;
     sparkle->owner = owner;
     velocity = &sparkle->velocity;
     sparkle->position.vx = 0;
@@ -1306,7 +1442,7 @@ TitleSparkle *TitleSparkle_init(TitleSparkle *sparkle, TitleLogoTask *owner) {
 
 /* The destructor of the entity class of vtable TITLE_SPARKLE_VTABLE, which TitleSparkle_init installs. */
 void TitleSparkle_destroy(Entity *entity, s32 flags) {
-    entity->vtable = &TITLE_SPARKLE_VTABLE;
+    entity->vtable = &TITLE_SPARKLE_VTABLE.entries;
     entityDestroy(entity, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(entity);
@@ -1332,7 +1468,90 @@ void TitleSparkle_tick(TitleSparkle *sparkle) {
     }
 }
 
-INCLUDE_ASM("title/nonmatchings/title_logo", TitleSparkle_draw);
+/* The shape buildPolyFT4 projects: PolyGT4Shape twin without the colours (the battle overlays call the
+ * same layout PolyFT4Shape; the title includes no battle header, so it keeps its own). */
+typedef struct PolyFT4Shape {
+    u32 flags;
+    const SVECTOR *corners[4];
+    u32 color;
+    u16 uv0, clut;
+    u16 uv1, tpage;
+    u16 uv2, pad22;
+    u16 uv3, pad26;
+} PolyFT4Shape;
+
+/* Draws a sparkle: its four corners (SPARKLE_CORNERS) turned by its frame, scaled by its brightness and moved
+ * out by its distance (turned again by its random angle), and the semi-transparent quad between them at
+ * PRIM_BUFFER_FREE. The match depends on: the cast to GridVertex in the loop (without it the loop's pointer
+ * and &corners[0] merge and the shape's corner pointers take a register); value read between the first two
+ * corner pointers (the load order sets sparkle's and scale's register priorities); and matrix for the first
+ * matrixRotateZ (it keeps &m.m in fp for the calls after the loop). */
+void TitleSparkle_draw(TitleSparkle *sparkle) {
+    MatrixWords m;
+    VECTOR screen[4];
+    GridVertex corners[4];
+    SVECTOR unused[4];
+    PolyFT4Shape shape;
+    u8 *packet = PRIM_BUFFER_FREE;
+    u_long *ot = sparkle->owner->camera.ot.lastDrawn;
+    s32 shift = sparkle->owner->camera.zShift;
+    s16 brightness = 0x80 - (sparkle->distance >> 3);
+    s32 scale = (0x80 - brightness) << 5;
+    s32 i;
+    s16 x, y, z;
+    s16 value;
+
+    shape.flags = 0;
+    m.words[0] = ONE;
+    m.words[1] = 0;
+    m.words[2] = ONE;
+    m.words[3] = 0;
+    m.words[4] = ONE;
+    m.m.t[0] = 0;
+    m.m.t[1] = 0;
+    m.m.t[2] = 0;
+    MATRIX *matrix = &m.m;
+    matrixRotateZ(matrix, (u16)sparkle->frame << 4);
+    for (i = 0; i < 4; i++) {
+        matrixTransformVec(&m.m, &screen[i], &SPARKLE_CORNERS[i]);
+        x = screen[i].vx;
+        y = screen[i].vy;
+        z = screen[i].vz;
+        ((GridVertex *)corners)[i].vx = x;
+        ((GridVertex *)corners)[i].vy = y;
+        ((GridVertex *)corners)[i].vz = z;
+    }
+    m.words[0] = (u16)scale;
+    m.words[1] = 0;
+    m.words[2] = (u16)scale;
+    m.words[3] = 0;
+    m.words[4] = (u16)scale;
+    m.m.t[0] = 0;
+    m.m.t[1] = 0;
+    m.m.t[2] = 0;
+    MATRIX *translate = &m.m;
+    matrixRotateZ(&m.m, sparkle->randomAngle);
+    matrixTranslate(translate, 0, sparkle->distance, 0);
+    setModelMatrix(&m.m);
+    shape.corners[0] = (SVECTOR *)&corners[0];
+    value = sparkle->brightness;
+    shape.corners[1] = (SVECTOR *)&corners[1];
+    shape.corners[2] = (SVECTOR *)&corners[2];
+    shape.corners[3] = (SVECTOR *)&corners[3];
+    ((u8 *)&shape.uv0)[0] = 0;
+    ((u8 *)&shape.uv0)[1] = 0x78;
+    ((u8 *)&shape.uv1)[0] = 0x1F;
+    ((u8 *)&shape.uv1)[1] = 0x78;
+    ((u8 *)&shape.uv2)[0] = 0;
+    ((u8 *)&shape.uv2)[1] = 0x97;
+    ((u8 *)&shape.uv3)[0] = 0x1F;
+    ((u8 *)&shape.uv3)[1] = 0x97;
+    shape.tpage = 0x3A;
+    shape.clut = 0x7FE8;
+    shape.color = (value >> 1) | (value << 8) | (value << 17);
+    shape.flags = (shape.flags & ~SPRITE_ABR_MASK) | SPRITE_SEMI_TRANS | 1;
+    PRIM_BUFFER_FREE = (u8 *)buildPolyFT4(&shape, packet, ot, shift);
+}
 
 /* Update: keeps arg and runs the task's tick. */
 void TitleLogoTask::update(s32 arg) {
@@ -1341,20 +1560,78 @@ void TitleLogoTask::update(s32 arg) {
 }
 
 #if VERSION_US
-INCLUDE_RODATA("title/nonmatchings/title_logo", TITLE_CAMERA_UP);
-INCLUDE_RODATA("title/nonmatchings/title_logo", TITLE_CAMERA_TARGET);
-INCLUDE_RODATA("title/nonmatchings/title_logo", TITLE_CAMERA_EYE);
-INCLUDE_RODATA("title/nonmatchings/title_logo", PATH_TITLE_TIM);
-INCLUDE_RODATA("title/nonmatchings/title_logo", TITLE_LOGO_STEPS);
+/* the title camera's eye, target and up */
+extern const VECTOR TITLE_CAMERA_UP = { 0, 0x1000, 0, 0x1000 };
+extern const VECTOR TITLE_CAMERA_TARGET = { 0, 0, 0, 0x1000 };
+extern const VECTOR TITLE_CAMERA_EYE = { 0, 0, -0xA00, 0x1000 };
+extern const char PATH_TITLE_TIM[] = "title/title.tim";
+/* the title logo task's steps, by step */
+extern const void (TitleLogoTask::*TITLE_LOGO_STEPS[])() __attribute__((section(".rodata"))) = {
+    &TitleLogoTask::stepWait,
+    &TitleLogoTask::stepShowLogo,
+    &TitleLogoTask::stepWaitStart,
+    &TitleLogoTask::stepHideLogo,
+    &TitleLogoTask::stepFadeSongs,
+    &TitleLogoTask::stepFadeOut,
+    &TitleLogoTask::func_80067B60,
+    &TitleLogoTask::func_80067B68,
+    &TitleLogoTask::func_80067B70,
+    &TitleLogoTask::func_80067B78,
+};
 #endif
-INCLUDE_RODATA("title/nonmatchings/title_logo", SPARKLE_CORNERS);
-INCLUDE_RODATA("title/nonmatchings/title_logo", TITLE_SPARKLE_VTABLE);
-INCLUDE_RODATA("title/nonmatchings/title_logo", TITLE_STREAK_VTABLE);
+
+/* a sparkle's four corners, 0x20 by 0x20 about its centre, then four corners no code names */
+extern const VECTOR SPARKLE_CORNERS[] = {
+    { -0x20, -0x20, 0, 0x1000 },
+    { 0x20, -0x20, 0, 0x1000 },
+    { -0x20, 0x20, 0, 0x1000 },
+    { 0x20, 0x20, 0, 0x1000 },
+};
+extern const SVECTOR D_80064570[4] = {
+    { -0x10, -0x100, 0, 0x1000 },
+    { 0x10, -0x100, 0, 0x1000 },
+    { -0x10, 0, 0, 0x1000 },
+    { 0x10, 0, 0, 0x1000 },
+};
+
+extern const EntityVtableData TITLE_SPARKLE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, TitleSparkle_tick),
+        VTABLE_ENTRY(0, TitleSparkle_draw),
+        VTABLE_ENTRY(0, TitleSparkle_destroy),
+    },
+    VTABLE_END,
+};
+
+extern const EntityVtableData TITLE_STREAK_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, TitleStreak_tick),
+        VTABLE_ENTRY(0, TitleStreak_draw),
+        VTABLE_ENTRY(0, TitleStreak_destroy),
+    },
+    VTABLE_END,
+};
+
 #if VERSION_JP
-INCLUDE_RODATA("title/nonmatchings/title_logo", TITLE_LETTER_VTABLE);
-INCLUDE_RODATA("title/nonmatchings/title_logo", TITLE_LOGO_PIECE_VTABLE);
-#endif
-INCLUDE_RODATA("title/nonmatchings/title_logo", _vt.13TitleLogoTask);
-#if VERSION_JP
-INCLUDE_RODATA("title/nonmatchings/title_logo", TITLE_LETTERS);
+extern const EntityVtableData TITLE_LETTER_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, TitleLetter_tick),
+        VTABLE_ENTRY(0, TitleLetter_draw),
+        VTABLE_ENTRY(0, TitleLetter_destroy),
+    },
+    VTABLE_END,
+};
+
+extern const EntityVtableData TITLE_LOGO_PIECE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, TitleLogoPiece_tick),
+        VTABLE_ENTRY(0, TitleLogoPiece_draw),
+        VTABLE_ENTRY(0, TitleLogoPiece_destroy),
+    },
+    VTABLE_END,
+};
 #endif

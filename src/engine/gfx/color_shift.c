@@ -1,5 +1,6 @@
 #include "common.h"
 #include "engine/gfx/color_shift.h"
+#include "vtable.h"
 
 /* Shifts one opaque 15-bit color. As an inline function its u16 parameter is
  * a variable of its own, reused for each channel, which gives the game's
@@ -56,4 +57,6 @@ void shiftColors(u16 *src, u16 *dst, u32 count, const HsvColor *shift) {
     }
 }
 
-INCLUDE_RODATA("main/nonmatchings/gfx/color_shift", D_80019350);
+/* func_8003DF08, the entry of a method only subclasses define, and 8 zero bytes: what they belong to is not known,
+ * no code refers to them */
+void (*const D_80019350[3])(void) = { func_8003DF08, NULL, NULL };

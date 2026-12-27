@@ -14,11 +14,15 @@
 #include "engine/gfx/mesh_scene.h"
 #include "engine/gfx/scene_graph.h"
 #include "engine/gfx/look_at.h"
+#include "engine/gfx/prim/build_line_g2.h"
+#include "engine/gfx/prim_buffer.h"
 #include "engine/math/divide.h"
 #include "engine/math/sin_cos.h"
 #include "engine/sound/sound_control.h"
 #include "engine/task/entity.h"
 #include "engine/system/memory.h"
+#include "engine/math/block_copy.h"
+#include "gte.h"
 
 EXTERN_C_BEGIN
 
@@ -40,6 +44,7 @@ extern const VtableEntry STAGE_NATURE_VTABLE[];
 
 /* The sounds the stage plays. */
 enum {
+    ST01_SOUND_START = 0x56,   /* first round only */
     ST01_SOUND_FALL = 0x58,    /* the fall event's, stopped when it ends */
     ST01_SOUND_AMBIENT = 0x5A, /* every 256 frames of scenery */
 };
@@ -64,7 +69,7 @@ typedef struct StageNature {
     /* 0xE02 */ s16 blinkStates[4];
     /* 0xE0A */ s16 blinkWaits[4];  /* state 0's frames, an eighth of them while unkE12 is set */
     /* 0xE12 */ s16 unkE12; /* set to 1 while st01_tickFallEvent's entities fall */
-    /* 0xE14 */ Mesh *blinkMeshes[4]; /* the scene's meshes of nodes D_800D3830 */
+    /* 0xE14 */ Mesh *blinkMeshes[4]; /* the scene's meshes of nodes ST01_BLINK_NODES */
     /* 0xE24 */ u16 swayState;  /* st01_tickSway: 0 waits, 1 picks a target, 2 eases to it, 3 eases back */
     /* 0xE26 */ u16 swayFrames; /* frames in the state */
     /* 0xE28 */ RECT clutRectA;     /* 16 by 2 pixels at (0x300, 0xF3): two CLUTs */
@@ -75,7 +80,8 @@ typedef struct StageNature {
     /* 0xF20 */ u16 clut[16];    /* that CLUT read back from VRAM (st01_readClut) */
     /* 0xF40 */ u16 clutCopy[16]; /* and a second copy */
     /* 0xF60 */ u16 unkF60; /* cleared with unkF70's reset (func_800D4BFC), set by func_800D4C54 */
-    /* 0xF62 */ u8 unkF62[0xF70 - 0xF62];
+    /* 0xF62 */ u8 unkF62[0xF64 - 0xF62];
+    /* 0xF64 */ s32 unkF64[3];
     /* 0xF70 */ s32 unkF70[3]; /* -0xC49, -0xBF1, -0xB51 after func_800D4BFC; func_800D4C54 reads them */
     /* 0xF7C */ s16 fallingCount; /* the St01FallingObjects alive */
     /* 0xF7E */ s16 fallState;    /* st01_tickFallEvent's state */
@@ -104,10 +110,11 @@ void func_800D5534(StageNature *stage);
 void st01_cycleClut(StageNature *stage);
 void func_800D4C54(StageNature *stage);
 
-/* The overlay is one object: its .rodata is the functions' data in their order (included above each function that
- * reads it; the two tables first), then the virtual tables (at the end of the file) */
-INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3824);
-INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3830);
+/* The overlay is one object. Its .rodata follows the functions in order, with these two tables first and the
+ * virtual tables at the end of the file. */
+extern const s32 ST01_HEIGHT_NODES[3] = { 2, 4, 6 };
+extern const s32 ST01_BLINK_NODES[4] = { 14, 15, 12, 13 };
+
 /* Constructs the stage: Fight, with virtual table STAGE_NATURE_VTABLE, its camera and group; the fight's camera gets
  * back colour 0x800 grey, its lights and far 0x3C00; the stage's camera the same field of view and far, and its own
  * lights (from above, the right and the left, all from behind) and back colour. The vectors are auto initializers
@@ -163,11 +170,216 @@ void StageNature_destroy(StageNature *stage, s32 flags) {
     Fight_destroy(&stage->base, flags);
 }
 
-INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3890);
-INCLUDE_RODATA("st01/nonmatchings/st01", D_800D38E0);
-INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3910);
-INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3930);
-INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3960);
+/* Where StageNature_startRound puts one St01PulseSquare (a 16-byte entry of its table, passed by value). */
+typedef struct St01PulseSquarePlace {
+    /* 0x00 */ s32 x;
+    /* 0x04 */ s32 size; /* the grid's side */
+    /* 0x08 */ s32 z;
+    /* 0x0C */ s32 shade; /* the grey of its colour */
+} St01PulseSquarePlace;
+
+/* A square of the floor whose grey pulses (St01PulseSquare_init, virtual table ST01_PULSE_SQUARE_VTABLE): a 2 by 2
+ * grid of quads with one grey colour. */
+typedef struct St01PulseSquare {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ u32 color;
+    /* 0x1C */ u16 angle;
+    /* 0x20 */ GridVertex grid[3][3]; /* the quads' corners: (x + column * size / 2, 0x80, z + row * size / 2) */
+    /* 0x68 */ Vec3 position;
+    /* 0x74 */ s32 shade;
+} St01PulseSquare; /* size 0x78 (StageNature_startRound's allocation) */
+
+/* A 3 by 9 grid of points around a position, with a pulsing level (St01PulseGrid_init, virtual table
+ * ST01_PULSE_GRID_VTABLE). */
+typedef struct St01PulseGrid {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ u16 phase;
+    /* 0x1A */ s16 level; /* 0x80 at first; the draw loads it signed (lh) */
+    /* 0x1C */ GridVertex points[3][9]; /* position + (column * 0x100, row * 0xC0, 0) */
+    /* 0xF4 */ VECTOR position;
+} St01PulseGrid; /* size 0x104 (StageNature_startRound's allocation) */
+
+/* A grey quad that hovers in a figure eight around a position and flickers (St01HoverQuad_init, virtual table
+ * ST01_HOVER_QUAD_VTABLE). */
+typedef struct St01HoverQuad {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ u16 phase;     /* a random start; the tick steps it, the draw turns it into the offsets */
+    /* 0x1A */ s16 amplitude; /* the offsets' scale */
+    /* 0x1C */ s16 unk1C;
+    /* 0x1E */ u8 pad1E[2];
+    /* 0x20 */ u32 color; /* 0x808080 at first; the tick sets a grey level from the phase's sine */
+    /* 0x24 */ Vec3 position;
+    /* 0x30 */ u8 unk30[4];
+} St01HoverQuad;
+
+/* Eight grey quads that rise over a position and fade (St01RisingQuads_init, virtual table
+ * ST01_RISING_QUADS_VTABLE; StageNature_startRound makes two). */
+typedef struct St01RisingQuads {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ Fight *owner;
+    /* 0x1C */ u16 frames;
+    /* 0x1E */ u8 pad1E[2];
+    /* 0x20 */ Vec3 position;
+    /* 0x2C */ u8 unk2C[4];
+    /* 0x30 */ u8 shades[8]; /* by quad: its grey level, 0x80 when it starts */
+    /* 0x38 */ GridVertex quads[8]; /* by quad: vx a random x offset from the position, vy the height above it (rises
+                                      * from 0 towards 0xF9, starts again at 0xC8), vz the position's z */
+} St01RisingQuads; /* size 0x78 */
+
+/* Four quads at a side's feet (St01FootQuads_init, virtual table ST01_FOOT_QUADS_VTABLE; StageNature_startRound
+ * makes one per side): around the fighter at random offsets, dark once it leaves the floor. */
+typedef struct St01FootQuads {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ StageNature *stage;
+    /* 0x1C */ u16 side;
+    /* 0x1E */ u16 frames;
+    /* 0x20 */ Vec3 position;     /* the side's fighter's, followed every tick */
+    /* 0x2C */ u8 unk2C[0x30 - 0x2C];
+    /* 0x30 */ u8 shades[4];      /* 0x80 at first */
+    /* 0x34 */ GridVertex quads[4]; /* offsets: x -0x40 to 0x3F, y 0 to 0x1F, z 0 to 0xFF */
+} St01FootQuads;
+
+/* Two quads that flap (St01FlappingQuads_init, virtual table ST01_FLAPPING_QUADS_VTABLE, 0x44 bytes;
+ * StageNature_startRound makes two): St01FlappingQuads_draw tilts them by tilts[0] and tilts[1], a fast sine and its
+ * negative, and the whole sways around center by sines of its phase (St01FlappingQuads_tick). */
+typedef struct St01FlappingQuads {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ VECTOR position; /* center plus the sway */
+    /* 0x28 */ VECTOR center;
+    /* 0x38 */ s16 direction; /* -1 for the first, 1 for the second: the sign of the x and z sway */
+    /* 0x3A */ u16 phase;     /* a random start, stepped each tick */
+    /* 0x3C */ u8 sphere[4];
+    /* 0x40 */ s16 tilts[2]; /* the two quads' z angles (St01FlappingQuads_draw): the sine of phase * 256, / 4, and
+                              * its negative */
+} St01FlappingQuads;
+
+/* A picture of each side's character in turn (St01CharacterPicture_init, virtual table
+ * ST01_CHARACTER_PICTURE_VTABLE): a quad showing ST01_PICTURES[picture] that takes the two sides' pictures in turn
+ * (count & 1) and is not drawn while its picture is -1; St01CharacterPicture_tick opens and shuts it about y -0x29B
+ * at random. */
+typedef struct St01CharacterPicture {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ u8 unk18[0x28 - 0x18];
+    /* 0x28 */ s16 sidePictures[2]; /* ST01_CHARACTER_PICTURES of each side's character */
+    /* 0x2C */ s16 picture;         /* sidePictures[count & 1]; -1: not drawn */
+    /* 0x2E */ u16 wait;            /* the frames a state waits, random */
+    /* 0x30 */ u16 count;
+    /* 0x32 */ u16 frames;
+    /* 0x34 */ u16 stateFrames;
+    /* 0x36 */ u16 state;
+    /* 0x38 */ u8 unk38[0x3A - 0x38];
+    /* 0x3A */ s16 opening; /* 0x102 while open; the corners stand a third of it above and below y -0x29B */
+    /* 0x3C */ SVECTOR corners[4];
+} St01CharacterPicture; /* size 0x5C */
+
+/* A quad of the scenery turned about y and swayed by its frames (St01SwayQuad_init, virtual table
+ * ST01_SWAY_QUAD_VTABLE, 0x34 bytes); StageNature_startRound places thirteen from a table. */
+typedef struct St01SwayQuad {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ Fight *owner;
+    /* 0x1C */ u16 frames; /* counted by the tick: the sway's sine */
+    /* 0x1E */ s16 kind;   /* 0 or 1: the square, picture and CLUT (0 for the first six StageNature_startRound
+                            * places, 1 for the rest) */
+    /* 0x20 */ s16 angle;  /* about y */
+    /* 0x22 */ u8 pad22[2];
+    /* 0x24 */ Vec3 position;
+    /* 0x30 */ s32 unk30; /* 0x1000 at first */
+} St01SwayQuad;
+
+/* The angle occupies the low half of the fourth word, after the position. */
+typedef struct St01SwayQuadPlace {
+    Vec3 position;
+    s32 angle;
+} St01SwayQuadPlace;
+
+typedef struct St01HoverPositions {
+    VECTOR entries[5];
+} St01HoverPositions;
+
+typedef struct St01PulseSquarePlaces {
+    St01PulseSquarePlace entries[3];
+} St01PulseSquarePlaces;
+
+typedef struct St01RisingPositions {
+    VECTOR entries[2];
+} St01RisingPositions;
+
+typedef struct St01PulseGridPositions {
+    VECTOR entries[3];
+} St01PulseGridPositions;
+
+typedef struct St01SwayQuadPlaces {
+    St01SwayQuadPlace entries[13];
+} St01SwayQuadPlaces;
+
+/* The four arrays passed by value have a common base. Each loop advances by one 16-byte entry. */
+typedef struct St01RoundPlaces {
+    St01HoverPositions hover;
+    St01PulseSquarePlaces squares;
+    St01RisingPositions rising;
+    St01PulseGridPositions grid;
+} St01RoundPlaces;
+
+St01PulseSquare *St01PulseSquare_init(St01PulseSquare *object, Fight *owner, St01PulseSquarePlace place, s32 index);
+St01PulseGrid *St01PulseGrid_init(St01PulseGrid *grid, Fight *owner, VECTOR position);
+St01HoverQuad *St01HoverQuad_init(St01HoverQuad *quad, Fight *owner, VECTOR position);
+St01RisingQuads *St01RisingQuads_init(St01RisingQuads *risingQuads, Fight *owner, VECTOR position);
+St01FootQuads *St01FootQuads_init(St01FootQuads *object, StageNature *stage, s32 side);
+St01FlappingQuads *St01FlappingQuads_init(St01FlappingQuads *object, Fight *owner, s32 index);
+St01CharacterPicture *St01CharacterPicture_init(St01CharacterPicture *object, Fight *stage);
+St01SwayQuad *St01SwayQuad_init(St01SwayQuad *object, Fight *owner, Vec3 *position, u16 *angle, s16 kind);
+void st01_clearState(StageNature *stage);
+void st01_saveFighterPositions(StageNature *stage);
+void st01_hideFallingObjectNode(StageNature *stage);
+void st01_moveGroupNode(StageNature *stage);
+void func_800D512C(StageNature *stage);
+void st01_stopFallEvent(StageNature *stage);
+void st01_readAnimatedCluts(StageNature *stage);
+void st01_readClut(StageNature *stage);
+void func_800D4BFC(StageNature *stage);
+void st01_spawnFlyers(StageNature *stage);
+
+extern const St01HoverPositions ST01_HOVER_POSITIONS = {{
+    { 0, -0x7E8, 0, -1 },
+    { 0x200, -0x7E8, 0, -1 },
+    { -0x200, -0x7E8, 0, 1 },
+    { 0x200, -0x600, 0, -1 },
+    { -0x200, -0x400, 0, 1 },
+}};
+
+extern const St01PulseSquarePlaces ST01_PULSE_SQUARE_PLACES = {{
+    { 0x600, 0x800, -0x3E8, 0x60 },
+    { 0x514, 0x400, 0, 0x70 },
+    { -0xA00, 0x800, -0x3E8, 0x60 },
+}};
+
+extern const St01RisingPositions ST01_RISING_POSITIONS = {{
+    { -0x9C0, 0, 0x100, 0 },
+    { -0xAC0, -0x1C0, 0x100, 0 },
+}};
+
+extern const St01PulseGridPositions ST01_PULSE_GRID_POSITIONS = {{
+    { -0x800, 0x20, -0x4B0, 0 },
+    { -0x400, 0x20, -0x4B0, 0 },
+    { 0, 0x20, -0x4B0, 0 },
+}};
+
+extern const St01SwayQuadPlaces ST01_SWAY_QUAD_PLACES = {{
+    { { 0xE4F, -0x408, -0x366 }, 0xAB },
+    { { 0xDE9, -0x4C0, -0x10A }, 0 },
+    { { 0xD5F, -0x473, -0x1D5 }, 0 },
+    { { 0xF4F, -0x41C, -0x376 }, 0x5B },
+    { { -0x100F, -0x4C3, -0x1F6 }, 0 },
+    { { -0xF38, -0x4C3, -0x166 }, -0xAB },
+    { { 0xE0D, -0x4C8, 0x192 }, 0 },
+    { { 0xD17, -0x4C8, 0x1CD }, 0 },
+    { { 0xCEC, -0x4C8, 0x11C }, 0xE4 },
+    { { -0xE0A, -0x4C8, 0x236 }, -0xE4 },
+    { { -0xF14, -0x4C8, 0x2BB }, 0 },
+    { { -0xD0A, -0x4C8, 0x2F8 }, 0 },
+    { { -0xED7, -0x4C8, 0x192 }, 0 },
+}};
+
 /* The items of the stage's item spawner (createItemSpawner), at their spawn points (negative kinds: pools of
  * ITEM_KIND_POOLS). */
 ItemSpawnPoint ST01_ITEM_SPAWN_POINTS[8] = {
@@ -182,8 +394,117 @@ ItemSpawnPoint ST01_ITEM_SPAWN_POINTS[8] = {
     { -1 }, /* the end */
 };
 
-void StageNature_startRound(StageNature *stage);
-INCLUDE_ASM("st01/nonmatchings/st01", StageNature_startRound);
+/* Start a round, placing the scenery and the item spawner. Only the first round moves the group node and
+ * starts the sound. The match depends on separate copies of each placement table and on walking them from
+ * the same base, with each table offset folded into the loads. */
+void StageNature_startRound(StageNature *stage) {
+    St01RoundPlaces places;
+    St01SwayQuadPlaces sway;
+    u8 *square;
+    Entity *entity;
+    s32 i;
+
+    places.hover = ST01_HOVER_POSITIONS;
+    places.squares = ST01_PULSE_SQUARE_PLACES;
+    places.rising = ST01_RISING_POSITIONS;
+    places.grid = ST01_PULSE_GRID_POSITIONS;
+    sway = ST01_SWAY_QUAD_PLACES;
+
+    Fight_startRound(&stage->base);
+#if VERSION_US
+    Fight_setBounds(&stage->base, -0xE80, 0xE80, -0x1000, 0x500, -0x500);
+#else
+    Fight_setBounds(&stage->base, -0xE80, 0xE80, -0x1000, 0x640, -0x440);
+#endif
+    stage->base.unk318 |= 1;
+    stage->base.hasBackground = 0;
+    stage->frames = 0;
+    stage->continueShown = 0;
+    stage->scene = Fight_getMeshScene(&stage->base);
+    Fighter_getPosition(Fight_getFighter(&stage->base, 0), (Vec3 *)&stage->fighterPositions[0]);
+    Fighter_getPosition(Fight_getFighter(&stage->base, 1), (Vec3 *)&stage->fighterPositions[1]);
+
+    for (i = 0; i < 13; i++) {
+        s32 kind = i < 6 ? 0 : 1;
+
+        entity = NEW_ENTITY_OF(St01SwayQuad, St01SwayQuad_init, &stage->base, &sway.entries[i].position,
+                               (u16 *)&sway.entries[i].angle, kind);
+        if (entity != NULL) {
+            Fight_addStageEntity(&stage->base, entity);
+        }
+    }
+    for (i = 0, square = (u8 *)&places; i < 3; i++, square += sizeof(St01PulseSquarePlace)) {
+        entity = NEW_ENTITY_OF(St01PulseSquare, St01PulseSquare_init, &stage->base,
+                               *(St01PulseSquarePlace *)(square + offsetof(St01RoundPlaces, squares)), i);
+        if (entity != NULL) {
+            Fight_addStageEntity(&stage->base, entity);
+        }
+    }
+    {
+        u8 *place = (u8 *)&places;
+
+        for (i = 2; i >= 0; i--, place += sizeof(VECTOR)) {
+            entity = NEW_ENTITY_OF(St01PulseGrid, St01PulseGrid_init, &stage->base,
+                                   *(VECTOR *)(place + offsetof(St01RoundPlaces, grid)));
+            if (entity != NULL) {
+                Fight_addStageEntity(&stage->base, entity);
+            }
+        }
+    }
+    {
+        u8 *place = (u8 *)&places;
+
+        for (i = 4; i >= 0; i--, place += sizeof(VECTOR)) {
+            entity = NEW_ENTITY_OF(St01HoverQuad, St01HoverQuad_init, &stage->base,
+                                   *(VECTOR *)(place + offsetof(St01RoundPlaces, hover)));
+            if (entity != NULL) {
+                Fight_addStageEntity(&stage->base, entity);
+            }
+        }
+    }
+    {
+        u8 *place = (u8 *)&places;
+
+        for (i = 1; i >= 0; i--, place += sizeof(VECTOR)) {
+            entity = NEW_ENTITY_OF(St01RisingQuads, St01RisingQuads_init, &stage->base,
+                                   *(VECTOR *)(place + offsetof(St01RoundPlaces, rising)));
+            if (entity != NULL) {
+                Fight_addStageEntity(&stage->base, entity);
+            }
+        }
+    }
+    for (i = 0; i < 2; i++) {
+        entity = NEW_ENTITY_OF(St01FootQuads, St01FootQuads_init, stage, i);
+        if (entity != NULL) {
+            Fight_addStageEntity(&stage->base, entity);
+        }
+    }
+    for (i = 0; i < 2; i++) {
+        entity = NEW_ENTITY_OF(St01FlappingQuads, St01FlappingQuads_init, &stage->base, i);
+        if (entity != NULL) {
+            Fight_addStageEntity(&stage->base, entity);
+        }
+    }
+    entity = NEW_ENTITY_OF(St01CharacterPicture, St01CharacterPicture_init, &stage->base);
+    if (entity != NULL) {
+        Fight_addStageEntity(&stage->base, entity);
+    }
+    st01_clearState(stage);
+    st01_saveFighterPositions(stage);
+    if (stage->roundCount == 0) {
+        st01_hideFallingObjectNode(stage);
+        st01_moveGroupNode(stage);
+        stage->sound = soundControlPlaySound(&SOUND_CONTROL, ST01_SOUND_START, 0);
+    }
+    func_800D512C(stage);
+    st01_stopFallEvent(stage);
+    st01_readAnimatedCluts(stage);
+    st01_readClut(stage);
+    func_800D4BFC(stage);
+    st01_spawnFlyers(stage);
+    createItemSpawner(&stage->base, ST01_ITEM_SPAWN_POINTS, 3);
+    stage->roundCount++;
+}
 
 /* The stage's override of Fight_tick: the base tick and st01_keepFightersInside, then saves the positions of the
  * fighters of sides 0 and 1. */
@@ -410,7 +731,45 @@ void func_800D4BFC(StageNature *stage) {
     stage->unkF60 = 0;
 }
 
-INCLUDE_ASM("st01/nonmatchings/st01", func_800D4C54);
+/* Keep the scene and height reads in order, and the source pointer live through the second node lookup. */
+#define st01_keepHeight(height, scene) __asm__("" : "+g"(height) : "r"(scene))
+#define st01_keepSource(node, height, src) __asm__("" : "+r"(node) : "r"(height), "r"(src))
+
+/* Each of the three nodes tracks the battle camera in y. The match depends on the two barriers after the copy. */
+void func_800D4C54(StageNature *stage) {
+    MATRIX matrix;
+    s32 *heights = stage->unkF64;
+    s32 i;
+
+    for (i = 0; i < 3; i++) {
+        s32 eyeZ;
+        s32 eyeY;
+        s32 node;
+        MATRIX *src;
+        MeshScene *scene;
+        s32 height;
+        s32 destNode;
+
+        eyeZ = ABS(stage->base.eye.vz);
+        heights[i] = stage->unkF70[i] - ((0x1600 - eyeZ) >> 5);
+        eyeY = ABS(stage->base.eye.vy);
+        node = ST01_HEIGHT_NODES[i];
+        heights[i] -= eyeY >> 2;
+        src = meshSceneGetLocalMatrix(stage->scene, node);
+        copy32BytesLocal(&matrix, src);
+        scene = stage->scene;
+        height = heights[i];
+        st01_keepHeight(height, scene);
+        destNode = ST01_HEIGHT_NODES[i];
+        matrix.t[1] = height;
+        st01_keepSource(destNode, height, src);
+        meshSceneSetLocalMatrix(scene, &matrix, destNode);
+    }
+    stage->unkF60 = 1;
+}
+
+#undef st01_keepSource
+#undef st01_keepHeight
 
 /* Reads the 16-colour CLUT at (0x310, 0xFE) back from VRAM twice, into 0xF20 and 0xF40. */
 void st01_readClut(StageNature *stage) {
@@ -523,14 +882,105 @@ void st01_scrollTexture(StageNature *stage) {
     MoveImage(&rect, 0x338, 0x80);
 }
 
-INCLUDE_ASM("st01/nonmatchings/st01", func_800D512C);
+/* The expression is evaluated twice. Even the sign test on a masked value consumes one
+ * random number, so initializing each of the four meshes takes four calls. The match depends
+ * on the signed cast and the negative case first. */
+#define st01_abs(x) ((x) < 0 ? -(x) : (x))
+#define st01_blinkRoll(stage) st01_abs((s32)(Fight_random(&(stage)->base) & 0x1F))
 
-/* Stores a random 0x40 to 0x230 frames in *wait (the fight's random numbers). */
-static inline void st01_rollBlinkWait(Fight *fight, s16 *wait) {
-    *wait = ((ABS(Fight_random(fight)) & 0x1F) + 4) << 4;
+/* Copy the same picture to both halves of the scrolling texture and set up the four blinking meshes. */
+void func_800D512C(StageNature *stage) {
+    RECT rect;
+    s32 i;
+
+    rect.x = 0x318;
+    rect.y = 0x20;
+    rect.w = 0x10;
+    rect.h = 0x40;
+    MoveImage(&rect, 0x2E0, 0x80);
+    rect.x = 0x318;
+    rect.y = 0x20;
+    rect.w = 0x10;
+    rect.h = 0x40;
+    MoveImage(&rect, 0x2E0, 0xC0);
+    for (i = 0; i < 4; i++) {
+        stage->blinkShown[i] = 1;
+        stage->unkDF2[i] = 1;
+        stage->blinkFrames[i] = st01_blinkRoll(stage);
+        stage->blinkStates[i] = 0;
+        stage->blinkWaits[i] = (st01_blinkRoll(stage) + 4) << 4;
+        stage->blinkMeshes[i] = stage->scene->meshes[ST01_BLINK_NODES[i]];
+    }
+    stage->unkE12 = 0;
+    stage->unkDE8 = 0;
 }
 
-INCLUDE_ASM("st01/nonmatchings/st01", func_800D5274);
+/* Scrolls the 16 by 64 picture through the two copies above. Each mesh waits for its own count,
+ * blinks for ten ticks and rejoins the group before waiting again. The match depends on taking
+ * references to the three fields used across states, and indexing the wait directly. */
+void func_800D5274(StageNature *stage) {
+    RECT rect;
+    s32 i;
+    s16 limit;
+
+    rect.x = 0x2E0;
+    rect.y = ((~(stage->frames >> 1)) & 0x3F) + 0x80;
+    rect.w = 0x10;
+    rect.h = 0x40;
+    MoveImage(&rect, 0x318, 0x20);
+
+    for (i = 0; i < 4; i++) {
+        s16 &state = stage->blinkStates[i];
+        s16 &frames = stage->blinkFrames[i];
+        s16 &shown = stage->blinkShown[i];
+
+        switch (state) {
+        case 0:
+            frames++;
+            if (stage->unkE12 != 0) {
+                limit = stage->blinkWaits[i] >> 3;
+            } else {
+                limit = stage->blinkWaits[i];
+            }
+            if (frames < limit) {
+                break;
+            }
+            frames = 0;
+            state++;
+            /* fall through */
+        case 1:
+            if (shown == 0) {
+                groupAddChild(&stage->scene->group, &stage->blinkMeshes[i]->object);
+                shown = 1;
+            } else {
+                listRemove(&stage->blinkMeshes[i]->object.link);
+                shown = 0;
+            }
+            stage->unkDF2[i] = shown;
+            frames++;
+            if (frames < 10) {
+                break;
+            }
+            state++;
+            /* fall through */
+        case 2:
+            if (shown == 0) {
+                groupAddChild(&stage->scene->group, &stage->blinkMeshes[i]->object);
+                shown = 1;
+            }
+            frames = 0;
+            stage->blinkWaits[i] = (st01_blinkRoll(stage) + 4) << 4;
+            state++;
+            /* fall through */
+        case 3:
+            state = 0;
+            break;
+        }
+    }
+}
+
+#undef st01_blinkRoll
+#undef st01_abs
 
 /* Draws the stage's group through its own camera, set to the battle's view. */
 void st01_drawGroup(StageNature *stage) {
@@ -544,7 +994,47 @@ void st01_drawGroup(StageNature *stage) {
     groupInvalidate(&stage->group);
 }
 
-INCLUDE_ASM("st01/nonmatchings/st01", func_800D5534);
+/* A gray particle that starts at a random place and falls (St01Debris_init) or starts around a position
+ * (St01Debris_initAt); virtual table ST01_DEBRIS_VTABLE, made by st01_tickFallEvent and func_800D5534. */
+typedef struct St01Debris {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ Fight *stage; /* a StageNature: its sway moves the anchor */
+    /* 0x1C */ s16 swingShift; /* 4: the swing is the sine shifted by it; spinning, it grows as the particle falls */
+    /* 0x1E */ u16 spinning;   /* a random bit: the swing narrows and the fall speeds up */
+    /* 0x20 */ u32 color;      /* grey, brown once it lands */
+    /* 0x24 */ u16 state;      /* St01Debris_tick: 0 falls, 1 settles back, 2 sinks; then deleted */
+    /* 0x26 */ s16 swing;      /* x off the anchor, from the sine of angle */
+    /* 0x28 */ u16 angle;      /* random, one step a frame */
+    /* 0x2A */ u8 unk2A[0x2C - 0x2A];
+    /* 0x2C */ Vec3 anchor;    /* follows the stage's sway */
+    /* 0x38 */ u8 unk38[0x3C - 0x38];
+    /* 0x3C */ Vec3 position;  /* where it is drawn: the anchor's x plus the swing, its own y and z */
+    /* 0x48 */ s32 fallSpeed;  /* random, 6 to 13 */
+} St01Debris;
+
+St01Debris *St01Debris_init(St01Debris *debris, Fight *stage);
+St01Debris *St01Debris_initAt(St01Debris *debris, Fight *stage, VECTOR pos);
+
+/* Every 8 frames, when a fighter has fallen more than 0x8FB below the arena, leaves an St01Debris where it was.
+ * The match depends on the byte pointer position, kept in a saved register from stage (the game's s1) while the
+ * fall test reads the array by index, and on side set before it. */
+void func_800D5534(StageNature *stage) {
+    s32 side;
+    u8 *position;
+
+    side = 0;
+    position = (u8 *)stage;
+    for (; side < 2; side++, position += 16) {
+        if (stage->fighterPositions[side].vy < -0x8FB && (stage->frames & 7) == 0) {
+            Entity *entity =
+                NEW_ENTITY_OF(St01Debris, St01Debris_initAt, &stage->base, *(VECTOR *)(position + 0xF94));
+
+            if (entity != NULL) {
+                Fight_addStageEntity(&stage->base, entity);
+            }
+        }
+    }
+}
 
 /* Ends the fall event: clears its state and timer and stops its sound, if any. */
 void st01_stopFallEvent(StageNature *stage) {
@@ -575,7 +1065,7 @@ typedef struct St01FallingObject {
     /* 0x90 */ s32 scale;      /* the model matrix's diagonal (func_800D607C): grows by scaleSpeed, up to
                                  * 0xFFF - kind * 0x400 (func_800D652C) */
     /* 0x94 */ s32 scaleSpeed; /* 0x100 - kind * 0x40 at first, then 0xFF */
-    /* 0x98 */ s16 pushSpeed;  /* the pushing fighter's facing * 0xAA (St01FallingObject_touchFighter), slowing by
+    /* 0x98 */ u16 pushSpeed;  /* the pushing fighter's facing * 0xAA (St01FallingObject_touchFighter), slowing by
                                  * 1/32 a step */
     /* 0x9A */ u8 unk9A[0x9C - 0x9A];
     /* 0x9C */ Vec3 force; /* cleared after each step (St01FallingObject_fall); func_800D652C adds vx to the x
@@ -586,7 +1076,7 @@ typedef struct St01FallingObject {
     /* 0xBC */ u8 unkBC[0xC0 - 0xBC];
     /* 0xC0 */ s32 angleZ;     /* rolls by pushSpeed * 4 while pushed */
     /* 0xC4 */ s16 pushMargin; /* 0x200 once pushed: how much farther in x the object may go */
-    /* 0xC6 */ u8 unkC6[0xC8 - 0xC6];
+    /* 0xC6 */ s16 state;
     /* 0xC8 */ Vec3 position;
     /* 0xD4 */ u8 unkD4[0xD8 - 0xD4];
     /* 0xD8 */ s32 angleX; /* rolls towards the front (func_800D652C), 0x100 at first */
@@ -607,26 +1097,6 @@ St01FallingObject *St01FallingObject_init(St01FallingObject *object, StageNature
 static inline Entity *newFallingObject(StageNature *stage, Vec3 *vec) {
     return NEW_ENTITY_OF(St01FallingObject, St01FallingObject_init, stage, stage->scene, vec);
 }
-
-/* A gray particle that starts at a random place and falls (St01Debris_init) or starts around a position
- * (St01Debris_initAt); virtual table ST01_DEBRIS_VTABLE, made by st01_tickFallEvent and func_800D5534. */
-typedef struct St01Debris {
-    /* 0x00 */ Entity entity;
-    /* 0x18 */ Fight *stage; /* a StageNature: its sway moves the anchor */
-    /* 0x1C */ s16 swingShift; /* 4: the swing is the sine shifted by it; spinning, it grows as the particle falls */
-    /* 0x1E */ u16 spinning;   /* a random bit: the swing narrows and the fall speeds up */
-    /* 0x20 */ u32 color;      /* grey, brown once it lands */
-    /* 0x24 */ u16 state;      /* St01Debris_tick: 0 falls, 1 settles back, 2 sinks; then deleted */
-    /* 0x26 */ s16 swing;      /* x off the anchor, from the sine of angle */
-    /* 0x28 */ u16 angle;      /* random, one step a frame */
-    /* 0x2A */ u8 unk2A[0x2C - 0x2A];
-    /* 0x2C */ Vec3 anchor;    /* follows the stage's sway */
-    /* 0x38 */ u8 unk38[0x3C - 0x38];
-    /* 0x3C */ Vec3 position;  /* where it is drawn: the anchor's x plus the swing, its own y and z */
-    /* 0x48 */ s32 fallSpeed;  /* random, 6 to 13 */
-} St01Debris;
-
-St01Debris *St01Debris_init(St01Debris *debris, Fight *stage);
 
 /* The fall event, one state at a time: after 0x400 frames, 20 St01Debris and ST01_SOUND_FALL; once no
  * St01FallingObject is alive, one more St01Debris every 8 frames and an St01FallingObject every 0x40 frames from
@@ -741,7 +1211,43 @@ void st01_readAnimatedCluts(StageNature *stage) {
     StoreImage(&stage->clutRectB, (u_long *)stage->clutsB);
 }
 
-INCLUDE_ASM("st01/nonmatchings/st01", func_800D5A50);
+/* a colour from its red, green and blue levels (five bits each) */
+static inline s32 st01_clutColor(s32 r, s32 g, s32 b) {
+    return r | (g << 5) | (b << 10);
+}
+
+/* Animates the two CLUTs of clutRectA and the five of clutRectB from the sine of the stage's frames: the entries
+ * pick colours between blue and red, one group at 0x10 and one at 0x17. */
+void func_800D5A50(StageNature *stage) {
+    u8 level;
+    u32 color;
+
+    level = (COS_SIN_TABLE[(stage->frames << 6) & 0xFFF].sin >> 9) + 0x10;
+    color = st01_clutColor(level, level >> 2, level >> 1);
+    stage->clutsA[1][0] = color;
+    stage->clutsA[0][13] = color;
+    stage->clutsA[1][1] = st01_clutColor(level >> 2, level, level >> 1);
+    LoadImage(&stage->clutRectA, (u_long *)stage->clutsA);
+    level = (COS_SIN_TABLE[(stage->frames << 6) & 0xFFF].sin >> 9) + 0x17;
+    stage->clutsB[3][15] = color;
+    stage->clutsB[3][1] = color;
+    stage->clutsB[2][7] = color;
+    stage->clutsB[1][3] = color;
+    stage->clutsB[0][15] = color;
+    stage->clutsB[0][7] = color;
+    stage->clutsB[0][9] = st01_clutColor(level, level, level >> 1);
+    stage->clutsB[0][8] = st01_clutColor(level, level >> 1, (level >> 1) >> 2);
+    {
+        s32 r = level >> 2;
+        s32 g = level << 5;
+        s32 b = level << 10;
+        s32 c = r | g | b;
+        stage->clutsB[1][15] = c;
+        stage->clutsB[3][12] = c;
+        stage->clutsB[4][13] = c;
+    }
+    LoadImage(&stage->clutRectB, (u_long *)stage->clutsB);
+}
 
 /* Constructs a StageHit with its damage. */
 StageHit *StageHit_init(StageHit *hit, s32 damage) {
@@ -813,6 +1319,10 @@ void St01FallingObject_destroy(St01FallingObject *fallingObject, s32 flags) {
 
 void func_800D607C(St01FallingObject *object);
 void func_800D67F8(St01FallingObject *object);
+MATRIX *St01FallingObject_getLocalMatrix(St01FallingObject *fallingObject);
+s32 St01FallingObject_getFloorY(St01FallingObject *object, s32 z);
+void St01FallingObject_fall(St01FallingObject *object);
+void func_800D6CA0(St01FallingObject *object, MATRIX *local);
 
 /* St01FallingObject's tick: its two steps, then each fighter it hit is held while its hold frames count down. */
 void St01FallingObject_tick(St01FallingObject *object) {
@@ -835,9 +1345,194 @@ void St01FallingObject_tick(St01FallingObject *object) {
     object->frames++;
 }
 
-INCLUDE_ASM("st01/nonmatchings/st01", func_800D5E84);
+void func_800D5E84(St01FallingObject *object) {
+    MatrixWords m;
+    Vec3 *position = &object->position;
+    u16 scale;
+    s32 random;
+    s32 vx;
+    s32 vy;
+    s32 vz;
 
-INCLUDE_ASM("st01/nonmatchings/st01", func_800D607C);
+    if (object->stage->fallState == 0) {
+        object->kind = (Fight_random(&object->stage->base) & 1) + 1;
+    } else {
+        object->kind = 0;
+    }
+    object->pushes = 0;
+    object->touched[1] = 0;
+    object->touched[0] = 0;
+    object->state = 0;
+    object->force.vx = 0;
+    object->force.vy = 0;
+    object->force.vz = 0;
+    object->forcePad = 0;
+    object->velocity.vx = 0;
+    object->velocity.vy = 0;
+    object->velocity.vz = 0;
+    object->velocityPad = 0;
+    *(s32 *)&object->unkBC[0] = 0;
+    object->angleZ = 0;
+    object->pushMargin = 0;
+    object->angleX = 0;
+    *(s32 *)&object->unkDC[0] = 0;
+    *(s32 *)&object->unkDC[4] = 0;
+    *(s32 *)&object->unkDC[8] = 0;
+    object->scale = 0;
+    object->scaleSpeed = 0x100 - object->kind * 0x40;
+    if (Fight_random(&object->stage->base) & 1) {
+        object->force.vx = (Fight_random(&object->stage->base) & 7) * 2;
+    } else {
+        object->force.vx = -((Fight_random(&object->stage->base) & 7) * 2);
+    }
+    object->force.vz = object->kind + 6;
+    random = Fight_random(&object->stage->base);
+    position->vx = (random % 256) * 4;
+    position->vy = -0x8D8;
+    position->vz = 0x1000;
+    position[1].vx = 0x1000;
+    object->angleX = 0x100;
+    object->pushDirection = 0;
+    object->holdFrames[1] = 0;
+    object->holdFrames[0] = 0;
+    copy32BytesLocal(&m.m, St01FallingObject_getLocalMatrix(object));
+    scale = object->scale;
+    vx = position->vx;
+    vy = position->vy;
+    vz = position->vz;
+    m.words[0] = scale;
+    m.words[1] = 0;
+    m.words[2] = scale;
+    m.words[3] = 0;
+    m.words[4] = scale;
+    m.words[5] = vx;
+    m.words[6] = vy;
+    m.words[7] = vz;
+    func_800D6CA0(object, &m.m);
+    object->sphere.flags.bits.disabled = 1;
+}
+
+/* A puff a falling object leaves (St01ObjectPuff_init, virtual table ST01_OBJECT_PUFF_VTABLE; func_800D607C makes
+ * one every 8 frames of its state 1): St01StepPuff's quad, rising by speed to 0x100 then spreading and fading (the
+ * tick has St01StepPuff_tick's states), placed and scaled by size (the object's kind). */
+typedef struct St01ObjectPuff {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ SVECTOR position; /* the object's, shifted by size and depth */
+    /* 0x20 */ u16 size;         /* the falling object's kind */
+    /* 0x22 */ s16 scale;        /* matrixScale's (St01ObjectPuff_draw): 0x1000 - size * 0x100 */
+    /* 0x24 */ s16 frames;
+    /* 0x26 */ u16 state;
+    /* 0x28 */ u8 brightness;    /* 0x80, quartered each frame while it spreads */
+    /* 0x29 */ u8 pad29;
+    /* 0x2A */ u16 speed;        /* 0x3F..0x42 */
+    /* 0x2C */ s16 rise;         /* how far the top corners are from the position */
+    /* 0x2E */ s16 pad2E;
+    /* 0x30 */ SVECTOR corners[4];
+} St01ObjectPuff;
+
+St01ObjectPuff *St01ObjectPuff_init(St01ObjectPuff *object, Fight *stage, VECTOR pos, u16 size);
+
+void func_800D652C(St01FallingObject *object);
+
+void func_800D607C(St01FallingObject *object) {
+    Vec3 *position = &object->position;
+    s32 *angleX = &object->angleX;
+    s32 offset;
+
+    if (object->state > 0) {
+        func_800D652C(object);
+    }
+    switch (object->state) {
+    case 0:
+        object->state++;
+        break;
+    case 1: {
+        s32 floorY;
+
+        if ((object->frames & 7) == 0) {
+            Entity *entity = NEW_ENTITY_OF(St01ObjectPuff, St01ObjectPuff_init, &object->stage->base,
+                                           *(VECTOR *)&object->position, object->kind);
+            if (entity != NULL) {
+                Fight_addStageEntity(&object->stage->base, entity);
+            }
+        }
+        floorY = St01FallingObject_getFloorY(object, position->vz);
+        if (floorY < position->vy) {
+            position->vy = floorY;
+        }
+        offset = COS_SIN_TABLE[(*angleX << 2) & 0xFFC].sin >> (object->kind + 5);
+        if (offset > 0) {
+            offset = 0;
+        }
+        *(s32 *)&object->unkBC[0] = position->vy + offset;
+        {
+            MatrixWords m;
+            u16 scale;
+            MATRIX *matrix;
+
+            copy32BytesLocal(&m.m, St01FallingObject_getLocalMatrix(object));
+            scale = object->scale;
+            m.words[0] = scale;
+            m.words[1] = 0;
+            m.words[2] = scale;
+            m.words[3] = 0;
+            m.words[4] = scale;
+            m.words[5] = 0;
+            m.words[6] = 0;
+            m.words[7] = 0;
+            matrix = &m.m;
+            if (object->pushDirection != 0) {
+                matrixRotateZ(matrix, object->angleZ);
+            }
+            matrixRotateX(matrix, *angleX);
+            m.m.t[0] = position->vx;
+            m.m.t[1] = *(s32 *)&object->unkBC[0];
+            m.m.t[2] = position->vz;
+            func_800D6CA0(object, matrix);
+        }
+        if (position->vz >= -0x4A6) {
+            break;
+        }
+        position->vy = *(s32 *)&object->unkBC[0];
+        object->state++;
+        /* fall through */
+    }
+    case 2: {
+        MatrixWords m;
+        u16 scale;
+        MATRIX *matrix;
+
+        St01FallingObject_fall(object);
+        copy32BytesLocal(&m.m, St01FallingObject_getLocalMatrix(object));
+        scale = object->scale;
+        m.words[0] = scale;
+        m.words[1] = 0;
+        m.words[2] = scale;
+        m.words[3] = 0;
+        m.words[4] = scale;
+        m.words[5] = 0;
+        m.words[6] = 0;
+        m.words[7] = 0;
+        matrix = &m.m;
+        if (object->pushDirection != 0) {
+            matrixRotateZ(matrix, object->angleZ);
+        }
+        matrixRotateX(matrix, *angleX);
+        m.m.t[0] = position->vx;
+        m.m.t[1] = position->vy;
+        m.m.t[2] = position->vz;
+        func_800D6CA0(object, matrix);
+        if (position->vy < 0x800) {
+            break;
+        }
+        object->state++;
+        /* fall through */
+    }
+    case 3:
+        entityDelete(&object->entity);
+        break;
+    }
+}
 
 /* A point of the floor's profile under the falling objects: the floor's height at a depth. */
 typedef struct St01FloorPoint {
@@ -889,9 +1584,154 @@ void St01FallingObject_fall(St01FallingObject *object) {
     object->position.vy = ((object->position.vy << 8) + step) >> 8;
 }
 
-INCLUDE_ASM("st01/nonmatchings/st01", func_800D652C);
+void func_800D652C(St01FallingObject *object) {
+    Vec3 *position = &object->position;
+    s32 *angleX = &object->angleX;
+    s32 moved = 0;
 
-INCLUDE_ASM("st01/nonmatchings/st01", func_800D67F8);
+    if (object->pushDirection != 0) {
+        u16 speed = object->pushSpeed;
+
+        object->pushMargin = 0x200;
+        object->angleZ += (s16)speed * 4;
+        object->position.vx += (s16)speed;
+        object->pushSpeed = speed - ((s16)speed >> 5);
+        if (object->position.vx < -(object->kind << 7) - 0x680) {
+            moved = 1;
+            object->position.vx = -(object->kind << 7) - 0x680;
+        }
+        if (object->position.vx > (object->kind << 7) + (0x440 + object->pushMargin)) {
+            moved = 1;
+            object->position.vx = (object->kind << 7) + (0x440 + object->pushMargin);
+        }
+        if (moved != 0) {
+            object->pushDirection = 0;
+            object->force.vx = 0;
+        }
+    } else {
+        u16 kind = object->kind;
+
+        object->position.vx += object->force.vx;
+        if (object->scale < (0xC00 >> (kind << 1))) {
+            s32 force = object->force.vz << 2;
+
+            if (kind != 2) {
+                object->position.vy += force - (kind << 6);
+                object->position.vz -= force - (object->kind << 6);
+            } else {
+                object->position.vy += force >> 4;
+                object->position.vz -= force >> 4;
+            }
+            moved = force;
+            *angleX += moved << 1;
+        } else {
+            s32 angle = object->position.vz;
+
+            if (angle < 0x59) {
+                angle = (object->force.vz << 3) + ((angle + 0x59) >> 5);
+            } else {
+                angle = object->force.vz << 3;
+            }
+            angle += object->kind << 3;
+            if (angle < 0x20) {
+                angle = 0x20;
+            }
+            if (object->kind != 2) {
+                if (kind) {
+                    position->vy += angle;
+                    position->vz -= angle;
+                } else {
+                    position->vy += angle;
+                    position->vz -= angle;
+                }
+            } else {
+                position->vy += angle >> 1;
+                position->vz -= angle >> 1;
+            }
+            *angleX += angle;
+            if (object->kind == 2) {
+                *angleX += 0x10;
+            }
+        }
+    }
+    *angleX &= 0xFFF;
+    if (position->vx < -(object->kind << 7) - (0x480 + object->pushMargin)) {
+        position->vx = -(object->kind << 7) - (0x480 + object->pushMargin);
+    }
+    if (position->vx > (object->kind << 7) + (0x440 + object->pushMargin)) {
+        position->vx = (object->kind << 7) + (0x440 + object->pushMargin);
+    }
+    object->scale += object->scaleSpeed >> ((object->kind >> 1) + 2);
+    if (++object->scaleSpeed >= 0x100) {
+        object->scaleSpeed = 0xFF;
+    }
+    if (object->scale > (0xFFF - (object->kind << 10))) {
+        object->scale = 0xFFF - (object->kind << 10);
+    }
+}
+
+void St01FallingObject_touchFighter(St01FallingObject *object, s32 side);
+
+/* A falling object participates in collisions only within the arena's depth range. When its sphere is touched,
+ * check each fighter against the sphere plus 0x80. The match depends on adding the fighterPositions base
+ * after the side offset, as in St01Flyer_tick. */
+void func_800D67F8(St01FallingObject *object) {
+    Vec3 center;
+    VECTOR vec;
+    s32 radius;
+    s32 touched;
+    s32 side;
+
+    if ((u32)(object->position.vz + 0x200) >= 0x481) {
+        if (object->unk8E == 0) {
+            ListNode *link = &object->sphere.link;
+
+            object->sphere.flags.bits.disabled = 1;
+            object->sphere.link.next->prev = object->sphere.link.prev;
+            link->prev->next = object->sphere.link.next;
+            object->sphere.link.next = link;
+            object->sphere.link.prev = link;
+            object->unk8E = 1;
+        }
+    } else {
+        if (object->unk8E != 0) {
+            Fight_addStageShape(&object->stage->base, &object->sphere.link);
+            object->unk8E = 0;
+            object->sphere.flags.bits.disabled = 0;
+        }
+        touched = object->sphere.flags.bits.touched;
+        center.vz = 0;
+        center.vx = object->position.vx;
+        center.vy = object->position.vy;
+        object->sphere.position.vz = 0;
+        object->sphere.position.vx = center.vx;
+        object->sphere.position.vy = center.vy;
+        radius = 0x280 - (object->kind << 7);
+        object->sphere.radius = radius;
+        if (touched) {
+            for (side = 0; side < 2; side++) {
+                VECTOR *position = (VECTOR *)(side * sizeof(VECTOR) + (u32)object->stage);
+                position = (VECTOR *)((u8 *)position + offsetof(StageNature, fighterPositions));
+                s32 cx = center.vx;
+                s32 cy = center.vy;
+                s32 cz = center.vz;
+                s32 fx = position->vx;
+                s32 fy = position->vy;
+                s32 fz = position->vz;
+
+                cx -= fx;
+                cy -= fy;
+                cz -= fz;
+                vec.vx = cx;
+                vec.vy = cy;
+                vec.vz = cz;
+                if (vecGetLength(&vec) < radius + 0x80 && object->touched[side] == 0) {
+                    St01FallingObject_touchFighter(object, side);
+                }
+            }
+        }
+    }
+}
 
 /* Hits fighter at velocity: 0x2D80 damage for an object of kind 1, half of it for the others. The match depends on
  * this helper: the game takes &velocity once, before the kind test. */
@@ -980,29 +1820,17 @@ MATRIX *St01FallingObject_getLocalMatrix(St01FallingObject *fallingObject) {
     return &fallingObject->mesh->object.transform.local.m;
 }
 
-/* Not matched yet. Clears a word of the mesh's node (when it has one) and copies a MATRIX (32 bytes) into the one
- * 0x24 further on as two block moves of four loads then four stores, which GCC 2.95.2 does not emit (see
- * engine/gfx/camera.c). func_800D636C of st09 has the same body. */
-INCLUDE_ASM("st01/nonmatchings/st01", func_800D6CA0);
-
-/* Where StageNature_startRound puts one St01PulseSquare (a 16-byte entry of its table, passed by value). */
-typedef struct St01PulseSquarePlace {
-    /* 0x00 */ s32 x;
-    /* 0x04 */ s32 size; /* the grid's side */
-    /* 0x08 */ s32 z;
-    /* 0x0C */ s32 shade; /* the grey of its colour */
-} St01PulseSquarePlace;
-
-/* A square of the floor whose grey pulses (St01PulseSquare_init, virtual table ST01_PULSE_SQUARE_VTABLE): a 2 by 2
- * grid of quads with one grey colour. */
-typedef struct St01PulseSquare {
-    /* 0x00 */ Entity entity;
-    /* 0x18 */ u32 color;
-    /* 0x1C */ u16 angle;
-    /* 0x20 */ GridVertex grid[3][3]; /* the quads' corners: (x + column * size / 2, 0x80, z + row * size / 2) */
-    /* 0x68 */ Vec3 position;
-    /* 0x74 */ s32 shade;
-} St01PulseSquare; /* size 0x78 (StageNature_startRound's allocation) */
+/* Clears a word of the mesh's node (when it has one) and copies a MATRIX (32 bytes) into the one 0x24 further on
+ * (copy32BytesFixedLow). func_800D636C of st09 has the same body. */
+void func_800D6CA0(St01FallingObject *object, MATRIX *local) {
+    Mesh *mesh = object->mesh;
+    Transform *transform = NULL;
+    if (mesh != NULL) {
+        transform = &mesh->object.transform;
+    }
+    transform->valid = 0;
+    copy32BytesFixedLow(&transform->local, local);
+}
 
 /* St01PulseSquare's constructor: the grid's corners at the place (the owner and the index StageNature_startRound
  * passes are not kept), the grey colour. The match depends on `step * row` in that operand order (the game's
@@ -1056,18 +1884,63 @@ void St01PulseSquare_tick(St01PulseSquare *object) {
     object->angle += 0x20;
 }
 
-void St01PulseSquare_draw(St01PulseSquare *object, Camera *camera);
-INCLUDE_ASM("st01/nonmatchings/st01", St01PulseSquare_draw);
+/* Loads the rotation and the translation of the MATRIX m into the GTE's control registers 0-7, four words at a
+ * time through four temporaries shared by both halves, as gte_setMatrix does, with a memory clobber on each half
+ * (so shape.flags written before the load is read again after it) and in-out operands in the second half (so m
+ * is not given the temporaries' registers: declared r3 first, they get the game's $a1, $a0, $v1, $v0 and m $a2). */
+#define gte_loadViewMatrix(m) {                                              \
+    long r3, r2, r1, r0;                                                     \
+    __asm__ volatile(                                                        \
+        "lw %0, 0(%4)\n\tlw %1, 4(%4)\n\tlw %2, 8(%4)\n\tlw %3, 12(%4)\n\t"  \
+        "ctc2 %0, $0\n\tctc2 %1, $1\n\tctc2 %2, $2\n\tctc2 %3, $3"           \
+        : "=r"(r0), "=r"(r1), "=r"(r2), "=r"(r3) : "r"(m) : "memory");       \
+    __asm__ volatile(                                                        \
+        "lw %0, 16(%4)\n\tlw %1, 20(%4)\n\tlw %2, 24(%4)\n\tlw %3, 28(%4)\n\t" \
+        "ctc2 %0, $4\n\tctc2 %1, $5\n\tctc2 %2, $6\n\tctc2 %3, $7"           \
+        : "+r"(r0), "+r"(r1), "+r"(r2), "+r"(r3) : "r"(m) : "memory");       \
+}
 
-/* A 3 by 9 grid of points around a position, with a pulsing level (St01PulseGrid_init, virtual table
- * ST01_PULSE_GRID_VTABLE). */
-typedef struct St01PulseGrid {
-    /* 0x00 */ Entity entity;
-    /* 0x18 */ u16 phase;
-    /* 0x1A */ u16 level; /* 0x80 at first */
-    /* 0x1C */ GridVertex points[3][9]; /* position + (column * 0x100, row * 0xC0, 0) */
-    /* 0xF4 */ VECTOR position;
-} St01PulseGrid; /* size 0x104 (StageNature_startRound's allocation) */
+/* Draws the square's 2 by 2 quads: the 8-wide cells of its grid at (u column * 8, v 0xD0 + row * 8) in its color,
+ * from texture page 0x38 and CLUT 0x7FE0, semi-transparent. The match depends on the view matrix in a local with
+ * shape.flags and the GTE load in a do { } while (0) block (the loop note gives the four temporaries their
+ * registers and keeps the view matrix in $a2), and on the row counter cleared before the shape's fields are set. */
+void St01PulseSquare_draw(St01PulseSquare *object, Camera *camera) {
+    PolyFT4Shape shape;
+    u16 u;
+    u16 v;
+    s32 row;
+    s32 column;
+    MATRIX *view = SCRATCH_VIEW_MATRIX;
+
+    do {
+        shape.flags = 0;
+        gte_loadViewMatrix(view);
+    } while (0);
+    row = 0;
+    shape.tpage = 0x38;
+    shape.flags = (shape.flags & ~SPRITE_ABR_MASK) | SPRITE_SEMI_TRANS | 1;
+    shape.clut = 0x7FE0;
+    for (row = 0; row < 2; row++) {
+        v = row * 8 + 0xD0;
+        for (column = 0; column < 2; column++) {
+            u = column * 8;
+            shape.corners[0] = (SVECTOR *)&object->grid[row][column];
+            shape.corners[1] = (SVECTOR *)&object->grid[row][column + 1];
+            shape.corners[2] = (SVECTOR *)&object->grid[row + 1][column];
+            shape.corners[3] = (SVECTOR *)&object->grid[row + 1][column + 1];
+            shape.color = object->color;
+            UV_BYTES(shape.uv0)[0] = u;
+            UV_BYTES(shape.uv0)[1] = v;
+            UV_BYTES(shape.uv1)[0] = u + 7;
+            UV_BYTES(shape.uv1)[1] = v;
+            UV_BYTES(shape.uv2)[0] = u;
+            UV_BYTES(shape.uv2)[1] = v + 7;
+            UV_BYTES(shape.uv3)[0] = u + 7;
+            UV_BYTES(shape.uv3)[1] = v + 7;
+            PRIM_BUFFER_FREE = (u8 *)buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift);
+        }
+    }
+}
 
 /* St01PulseGrid's constructor: the grid's points from the VECTOR's position (the owner is not kept). */
 St01PulseGrid *St01PulseGrid_init(St01PulseGrid *grid, Fight *owner, VECTOR position) {
@@ -1106,21 +1979,47 @@ void St01PulseGrid_tick(St01PulseGrid *grid) {
     grid->phase++;
 }
 
-void St01PulseGrid_draw(St01PulseGrid *object, Camera *camera);
-INCLUDE_ASM("st01/nonmatchings/st01", St01PulseGrid_draw);
+/* Draws the grid as 2 by 8 quads: the 2-wide cells (u column * 2, v 0xD0 + row * 8, 8 tall) in level | level << 8 |
+ * (level - 10) << 16, from texture page 0x38 and CLUT 0x7FE0, semi-transparent. The match depends on the view
+ * matrix in a local with shape.flags and the GTE load in a do { } while (0) block, and on the row counter cleared
+ * before the shape's fields are set. */
+void St01PulseGrid_draw(St01PulseGrid *object, Camera *camera) {
+    PolyFT4Shape shape;
+    u16 u;
+    u16 v;
+    s32 row;
+    s32 column;
+    MATRIX *view = SCRATCH_VIEW_MATRIX;
 
-/* A grey quad that hovers in a figure eight around a position and flickers (St01HoverQuad_init, virtual table
- * ST01_HOVER_QUAD_VTABLE). */
-typedef struct St01HoverQuad {
-    /* 0x00 */ Entity entity;
-    /* 0x18 */ u16 phase;     /* a random start; the tick steps it, the draw turns it into the offsets */
-    /* 0x1A */ s16 amplitude; /* the offsets' scale */
-    /* 0x1C */ s16 unk1C;
-    /* 0x1E */ u8 pad1E[2];
-    /* 0x20 */ u32 color; /* 0x808080 at first; the tick sets a grey level from the phase's sine */
-    /* 0x24 */ Vec3 position;
-    /* 0x30 */ u8 unk30[4];
-} St01HoverQuad;
+    do {
+        shape.flags = 0;
+        gte_loadViewMatrix(view);
+    } while (0);
+    row = 0;
+    shape.tpage = 0x38;
+    shape.flags = (shape.flags & ~SPRITE_ABR_MASK) | SPRITE_SEMI_TRANS | 1;
+    shape.clut = 0x7FE0;
+    for (row = 0; row < 2; row++) {
+        v = row * 8 + 0xD0;
+        for (column = 0; column < 8; column++) {
+            u = column * 2;
+            shape.corners[0] = (SVECTOR *)&object->points[row][column];
+            shape.corners[1] = (SVECTOR *)&object->points[row][column + 1];
+            shape.corners[2] = (SVECTOR *)&object->points[row + 1][column];
+            shape.corners[3] = (SVECTOR *)&object->points[row + 1][column + 1];
+            UV_BYTES(shape.uv0)[0] = u;
+            UV_BYTES(shape.uv0)[1] = v;
+            UV_BYTES(shape.uv1)[0] = u + 1;
+            UV_BYTES(shape.uv1)[1] = v;
+            UV_BYTES(shape.uv2)[0] = u;
+            UV_BYTES(shape.uv2)[1] = v + 7;
+            UV_BYTES(shape.uv3)[0] = u + 1;
+            UV_BYTES(shape.uv3)[1] = v + 7;
+            shape.color = object->level | (object->level << 8) | ((object->level - 10) << 16);
+            PRIM_BUFFER_FREE = (u8 *)buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift);
+        }
+    }
+}
 
 /* St01HoverQuad's constructor: the VECTOR's three components are the position and its pad the amplitude. */
 St01HoverQuad *St01HoverQuad_init(St01HoverQuad *quad, Fight *owner, VECTOR position) {
@@ -1160,22 +2059,59 @@ void St01HoverQuad_tick(St01HoverQuad *quad) {
     quad->phase++;
 }
 
-void St01HoverQuad_draw(St01HoverQuad *object, Camera *camera);
-INCLUDE_ASM("st01/nonmatchings/st01", St01HoverQuad_draw);
+#define st01_keep3(a, b, c) __asm__ volatile("" : : "r"(a), "r"(b), "r"(c))
 
-/* Eight grey quads that rise over a position and fade (St01RisingQuads_init, virtual table
- * ST01_RISING_QUADS_VTABLE; StageNature_startRound makes one). */
-typedef struct St01RisingQuads {
-    /* 0x00 */ Entity entity;
-    /* 0x18 */ Fight *owner;
-    /* 0x1C */ u16 frames;
-    /* 0x1E */ u8 pad1E[2];
-    /* 0x20 */ Vec3 position;
-    /* 0x2C */ u8 unk2C[4];
-    /* 0x30 */ u8 shades[8]; /* by quad: its grey level, 0x80 when it starts */
-    /* 0x38 */ GridVertex quads[8]; /* by quad: vx a random x offset from the position, vy the height above it (rises
-                                      * from 0 towards 0xF9, starts again at 0xC8), vz the position's z */
-} St01RisingQuads; /* size 0x78 */
+/* Draw a 64 by 64 quad in world coordinates, with the y and z offset cycling twice as fast as x. The match
+ * depends on keeping the flags, view matrix pointer and CLUT in registers through the CLUT store. */
+void St01HoverQuad_draw(St01HoverQuad *object, Camera *camera) {
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    s16 swayX;
+    s16 swayY;
+    s16 x;
+    s16 y;
+    s16 z;
+    s32 amplitude = object->amplitude;
+    MATRIX *view;
+    u16 clut;
+    s32 flags;
+
+    swayX = (COS_SIN_TABLE[(object->phase * 8) & 0xFFF].sin >> 2) * amplitude;
+    swayY = (COS_SIN_TABLE[(object->phase * 16) & 0xFFF].sin >> 2) * amplitude;
+    view = SCRATCH_VIEW_MATRIX;
+    gte_loadViewMatrix(view);
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    UV_BYTES(shape.uv0)[0] = 0xE0;
+    UV_BYTES(shape.uv0)[1] = 0x30;
+    UV_BYTES(shape.uv1)[0] = 0xEF;
+    UV_BYTES(shape.uv1)[1] = 0x30;
+    UV_BYTES(shape.uv2)[0] = 0xE0;
+    UV_BYTES(shape.uv2)[1] = 0x3F;
+    UV_BYTES(shape.uv3)[0] = 0xEF;
+    UV_BYTES(shape.uv3)[1] = 0x3F;
+    shape.tpage = 0x28;
+    clut = 0x3DE0;
+    flags = SPRITE_SEMI_TRANS | 1;
+    shape.clut = clut;
+    st01_keep3(flags, view, clut);
+    shape.flags = flags;
+
+    x = swayX + object->position.vx;
+    y = swayY + object->position.vy;
+    z = swayY + object->position.vz;
+    corners[0].vx = corners[2].vx = x - 0x20;
+    corners[1].vx = corners[3].vx = x + 0x20;
+    corners[0].vy = corners[1].vy = y - 0x20;
+    corners[2].vy = corners[3].vy = y + 0x20;
+    corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = z;
+    shape.color = object->color;
+    PRIM_BUFFER_FREE = (u8 *)buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift);
+}
+
+#undef st01_keep3
 
 /* St01RisingQuads's constructor: the VECTOR's position, and each quad at a random x and height. */
 St01RisingQuads *St01RisingQuads_init(St01RisingQuads *risingQuads, Fight *owner, VECTOR position) {
@@ -1232,20 +2168,51 @@ void St01RisingQuads_tick(St01RisingQuads *risingQuads) {
 }
 
 void St01RisingQuads_draw(St01RisingQuads *object, Camera *camera);
-INCLUDE_ASM("st01/nonmatchings/st01", St01RisingQuads_draw);
+void St01RisingQuads_draw(St01RisingQuads *object, Camera *camera) {
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    s32 i;
 
-/* Four quads at a side's feet (St01FootQuads_init, virtual table ST01_FOOT_QUADS_VTABLE; StageNature_startRound
- * makes one per side): around the fighter at random offsets, dark once it leaves the floor. */
-typedef struct St01FootQuads {
-    /* 0x00 */ Entity entity;
-    /* 0x18 */ StageNature *stage;
-    /* 0x1C */ u16 side;
-    /* 0x1E */ u16 frames;
-    /* 0x20 */ Vec3 position;     /* the side's fighter's, followed every tick */
-    /* 0x2C */ u8 unk2C[0x30 - 0x2C];
-    /* 0x30 */ u8 shades[4];      /* 0x80 at first */
-    /* 0x34 */ GridVertex quads[4]; /* offsets: x -0x40 to 0x3F, y 0 to 0x1F, z 0 to 0xFF */
-} St01FootQuads;
+    shape.flags = 0;
+    if (cameraIsSphereVisible(camera, (VECTOR *)&object->position, 0x87)) {
+        gte_loadRotTrans(SCRATCH_VIEW_MATRIX);
+        UV_BYTES(shape.uv0)[0] = 0;
+        UV_BYTES(shape.uv0)[1] = 0x10;
+        UV_BYTES(shape.uv1)[0] = 0x3F;
+        UV_BYTES(shape.uv1)[1] = 0x10;
+        UV_BYTES(shape.uv2)[0] = 0;
+        UV_BYTES(shape.uv2)[1] = 0x4F;
+        UV_BYTES(shape.uv3)[0] = 0x3F;
+        UV_BYTES(shape.uv3)[1] = 0x4F;
+        shape.tpage = 0x28;
+        shape.clut = 0x3F20;
+        shape.flags = (shape.flags & ~SPRITE_ABR_MASK) | SPRITE_SEMI_TRANS | 1;
+        i = 0;
+        u8 *shades = object->shades;
+        for (; i < 8; i++) {
+            s16 h;
+            s16 x;
+            s16 y;
+            u8 grey;
+
+            grey = shades[i];
+            shape.corners[0] = &corners[0];
+            shape.corners[1] = &corners[1];
+            shape.corners[2] = &corners[2];
+            shape.corners[3] = &corners[3];
+            h = ((s16)object->quads[i].vy >> 1) + 0x80;
+            y = object->position.vy - object->quads[i].vy;
+            x = object->quads[i].vx + object->position.vx;
+            corners[0].vx = corners[2].vx = x - h;
+            corners[1].vx = corners[3].vx = x + h;
+            corners[0].vy = corners[1].vy = y - h;
+            corners[2].vy = corners[3].vy = y + h;
+            corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = object->quads[i].vz;
+            shape.color = grey | (grey << 8) | (grey << 16);
+            PRIM_BUFFER_FREE = (u8 *)buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift);
+        }
+    }
+}
 
 /* Copies a position into a St01FootQuads, the three words read before any store (as vecCopy). */
 static inline void footQuadsSetPosition(St01FootQuads *object, VECTOR *position) {
@@ -1313,8 +2280,60 @@ void St01FootQuads_tick(St01FootQuads *object) {
     object->frames++;
 }
 
-void St01FootQuads_draw(St01FootQuads *object, Camera *camera);
-INCLUDE_ASM("st01/nonmatchings/st01", St01FootQuads_draw);
+/* Draws the side's four quads while their shade is not 0: each 0x80-wide quad around its vertex at the side's
+ * position, darkened by its shade, from texture page 0x68 and CLUT 0x3F20, semi-transparent with ABR. The match
+ * depends on the view matrix in a local with shape.flags and the GTE load in a do { } while (0) block, and on the
+ * loop counter cleared before the shape's fields are set. */
+void St01FootQuads_draw(St01FootQuads *object, Camera *camera) {
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    s32 h;
+    s16 x;
+    s16 y;
+    s16 z;
+    s32 i;
+    u8 grey;
+    MATRIX *view = SCRATCH_VIEW_MATRIX;
+
+    do {
+        shape.flags = 0;
+        gte_loadViewMatrix(view);
+    } while (0);
+    i = 0;
+    UV_BYTES(shape.uv0)[0] = 0;
+    UV_BYTES(shape.uv0)[1] = 0x10;
+    UV_BYTES(shape.uv1)[0] = 0x3F;
+    UV_BYTES(shape.uv1)[1] = 0x10;
+    UV_BYTES(shape.uv2)[0] = 0;
+    UV_BYTES(shape.uv2)[1] = 0x4F;
+    UV_BYTES(shape.uv3)[0] = 0x3F;
+    UV_BYTES(shape.uv3)[1] = 0x4F;
+    shape.tpage = 0x68;
+    shape.clut = 0x3F20;
+    shape.flags |= SPRITE_SEMI_TRANS | SPRITE_ABR_MASK;
+    for (i = 0; i < 4; i++) {
+        if (object->shades[i] == 0) {
+            continue;
+        }
+        shape.corners[0] = &corners[0];
+        shape.corners[1] = &corners[1];
+        shape.corners[2] = &corners[2];
+        shape.corners[3] = &corners[3];
+        h = ((s16)object->quads[i].vy >> 2) + 0x40;
+        x = object->quads[i].vx + object->position.vx;
+        y = (s16)object->quads[i].vy;
+        z = -object->quads[i].vz + 0x40;
+        corners[0].vx = corners[2].vx = x - h - 0x40;
+        corners[1].vx = corners[3].vx = x + h + 0x40;
+        corners[0].vy = corners[1].vy = y + 0x40;
+        corners[2].vy = corners[3].vy = y;
+        corners[0].vz = corners[1].vz = z - h;
+        corners[2].vz = corners[3].vz = z + h;
+        grey = object->shades[i];
+        shape.color = grey | (grey << 8) | (grey << 16);
+        PRIM_BUFFER_FREE = (u8 *)buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift);
+    }
+}
 
 /* Constructs a particle of the stage at a random x (-0x800 to 0x7FF) and z (0 to 0x3FF), at y -0xD00. */
 St01Debris *St01Debris_init(St01Debris *debris, Fight *stage) {
@@ -1334,9 +2353,9 @@ St01Debris *St01Debris_init(St01Debris *debris, Fight *stage) {
 }
 
 /* St01Debris_init with the place given: x and z around it (x - 0xFF + 0..0x1FF, z - 0x80 + 0..0xFF) and y as it
- * is. The position is passed by value (debris, stage, then x and y in $a2 and $a3 and z on the stack): that is why the
- * game reloads them from the stack after each Fight_random call. */
-St01Debris *St01Debris_initAt(St01Debris *debris, Fight *stage, Vec3 pos) {
+ * is. The position is a VECTOR passed by value (debris, stage, then x and y in $a2 and $a3 and z and the pad on the
+ * stack): that is why the game reloads them from the stack after each Fight_random call. */
+St01Debris *St01Debris_initAt(St01Debris *debris, Fight *stage, VECTOR pos) {
     entityInit(&debris->entity, 0);
     debris->entity.vtable = &ST01_DEBRIS_VTABLE.entries;
     debris->stage = stage;
@@ -1422,8 +2441,64 @@ void St01Debris_tick(St01Debris *debris, Fight *stage) {
 VramPoint ST01_DEBRIS_PICTURES[2] = { { 0x200, 0 }, { 0x200, 0 } };
 VramPoint ST01_DEBRIS_CLUTS[2] = { { 0x200, 0xFF }, { 0x200, 0xFF } };
 
-void St01Debris_draw(St01Debris *object, Camera *camera);
-INCLUDE_ASM("st01/nonmatchings/st01", St01Debris_draw);
+/* Copies v into a matrix's translation, the three words read before any is stored. */
+static inline void st01_setTranslation(long *t, Vec3 *v) {
+    s32 x = v->vx;
+    s32 y = v->vy;
+    s32 z = v->vz;
+
+    t[0] = x;
+    t[1] = y;
+    t[2] = z;
+}
+
+/* Draws St01Debris's quad at its position when a sphere of radius 0xB4 is in view: the 0x40 square rotated by
+ * its swing about z, its picture from ST01_DEBRIS_PICTURES and CLUT from ST01_DEBRIS_CLUTS. */
+void St01Debris_draw(St01Debris *object, Camera *camera) {
+    SVECTOR corners[4];
+    MatrixWords m;
+    PolyFT4Shape shape;
+    u16 u;
+    u16 v;
+
+    if (cameraIsSphereVisible(camera, (VECTOR *)&object->position, 0xB4)) {
+        u = ((u16)ST01_DEBRIS_PICTURES[0].x - 0x200) * 4;
+        v = (u16)ST01_DEBRIS_PICTURES[0].y;
+        corners[0].vx = corners[2].vx = -0x20;
+        corners[1].vx = corners[3].vx = 0x20;
+        corners[0].vy = corners[1].vy = -0x20;
+        corners[2].vy = corners[3].vy = 0x20;
+        corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = object->position.vz;
+        m.words[0] = 0x1000;
+        m.words[1] = 0;
+        m.words[2] = 0x1000;
+        m.words[3] = 0;
+        m.words[4] = 0x1000;
+        m.words[5] = 0;
+        m.words[6] = 0;
+        m.words[7] = 0;
+        matrixSetRotationZ(&m.m, -object->swing);
+        st01_setTranslation(m.m.t, &object->position);
+        setModelMatrix(&m.m);
+        shape.flags = 0;
+        shape.corners[0] = &corners[0];
+        shape.corners[1] = &corners[1];
+        shape.corners[2] = &corners[2];
+        shape.corners[3] = &corners[3];
+        UV_BYTES(shape.uv0)[0] = u;
+        UV_BYTES(shape.uv0)[1] = v;
+        UV_BYTES(shape.uv1)[0] = u + 0xF;
+        UV_BYTES(shape.uv1)[1] = v;
+        UV_BYTES(shape.uv2)[0] = u;
+        UV_BYTES(shape.uv2)[1] = v + 0xF;
+        UV_BYTES(shape.uv3)[0] = u + 0xF;
+        UV_BYTES(shape.uv3)[1] = v + 0xF;
+        shape.color = object->color;
+        shape.tpage = 8;
+        shape.clut = getClut(ST01_DEBRIS_CLUTS[0].x, (u16)ST01_DEBRIS_CLUTS[0].y);
+        PRIM_BUFFER_FREE = (u8 *)buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift);
+    }
+}
 
 /* By character: 1 or 0, the peak of its step puffs is 0x80 or 0x100. */
 s32 ST01_STEP_PUFF_LOW_PEAKS[24] = { 1, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0 };
@@ -1511,18 +2586,75 @@ void St01StepPuff_tick(St01StepPuff *object) {
     object->frames++;
 }
 
-/* A place in video memory, a halfword per coordinate. */
+/* A place in video memory, a halfword per coordinate: a picture's x is read unsigned (the u the texture's cell
+ * starts at) and its y signed. */
 typedef struct ShortVramPoint {
-    /* 0x0 */ s16 x;
+    /* 0x0 */ u16 x;
     /* 0x2 */ s16 y;
 } ShortVramPoint;
 
+/* A CLUT's place, both coordinates unsigned (getClut). */
+typedef struct ShortVramClut {
+    /* 0x0 */ u16 x;
+    /* 0x2 */ u16 y;
+} ShortVramClut;
+
 /* Where St01StepPuff's three pictures and their CLUTs are in video memory. */
 ShortVramPoint ST01_STEP_PUFF_PICTURES[3] = { { 0x220, 0x10 }, { 0x210, 0x10 }, { 0x200, 0x10 } };
-ShortVramPoint ST01_STEP_PUFF_CLUTS[3] = { { 0x200, 0xFD }, { 0x200, 0xFE }, { 0x200, 0xFC } };
+ShortVramClut ST01_STEP_PUFF_CLUTS[3] = { { 0x200, 0xFD }, { 0x200, 0xFE }, { 0x200, 0xFC } };
 
 void St01StepPuff_draw(St01StepPuff *object, Camera *camera);
-INCLUDE_ASM("st01/nonmatchings/st01", St01StepPuff_draw);
+
+/* Draws the puff's quad while it lives (its states 0 and 1): the 0x100-wide square of its corners at its position,
+ * the picture its rise picks of the three and the CLUT there, grey by half its brightness. The match depends on
+ * the uv and the picture's x held in halfwords (the game narrows u to 16 bits) and on u computed before the grey
+ * (the game keeps u in $a1 and the grey in $v0). */
+void St01StepPuff_draw(St01StepPuff *object, Camera *camera) {
+    MatrixWords m;
+    PolyFT4Shape shape;
+    s32 index;
+    s16 u;
+    s16 v;
+    u8 grey;
+
+    if (object->state >= 2) {
+        return;
+    }
+    m.words[0] = ONE;
+    m.words[1] = 0;
+    m.words[2] = ONE;
+    m.words[3] = 0;
+    m.words[4] = ONE;
+    m.m.t[0] = object->position.vx;
+    m.m.t[1] = object->position.vy;
+    m.m.t[2] = object->position.vz;
+    setModelMatrix(&m.m);
+    shape.flags = 0;
+    index = (object->peak - object->rise) / object->peak;
+    if (index < 0) {
+        index = 0;
+    }
+    shape.corners[0] = &object->corners[0];
+    shape.corners[1] = &object->corners[1];
+    shape.corners[2] = &object->corners[2];
+    shape.corners[3] = &object->corners[3];
+    shape.tpage = 0x28;
+    shape.flags = SPRITE_SEMI_TRANS | 1;
+    u = (ST01_STEP_PUFF_PICTURES[index].x - 0x200) * 4;
+    grey = object->brightness >> 1;
+    shape.color = grey | (grey << 8) | (grey << 16);
+    v = ST01_STEP_PUFF_PICTURES[index].y;
+    UV_BYTES(shape.uv0)[0] = u;
+    UV_BYTES(shape.uv0)[1] = v;
+    UV_BYTES(shape.uv1)[0] = u + 0x3F;
+    UV_BYTES(shape.uv1)[1] = v;
+    UV_BYTES(shape.uv2)[0] = u;
+    UV_BYTES(shape.uv2)[1] = v + 0x3F;
+    UV_BYTES(shape.uv3)[0] = u + 0x3F;
+    UV_BYTES(shape.uv3)[1] = v + 0x3F;
+    shape.clut = getClut(ST01_STEP_PUFF_CLUTS[index].x, ST01_STEP_PUFF_CLUTS[index].y);
+    PRIM_BUFFER_FREE = (u8 *)buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift);
+}
 
 /* By character: the ST01_PICTURES entry St01CharacterPicture shows for it (-1: none). */
 extern const s32 ST01_CHARACTER_PICTURES[];
@@ -1531,25 +2663,6 @@ const s32 ST01_CHARACTER_PICTURES[24] = {
     -1, 1, 9, 2, 8, 8, 7, 2,
     5, 3, 7, 4, 5, 0, -1, -1,
 };
-
-/* A picture of each side's character in turn (St01CharacterPicture_init, virtual table
- * ST01_CHARACTER_PICTURE_VTABLE): a quad showing ST01_PICTURES[picture] that takes the two sides' pictures in turn
- * (count & 1) and is not drawn while its picture is -1; St01CharacterPicture_tick opens and shuts it about y -0x29B
- * at random. */
-typedef struct St01CharacterPicture {
-    /* 0x00 */ Entity entity;
-    /* 0x18 */ u8 unk18[0x28 - 0x18];
-    /* 0x28 */ s16 sidePictures[2]; /* ST01_CHARACTER_PICTURES of each side's character */
-    /* 0x2C */ s16 picture;         /* sidePictures[count & 1]; -1: not drawn */
-    /* 0x2E */ u16 wait;            /* the frames a state waits, random */
-    /* 0x30 */ u16 count;
-    /* 0x32 */ u16 frames;
-    /* 0x34 */ u16 stateFrames;
-    /* 0x36 */ u16 state;
-    /* 0x38 */ u8 unk38[0x3A - 0x38];
-    /* 0x3A */ s16 opening; /* 0x102 while open; the corners stand a third of it above and below y -0x29B */
-    /* 0x3C */ SVECTOR corners[4];
-} St01CharacterPicture; /* size 0x5C */
 
 /* St01CharacterPicture's constructor: each side's picture from its character, its corners (a quad at x 0x9DE..0xAA8
  * slanting from z 0x297 to 0x25D, y -0x29B), the rest cleared and a random first wait below 0x20. */
@@ -1618,7 +2731,9 @@ void St01CharacterPicture_tick(St01CharacterPicture *object, Fight *stage) {
     object->corners[2].vy = object->corners[3].vy = object->opening / 3 - 0x29B;
 }
 
-INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3A9C);
+/* The center of the sphere used to test the character picture's visibility. */
+extern const VECTOR D_800D3A9C = { 0xA43, -0x29B, 0x22E, 0x1000 };
+
 /* A picture of St01CharacterPicture: its texture page, its place (u, v) in the page and its CLUT. */
 typedef struct St01Picture {
     /* 0x00 */ VramPoint page;
@@ -1633,21 +2748,51 @@ St01Picture ST01_PICTURES[2] = {
 };
 
 void St01CharacterPicture_draw(St01CharacterPicture *object, Camera *camera);
-INCLUDE_ASM("st01/nonmatchings/st01", St01CharacterPicture_draw);
+void St01CharacterPicture_draw(St01CharacterPicture *object, Camera *camera) {
+    PolyFT4Shape shape;
+    s32 index;
+    u8 u;
+    u8 v;
 
-/* Two quads that flap (St01FlappingQuads_init, virtual table ST01_FLAPPING_QUADS_VTABLE, 0x44 bytes;
- * StageNature_startRound makes two): St01FlappingQuads_draw tilts them by tilts[0] and tilts[1], a fast sine and its
- * negative, and the whole sways around center by sines of its phase (St01FlappingQuads_tick). */
-typedef struct St01FlappingQuads {
-    /* 0x00 */ Entity entity;
-    /* 0x18 */ VECTOR position; /* center plus the sway */
-    /* 0x28 */ VECTOR center;
-    /* 0x38 */ s16 direction; /* -1 for the first, 1 for the second: the sign of the x and z sway */
-    /* 0x3A */ u16 phase;     /* a random start, stepped each tick */
-    /* 0x3C */ u8 sphere[4];
-    /* 0x40 */ s16 tilts[2]; /* the two quads' z angles (St01FlappingQuads_draw): the sine of phase * 256, / 4, and
-                              * its negative */
-} St01FlappingQuads;
+    shape.flags = 0;
+    if (object->picture == -1) {
+        return;
+    }
+    if (cameraIsSphereVisible(camera, (VECTOR *)&D_800D3A9C, 0x169) == 0) {
+        return;
+    }
+    index = object->count & 1;
+    gte_loadRotTrans(SCRATCH_VIEW_MATRIX);
+    shape.corners[0] = &object->corners[0];
+    shape.corners[1] = &object->corners[1];
+    shape.corners[2] = &object->corners[2];
+    shape.corners[3] = &object->corners[3];
+    shape.color = 0x808080;
+    u = (u8)ST01_PICTURES[index].u;
+    v = (u8)ST01_PICTURES[index].v;
+    UV_BYTES(shape.uv0)[0] = u;
+    UV_BYTES(shape.uv0)[1] = v;
+    UV_BYTES(shape.uv1)[0] = u + 0x5F;
+    UV_BYTES(shape.uv1)[1] = v;
+    UV_BYTES(shape.uv2)[0] = u;
+    UV_BYTES(shape.uv2)[1] = v + 0x77;
+    UV_BYTES(shape.uv3)[0] = u + 0x5F;
+    UV_BYTES(shape.uv3)[1] = v + 0x77;
+    {
+        u16 x = (u16)ST01_PICTURES[index].page.x;
+        u16 y = (u16)ST01_PICTURES[index].page.y;
+
+        shape.tpage = getTPage(0, 0, x, y);
+    }
+    {
+        u16 cx = (u16)ST01_PICTURES[index].clut.x;
+        u16 cy = (u16)ST01_PICTURES[index].clut.y;
+
+        shape.clut = getClut(cx, cy);
+    }
+    shape.flags = (shape.flags & ~SPRITE_ABR_MASK) | SPRITE_SEMI_TRANS;
+    PRIM_BUFFER_FREE = (u8 *)buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.lastDrawn, camera->zShift);
+}
 
 /* St01FlappingQuads's constructor: both at (-0x900, -0x580, -0x200), the second (index 1) swaying the other way. */
 St01FlappingQuads *St01FlappingQuads_init(St01FlappingQuads *object, Fight *owner, s32 index) {
@@ -1702,25 +2847,59 @@ SVECTOR ST01_FLAPPING_QUAD_CORNERS[4] = {
 };
 
 void St01FlappingQuads_draw(St01FlappingQuads *object, Camera *camera);
-INCLUDE_ASM("st01/nonmatchings/st01", St01FlappingQuads_draw);
+void St01FlappingQuads_draw(St01FlappingQuads *object, Camera *camera) {
+    MatrixWords m;
+    PolyFT4Shape shape;
+    MATRIX *matrix;
+    VECTOR *position;
+    Camera *cam = camera;
+    s32 i;
 
-/* A puff a falling object leaves (St01ObjectPuff_init, virtual table ST01_OBJECT_PUFF_VTABLE; func_800D607C makes
- * one every 8 frames of its state 1): St01StepPuff's quad, rising by speed to 0x100 then spreading and fading (the
- * tick has St01StepPuff_tick's states), placed and scaled by size (the object's kind). */
-typedef struct St01ObjectPuff {
-    /* 0x00 */ Entity entity;
-    /* 0x18 */ SVECTOR position; /* the object's, shifted by size and depth */
-    /* 0x20 */ u16 size;         /* the falling object's kind */
-    /* 0x22 */ s16 scale;        /* matrixScale's (St01ObjectPuff_draw): 0x1000 - size * 0x100 */
-    /* 0x24 */ s16 frames;
-    /* 0x26 */ u16 state;
-    /* 0x28 */ u8 brightness;    /* 0x80, quartered each frame while it spreads */
-    /* 0x29 */ u8 pad29;
-    /* 0x2A */ s16 speed;        /* 0x3F..0x42 */
-    /* 0x2C */ s16 rise;         /* how far the top corners are from the position */
-    /* 0x2E */ s16 pad2E;
-    /* 0x30 */ SVECTOR corners[4];
-} St01ObjectPuff;
+    shape.flags = 0;
+    shape.color = 0x808080;
+    UV_BYTES(shape.uv0)[0] = 0xCF;
+    UV_BYTES(shape.uv0)[1] = 0x10;
+    UV_BYTES(shape.uv1)[0] = 0xC0;
+    UV_BYTES(shape.uv1)[1] = 0x10;
+    UV_BYTES(shape.uv2)[0] = 0xCF;
+    UV_BYTES(shape.uv2)[1] = 0x2F;
+    UV_BYTES(shape.uv3)[0] = 0xC0;
+    UV_BYTES(shape.uv3)[1] = 0x2F;
+    shape.tpage = 8;
+    shape.clut = 0x3EE0;
+    shape.corners[0] = &ST01_FLAPPING_QUAD_CORNERS[0];
+    shape.corners[1] = &ST01_FLAPPING_QUAD_CORNERS[1];
+    shape.corners[2] = &ST01_FLAPPING_QUAD_CORNERS[2];
+    shape.corners[3] = &ST01_FLAPPING_QUAD_CORNERS[3];
+    for (i = 0; i < 2; i++) {
+        position = &object->position;
+        if (cameraIsSphereVisible(cam, position, 0x5A)) {
+            s32 x;
+            s32 y;
+            s32 z;
+
+            matrix = &m.m;
+            m.words[0] = 0x1000;
+            m.words[1] = 0;
+            m.words[2] = 0x1000;
+            m.words[3] = 0;
+            m.words[4] = 0x1000;
+            m.words[5] = 0;
+            m.words[6] = 0;
+            m.words[7] = 0;
+            matrixSetRotationY(matrix, (object->phase * 8) & 0xFF8);
+            matrixRotateZ(matrix, object->tilts[i]);
+            x = object->position.vx;
+            y = position->vy;
+            z = position->vz;
+            m.m.t[0] = x;
+            m.m.t[1] = y;
+            m.m.t[2] = z;
+            setModelMatrix(matrix);
+            PRIM_BUFFER_FREE = (u8 *)buildPolyFT4(&shape, PRIM_BUFFER_FREE, cam->ot.slots, cam->zShift);
+        }
+    }
+}
 
 /* St01ObjectPuff's constructor. The position is a VECTOR passed by value (x and y in $a2 and $a3, z and the pad on
  * the stack, size after them as a u16), as in St01Debris_initAt. */
@@ -1762,14 +2941,141 @@ void St01ObjectPuff_destroy(Entity *entity, s32 flags) {
 }
 
 void St01ObjectPuff_tick(St01ObjectPuff *object, s32 arg);
-INCLUDE_ASM("st01/nonmatchings/st01", St01ObjectPuff_tick);
+void St01ObjectPuff_tick(St01ObjectPuff *object, s32 arg) {
+    s32 speed;
+
+    switch (object->state) {
+    case 0: {
+        u16 vy = object->corners[1].vy;
+        s32 absY = ((s16)vy > 0) ? vy : -vy;
+        object->rise = absY;
+        speed = object->speed;
+        object->corners[0].vy -= speed;
+        object->corners[1].vy = vy - speed;
+        if (object->rise < 0x100) {
+            break;
+        }
+        object->rise = 0x100;
+        object->brightness = 0x80;
+        object->state++;
+    }
+    case 1: {
+        u16 vy;
+        s32 absY;
+
+        speed = object->speed;
+        vy = object->corners[1].vy;
+        absY = ((s16)vy > 0) ? vy : -vy;
+        object->rise = absY;
+        object->corners[1].vy = vy + speed;
+        object->corners[0].vy += speed;
+        object->corners[0].vx -= speed;
+        object->corners[2].vx -= speed;
+        object->corners[1].vx += speed;
+        object->corners[3].vx += speed;
+        object->brightness -= object->brightness >> 2;
+        if (object->rise > 0) {
+            break;
+        }
+        object->rise = 0;
+        object->brightness = 0;
+        object->state++;
+    }
+    case 2:
+        object->state++;
+        entityDelete(&object->entity);
+        return;
+    }
+    object->frames++;
+}
 
 /* Where St01ObjectPuff's three pictures and their CLUTs are in video memory. */
 VramPoint ST01_OBJECT_PUFF_PICTURES[3] = { { 0x220, 0x10 }, { 0x210, 0x10 }, { 0x200, 0x10 } };
 VramPoint ST01_OBJECT_PUFF_CLUTS[3] = { { 0x200, 0xFD }, { 0x200, 0xFE }, { 0x200, 0xFC } };
 
-void St01ObjectPuff_draw(St01ObjectPuff *object, Camera *camera);
-INCLUDE_ASM("st01/nonmatchings/st01", St01ObjectPuff_draw);
+/* Draw the puff as four camera-tested quads. The first row's two quads turn a quarter turn in
+ * opposite directions. The match depends on the local copy of the camera, reading brightness
+ * between u and v, and using the same temporary for the rotation and the packed colour. */
+void St01ObjectPuff_draw(St01ObjectPuff *object, Camera *camera) {
+    MatrixWords m;
+    VECTOR sphere;
+    PolyFT4Shape shape;
+    s32 row;
+    s32 column;
+    s32 index;
+    s32 grey;
+    s16 offY;
+    MATRIX *matrix;
+    s16 u;
+    s16 v;
+    Camera *cam = camera;
+
+    if (object->state >= 2) {
+        return;
+    }
+    shape.flags = 0;
+    index = (0x100 - object->rise) >> 8;
+    if (index < 0) {
+        index = 0;
+    }
+    offY = (s16)(0x80 - object->size * 0x20);
+    u = ((u16)ST01_OBJECT_PUFF_PICTURES[index].x - 0x200) * 4;
+    grey = object->brightness >> 1;
+    v = ST01_OBJECT_PUFF_PICTURES[index].y;
+    for (row = 0; row < 2; row++) {
+        for (column = 0; column < 2; column++) {
+            s32 angle = 0;
+
+            if (row == 0) {
+                angle = -0x400;
+                if (column != 0) {
+                    angle = 0x400;
+                }
+            }
+            sphere.vx = object->position.vx + column * 0x100 - 0x80;
+            sphere.vy = object->position.vy + row * offY;
+            sphere.vz = object->position.vz - row * offY;
+            if (cameraIsSphereVisible(cam, &sphere, 0x16A)) {
+                s32 value;
+
+                matrix = &m.m;
+                m.words[0] = ONE;
+                m.words[1] = 0;
+                m.words[2] = ONE;
+                m.words[3] = 0;
+                m.words[4] = ONE;
+                m.words[5] = 0;
+                m.words[6] = 0;
+                m.words[7] = 0;
+                value = angle;
+                matrixSetRotationZ(matrix, value);
+                matrixScale(matrix, object->scale, object->scale, object->scale);
+                m.m.t[0] = sphere.vx;
+                m.m.t[1] = sphere.vy;
+                m.m.t[2] = sphere.vz;
+                setModelMatrix(matrix);
+                value = grey | (grey << 8) | (grey << 16);
+                shape.corners[0] = &object->corners[0];
+                shape.corners[1] = &object->corners[1];
+                shape.corners[2] = &object->corners[2];
+                shape.corners[3] = &object->corners[3];
+                shape.color = value;
+                UV_BYTES(shape.uv0)[0] = u;
+                UV_BYTES(shape.uv0)[1] = v;
+                UV_BYTES(shape.uv1)[0] = u + 0x3F;
+                UV_BYTES(shape.uv1)[1] = v;
+                UV_BYTES(shape.uv2)[0] = u;
+                UV_BYTES(shape.uv2)[1] = v + 0x3F;
+                UV_BYTES(shape.uv3)[0] = u + 0x3F;
+                UV_BYTES(shape.uv3)[1] = v + 0x3F;
+                shape.tpage = 0x28;
+                shape.clut = getClut(ST01_OBJECT_PUFF_CLUTS[index].x, ST01_OBJECT_PUFF_CLUTS[index].y);
+                shape.flags = (shape.flags & ~SPRITE_ABR_MASK) | SPRITE_SEMI_TRANS | 1;
+                PRIM_BUFFER_FREE = (u8 *)buildPolyFT4(&shape, PRIM_BUFFER_FREE, cam->ot.slots, cam->zShift);
+            }
+        }
+    }
+}
 
 /* St01Flyer's constructor: at start, in a random direction and with a random timer. */
 St01Flyer *St01Flyer_init(St01Flyer *object, Fight *owner, Vec3 *start) {
@@ -1802,28 +3108,124 @@ void St01Flyer_destroy(Entity *entity, s32 flags) {
 }
 
 void St01Flyer_tick(St01Flyer *object, s32 arg);
-INCLUDE_ASM("st01/nonmatchings/st01", St01Flyer_tick);
+void St01Flyer_tick(St01Flyer *object, s32 arg) {
+    Vec3 delta;
+    s32 side;
+    s16 offset;
+    s16 negOffset;
 
-INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3AAC);
+    switch (object->state) {
+    case 0:
+        if (object->timer & 0x40) {
+            break;
+        }
+        object->state = 1;
+    case 1:
+        offset = st01_abs16(sineOf(object->timer * 32) >> 7);
+        negOffset = -offset;
+        object->position.vy = object->baseY + negOffset;
+        object->frame = ((object->timer + 2) >> 1) & 1;
+        object->position.vx += object->direction * 2;
+        if (object->timer & 0x40) {
+            object->direction = -object->direction;
+            object->state = 0;
+        }
+        break;
+    case 2:
+        object->frame = object->timer & 1;
+        object->speed += object->direction;
+        object->position.vy -= st01_abs16(object->speed) >> 1;
+        object->position.vx += object->speed;
+        if (object->position.vy >= -0xFFF) {
+            break;
+        }
+        object->state++;
+    case 3:
+        entityDelete(&object->entity);
+        return;
+    }
+    if (object->state < 2) {
+        for (side = 0; side < 2; side++) {
+            VECTOR *pos = (VECTOR *)(side * 16 + (u32)object->owner);
+            s32 dx;
+            s32 dy;
+            s32 dz;
+
+            pos = (VECTOR *)((u8 *)pos + 0xF94);
+            delta = object->position;
+            dx = pos->vx;
+            dy = pos->vy;
+            dz = pos->vz;
+            delta.vx -= dx;
+            pos = (VECTOR *)&delta;
+            delta.vy -= dy;
+            delta.vz -= dz;
+            if (vecGetLength(pos) < 0x100) {
+                object->state = 2;
+            }
+        }
+    }
+    object->timer++;
+}
+
+/* The corners of the flyer's quad, relative to its position. */
+extern const SVECTOR D_800D3AAC[4] = {
+    { -0x20, -0x40, 0, 0x1000 },
+    { 0x20, -0x40, 0, 0x1000 },
+    { -0x20, 0, 0, 0x1000 },
+    { 0x20, 0, 0, 0x1000 },
+};
+
 /* Where St01Flyer's two pictures are in video memory. */
 VramPoint ST01_FLYER_PICTURES[2] = { { 0x238, 0x10 }, { 0x238, 0x20 } };
 
-void St01Flyer_draw(St01Flyer *object, Camera *camera);
-INCLUDE_ASM("st01/nonmatchings/st01", St01Flyer_draw);
+/* Draws St01Flyer's sprite as a quad at its position when it is in view: the frame picks the picture in
+ * ST01_FLYER_PICTURES, its u flipped by the direction. */
+void St01Flyer_draw(St01Flyer *object, Camera *camera) {
+    MatrixWords m;
+    PolyFT4Shape shape;
+    u16 u;
+    u16 v;
 
-/* A quad of the scenery turned about y and swayed by its frames (St01SwayQuad_init, virtual table
- * ST01_SWAY_QUAD_VTABLE, 0x34 bytes); StageNature_startRound places thirteen from a table. */
-typedef struct St01SwayQuad {
-    /* 0x00 */ Entity entity;
-    /* 0x18 */ Fight *owner;
-    /* 0x1C */ u16 frames; /* counted by the tick: the sway's sine */
-    /* 0x1E */ s16 kind;   /* 0 or 1: the square, picture and CLUT (0 for the first six StageNature_startRound
-                            * places, 1 for the rest) */
-    /* 0x20 */ s16 angle;  /* about y */
-    /* 0x22 */ u8 pad22[2];
-    /* 0x24 */ Vec3 position;
-    /* 0x30 */ s32 unk30; /* 0x1000 at first */
-} St01SwayQuad;
+    shape.flags = 0;
+    if (cameraIsSphereVisible(camera, (VECTOR *)&object->position, 0x5A)) {
+        shape.color = 0x808080;
+        u = ((u16)ST01_FLYER_PICTURES[object->frame].x - 0x200) * 4;
+        v = (u16)ST01_FLYER_PICTURES[object->frame].y;
+        if (object->direction > 0) {
+            UV_BYTES(shape.uv0)[0] = u;
+            UV_BYTES(shape.uv1)[0] = u + 0xF;
+            UV_BYTES(shape.uv2)[0] = u;
+            UV_BYTES(shape.uv3)[0] = u + 0xF;
+        } else {
+            UV_BYTES(shape.uv0)[0] = u + 0xF;
+            UV_BYTES(shape.uv1)[0] = u;
+            UV_BYTES(shape.uv2)[0] = u + 0xF;
+            UV_BYTES(shape.uv3)[0] = u;
+        }
+        UV_BYTES(shape.uv0)[1] = v;
+        UV_BYTES(shape.uv1)[1] = v;
+        UV_BYTES(shape.uv2)[1] = v + 0xF;
+        UV_BYTES(shape.uv3)[1] = v + 0xF;
+        shape.tpage = 8;
+        shape.clut = 0x3DA0;
+        m.words[0] = 0x1000;
+        m.words[1] = 0;
+        m.words[2] = 0x1000;
+        m.words[3] = 0;
+        m.words[4] = 0x1000;
+        m.words[5] = 0;
+        m.words[6] = 0;
+        m.words[7] = 0;
+        st01_setTranslation(m.m.t, &object->position);
+        setModelMatrix(&m.m);
+        shape.corners[0] = &D_800D3AAC[0];
+        shape.corners[1] = &D_800D3AAC[1];
+        shape.corners[2] = &D_800D3AAC[2];
+        shape.corners[3] = &D_800D3AAC[3];
+        PRIM_BUFFER_FREE = (u8 *)buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift + 1);
+    }
+}
 
 /* St01SwayQuad's constructor: the owner, a copy of the position, the angle from *angle and the kind
  * (StageNature_startRound passes a table entry's position and the u16 at its 0xC). */
@@ -1860,12 +3262,94 @@ void St01SwayQuad_tick(St01SwayQuad *object) {
     object->frames++;
 }
 
-INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3ACC);
-INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3AEC);
-INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3B0C);
-INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3B14);
-void St01SwayQuad_draw(St01SwayQuad *object, Camera *camera);
-INCLUDE_ASM("st01/nonmatchings/st01", St01SwayQuad_draw);
+/* Each row is copied as four aligned words. */
+struct St01SwayRow {
+    SVECTOR left;
+    SVECTOR right;
+} __attribute__((aligned(4)));
+
+/* The two sizes of swaying quad, their pictures and their CLUTs. */
+extern const St01SwayRow ST01_SWAY_LARGE[2] = {
+    { { -0xC0, -0x180, 0, 0x1000 }, { 0xC0, -0x180, 0, 0x1000 } },
+    { { -0xC0, 0, 0, 0x1000 }, { 0xC0, 0, 0, 0x1000 } },
+};
+
+extern const St01SwayRow ST01_SWAY_SMALL[2] = {
+    { { -0x80, -0x100, 0, 0x1000 }, { 0x80, -0x100, 0, 0x1000 } },
+    { { -0x80, 0, 0, 0x1000 }, { 0x80, 0, 0, 0x1000 } },
+};
+
+extern const DVECTOR ST01_SWAY_PICTURES[2] = { { 0x200, 0x50 }, { 0x210, 0x50 } };
+extern const DVECTOR ST01_SWAY_CLUTS[2] = { { 0x200, 0xF9 }, { 0x200, 0xF8 } };
+
+/* Orient the quad about y and shift its top edge by the stage's sway plus a sine. The match depends on
+ * copying each row through a local source pointer and on the picture table being const. */
+void St01SwayQuad_draw(St01SwayQuad *object, Camera *camera) {
+    St01SwayRow rows[2];
+    MatrixWords m;
+    PolyFT4Shape shape;
+    u16 u;
+    u16 v;
+    s16 sway;
+    s32 kind;
+    Vec3 *position = &object->position;
+
+    if (cameraIsSphereVisible(camera, (VECTOR *)position, 0x100)) {
+        m.words[0] = ONE;
+        m.words[1] = 0;
+        m.words[2] = ONE;
+        m.words[3] = 0;
+        m.words[4] = ONE;
+        m.words[5] = 0;
+        m.words[6] = 0;
+        m.words[7] = 0;
+        kind = object->kind;
+        u = ((u16)ST01_SWAY_PICTURES[kind].vx - 0x200) * 4;
+        v = (u16)ST01_SWAY_PICTURES[kind].vy;
+        matrixSetRotationY(&m.m, object->angle);
+        st01_setTranslation(m.m.t, position);
+        setModelMatrix(&m.m);
+        shape.flags = 0;
+        shape.color = 0x808080;
+        if (kind == 0) {
+            const St01SwayRow *src = ST01_SWAY_SMALL;
+
+            rows[0] = src[0];
+            rows[1] = src[1];
+            UV_BYTES(shape.uv0)[0] = u;
+            UV_BYTES(shape.uv0)[1] = v;
+            UV_BYTES(shape.uv1)[0] = u + 0x3F;
+            UV_BYTES(shape.uv1)[1] = v;
+            UV_BYTES(shape.uv2)[0] = u;
+            UV_BYTES(shape.uv2)[1] = v + 0x3F;
+            UV_BYTES(shape.uv3)[0] = u + 0x3F;
+            UV_BYTES(shape.uv3)[1] = v + 0x3F;
+        } else {
+            const St01SwayRow *src = ST01_SWAY_LARGE;
+
+            rows[0] = src[0];
+            rows[1] = src[1];
+            UV_BYTES(shape.uv0)[0] = u;
+            UV_BYTES(shape.uv0)[1] = v;
+            UV_BYTES(shape.uv1)[0] = u + 0x1F;
+            UV_BYTES(shape.uv1)[1] = v;
+            UV_BYTES(shape.uv2)[0] = u;
+            UV_BYTES(shape.uv2)[1] = v + 0x1F;
+            UV_BYTES(shape.uv3)[0] = u + 0x1F;
+            UV_BYTES(shape.uv3)[1] = v + 0x1F;
+        }
+        sway = ((StageNature *)object->owner)->swayX + (COS_SIN_TABLE[(object->frames * 32) & 0xFFF].sin >> 6);
+        shape.corners[0] = &rows[0].left;
+        shape.corners[1] = &rows[0].right;
+        shape.corners[2] = &rows[1].left;
+        shape.corners[3] = &rows[1].right;
+        shape.tpage = 8;
+        shape.clut = getClut(ST01_SWAY_CLUTS[kind].vx, ST01_SWAY_CLUTS[kind].vy);
+        rows[0].left.vx += sway;
+        rows[0].right.vx += sway;
+        PRIM_BUFFER_FREE = (u8 *)buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift);
+    }
+}
 
 /* StageHit's destructor: CollisionOwner's, inlined. */
 void StageHit_destroy(CollisionOwner *owner, s32 flags) {

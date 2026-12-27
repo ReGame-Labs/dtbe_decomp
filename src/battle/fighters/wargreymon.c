@@ -8,6 +8,9 @@
 #include "engine/gfx/prim/build_line_g2.h"
 #include "engine/gfx/lights.h"
 #include "engine/gfx/prim_buffer.h"
+#include "engine/gfx/scene_graph.h"
+#include "engine/math/block_copy.h"
+#include "engine/math/matrix.h"
 #include "engine/math/sin_cos.h"
 #include "engine/pad/pad.h"
 #include "engine/sound/sound_control.h"
@@ -23,11 +26,22 @@ extern const EntityVtableData WARGREYMON_SPECIAL1_HITBOX_VTABLE;
 extern const WarGreymonVtableData WARGREYMON_VTABLE;
 
 /* 4 bytes WarGreymonSpecial3Explosion_init copies to 0x94 of its entity */
-extern CVECTOR WARGREYMON_SPECIAL3_EXPLOSION_COLOR;
+extern const CVECTOR WARGREYMON_SPECIAL3_EXPLOSION_COLOR;
 
+/* the special move 3's explosion's virtual table: Entity's methods, then stopSound */
+typedef struct WarGreymonSpecial3ExplosionVtable {
+    /* 0x00 */ EntityVtable entity;
+    /* 0x20 */ VtableEntry stopSound;
+} WarGreymonSpecial3ExplosionVtable;
+
+/* a WarGreymonSpecial3Explosion virtual table as defined in C, as EntityVtableData */
+typedef struct WarGreymonSpecial3ExplosionVtableData {
+    /* 0x00 */ WarGreymonSpecial3ExplosionVtable entries;
+    /* 0x28 */ VtableEntry end;
+} WarGreymonSpecial3ExplosionVtableData;
 
 extern const VtableEntry WARGREYMON_SPECIAL3_EXPLOSION_HIT_VTABLE[];
-extern EntityVtable WARGREYMON_SPECIAL3_EXPLOSION_VTABLE;
+extern const WarGreymonSpecial3ExplosionVtableData WARGREYMON_SPECIAL3_EXPLOSION_VTABLE;
 
 /* Builds WarGreymon: a Fighter with its own vtable, its eight words 0 but 0x4B0, which is 1. */
 WarGreymon *WarGreymon_init(WarGreymon *this) {
@@ -140,11 +154,15 @@ void WarGreymon_spawnAttackTrails(Fighter *this, s32 kind, s32 arg2, s32 arg3, s
     } while (entries != end);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_THROW_HELD_CLIPS);
+/* by character: the clip the throw holds the opponent in */
+const s32 WARGREYMON_THROW_HELD_CLIPS[] = {
+    0x3, 0x4, 0x13, 0xE, 0xE, 0x4, 0x4, 0xE,
+    0x4, 0xE, 0x4, 0x3, 0x4, 0x4, 0xC, 0xF,
+    0xE, 0x3, 0x3, 0x4, 0x17, 0x4, 0xC, 0x4,
+};
 
 struct WarGreymonThrowEffect *WarGreymonThrowEffect_init(struct WarGreymonThrowEffect *this, Fighter *fighter,
                                                          s32 facing);
-extern s32 WARGREYMON_THROW_HELD_CLIPS[];
 void WarGreymon_holdOpponent(Fighter *this);
 
 void WarGreymon_throw(WarGreymon *this, s32 frame) {
@@ -209,9 +227,7 @@ void WarGreymon_throw(WarGreymon *this, s32 frame) {
 
 
 /* The offset of point 16 the throw holds the opponent at. */
-extern VECTOR WARGREYMON_THROW_GRIP_OFFSET;
-
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_THROW_GRIP_OFFSET);
+const VECTOR WARGREYMON_THROW_GRIP_OFFSET = { 0x25, 0xDC, 4, 0 };
 
 /* The throw's hold (WarGreymon_throw): turns the opponent to face the fighter and puts it at point 16, raised by its
  * height, with no force or velocity, its model moved there at once. When the map is in the way across its width
@@ -338,11 +354,17 @@ void WarGreymonThrowEffect_tick(WarGreymonThrowEffect *this, s32 arg) {
     entityDelete(&this->entity);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL1_TRAIL1_POINTS);
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL1_TRAIL2_POINTS);
-
-extern TrailPoint WARGREYMON_SPECIAL1_TRAIL1_POINTS[];
-extern TrailPoint WARGREYMON_SPECIAL1_TRAIL2_POINTS[];
+/* the special move 1's two trails: a model node, its offset and its color, by trail */
+const TrailPoint WARGREYMON_SPECIAL1_TRAIL1_POINTS[] = {
+    { 5, { -0x60, 0x180, 0, 0 }, { 0x00, 0x00, 0x00, 0x00 } },
+    { 5, { -0xA8, 0x2A0, 0, 0 }, { 0x20, 0x58, 0xFF, 0x00 } },
+    { 5, { -0xC0, 0x300, 0, 0 }, { 0x40, 0x00, 0x00, 0x00 } },
+};
+const TrailPoint WARGREYMON_SPECIAL1_TRAIL2_POINTS[] = {
+    { 0x10, { 0x40, 0x100, 0, 0 }, { 0x00, 0x00, 0x00, 0x00 } },
+    { 0x10, { 0x70, 0x1C0, 0, 0 }, { 0xFF, 0x80, 0x20, 0x00 } },
+    { 0x10, { 0x80, 0x200, 0, 0 }, { 0x00, 0x00, 0x40, 0x00 } },
+};
 struct WarGreymonSpecial1Hitbox;
 struct WarGreymonSpecial1Trail;
 struct WarGreymonSpecial1Effect;
@@ -350,11 +372,12 @@ struct WarGreymonSpecial1Hitbox *WarGreymonSpecial1Hitbox_init(struct WarGreymon
                                                                Vec3 *knockback, s32 damage, s32 radius,
                                                                s32 acceleration);
 struct WarGreymonSpecial1Trail *WarGreymonSpecial1Trail_init(struct WarGreymonSpecial1Trail *this, Fighter *fighter,
-                                                             TrailPoint *entries, s32 count, s32 length,
+                                                             const TrailPoint *entries, s32 count, s32 length,
                                                              s32 recordFrames, s32 mode);
 struct WarGreymonSpecial1Effect *WarGreymonSpecial1Effect_init(struct WarGreymonSpecial1Effect *this, Fighter *fighter,
                                                                s32 targetLength, s32 tilt);
 void Trail_record(Trail *this);
+void Trail_drawStrips(Trail *this, Camera *camera);
 void Trail_fadeColors(Trail *this);
 
 void WarGreymon_special1(WarGreymon *this, s32 frame) {
@@ -868,16 +891,16 @@ typedef struct WarGreymonSpecial1Trail {
     /* 0x69C */ s32 mode;  /* 1: WarGreymonSpecial1Trail_shedPieces once the timer ends */
 } WarGreymonSpecial1Trail;
 
-extern EntityVtable WARGREYMON_SPECIAL1_TRAIL_VTABLE;
+extern const TrailVtableData WARGREYMON_SPECIAL1_TRAIL_VTABLE;
 void WarGreymonSpecial1Trail_slideSamples(WarGreymonSpecial1Trail *this);
 void WarGreymonSpecial1Trail_shedPieces(WarGreymonSpecial1Trail *this);
 
 /* Constructs the special move 1's trail for fighter: a Trail with x and speed 0, the character's facing and mode. */
 WarGreymonSpecial1Trail *WarGreymonSpecial1Trail_init(WarGreymonSpecial1Trail *this, Fighter *fighter,
-                                                      TrailPoint *entries, s32 count, s32 length, s32 recordFrames,
-                                                      s32 mode) {
+                                                      const TrailPoint *entries, s32 count, s32 length,
+                                                      s32 recordFrames, s32 mode) {
     Trail_init(&this->base.entity, fighter, entries, count, length, recordFrames);
-    this->base.entity.vtable = &WARGREYMON_SPECIAL1_TRAIL_VTABLE;
+    this->base.entity.vtable = &WARGREYMON_SPECIAL1_TRAIL_VTABLE.entries.entity;
     this->x = 0;
     this->speed = 0;
     this->facing = Fighter_getFacing(fighter);
@@ -1234,15 +1257,105 @@ typedef struct WarGreymonSpecial2Effect {
     /* 0x11C */ s32 vramY;             /* the VRAM half of the clut and tpage */
 } WarGreymonSpecial2Effect;
 
-/* Constructs the special move 2's effect for a fighter: the fighter's model matrix and every point of unkBC, unkCC and
- * the band at (0, -0x280, 0). It copies the matrix as a block move (four loads then four stores), which GCC 2.95.2
- * does not emit for 32 bytes (see "Block moves" in TODO.md). */
-INCLUDE_ASM("game/nonmatchings/fighters/wargreymon", WarGreymonSpecial2Effect_init);
+extern const EntityVtableData WARGREYMON_SPECIAL2_EFFECT_VTABLE;
+Model *Fighter_getModel(Fighter *this);
 
-/* Ticks the special move 2's effect: follows the fighter's model matrix while it attacks and rebuilds the band. It
- * copies the matrix as a block move (four loads then four stores), which GCC 2.95.2 does not emit for 32 bytes (see
- * "Block moves" in TODO.md). */
-INCLUDE_ASM("game/nonmatchings/fighters/wargreymon", WarGreymonSpecial2Effect_tick);
+/* transformGetWorld of a scene object's transform, inline. The match depends on the parent being read through object
+ * and the rest through transform. */
+static inline MATRIX *getWorldMatrix(SceneObject *object) {
+    Transform *transform = &object->transform;
+
+    if (transform->valid) {
+        return &transform->world;
+    }
+    if (object->transform.parent == NULL || object->transform.parent == transform) {
+        return copyMatrix(&transform->world, &transform->local.m);
+    }
+    transform->valid = 1;
+    return matrixMul(&transform->world, transformGetWorld(object->transform.parent), &transform->local.m);
+}
+
+/* Sets a vector's three words. The match depends on this and svecSet being inlines taking the vector's address. */
+static inline void vecSet(VECTOR *v, s32 x, s32 y, s32 z) {
+    v->vx = x;
+    v->vy = y;
+    v->vz = z;
+}
+
+/* The same for a short vector. */
+static inline void svecSet(SVECTOR *v, s16 x, s16 y, s16 z) {
+    v->vx = x;
+    v->vy = y;
+    v->vz = z;
+}
+
+/* Constructs the special move 2's effect for a fighter: the fighter's model matrix and every point of unkBC, unkCC and
+ * the band at (0, -0x280, 0). */
+Entity *WarGreymonSpecial2Effect_init(Entity *entity, Fighter *fighter) {
+    WarGreymonSpecial2Effect *this = (WarGreymonSpecial2Effect *)entity;
+    s32 i;
+
+    entityInit(&this->entity, 0);
+    this->entity.vtable = &WARGREYMON_SPECIAL2_EFFECT_VTABLE.entries;
+    this->unk18 = (s32)fighter;
+    copyMatrix(&this->matrix, getWorldMatrix(&Fighter_getModel(fighter)->group.object));
+    this->unk10C = 0;
+    this->unk110 = 0;
+    this->shade = 0xFF;
+    this->unk118 = 0;
+    this->vramY = Fighter_getVramY(fighter);
+    this->unkBC.vx = 0;
+    this->unkBC.vy = -0x280;
+    this->unkBC.vz = 0;
+    for (i = 0; i < 4; i++) {
+        vecSet(&this->unkCC[i], 0, -0x280, 0);
+    }
+    for (i = 0; i < 8; i++) {
+        svecSet(&this->band[i][0], 0, -0x280, 0);
+        svecSet(&this->band[i][1], 0, -0x280, 0);
+    }
+    return &this->entity;
+}
+
+/* Ticks the special move 2's effect: follows the fighter's model matrix while it attacks, turns it about y, moves
+ * unkBC on and rebuilds the band as two rings of 8 points, through unkBC and through the oldest of unkCC. It fades by
+ * 0xF a tick and deletes itself at 0. */
+void WarGreymonSpecial2Effect_tick(WarGreymonSpecial2Effect *this) {
+    VECTOR *oldest;
+    s32 newest;
+    s32 x, oldX;
+    s16 y, oldY;
+    s32 i;
+
+    if (!Fighter_isAttackIdle((Fighter *)this->unk18)) {
+        copyMatrix(&this->matrix, getWorldMatrix(&Fighter_getModel((Fighter *)this->unk18)->group.object));
+    }
+    matrixRotateY(&this->matrix, this->unk110);
+    newest = this->unk118 & 3;
+    this->unkBC.vx += 0x18;
+    this->unkBC.vy += this->unk10C;
+    this->unk10C += 8;
+    vecSet(&this->unkCC[newest], this->unkBC.vx, this->unkBC.vy, this->unkBC.vz);
+    oldest = &this->unkCC[(newest - 3) & 3];
+    x = this->unkBC.vx;
+    oldX = oldest->vx;
+    y = this->unkBC.vy;
+    oldY = oldest->vy;
+    for (i = 0; i < 8; i++) {
+        s32 angle = (i << 9) & 0xFFF;
+        s32 sin = COS_SIN_TABLE[angle].sin;
+        s32 cos = COS_SIN_TABLE[angle].cos;
+
+        svecSet(&this->band[i][0], x * sin >> 12, y, x * cos >> 12);
+        svecSet(&this->band[i][1], oldX * sin >> 12, oldY, oldX * cos >> 12);
+    }
+    this->unk110 -= 0x10;
+    this->shade -= 0xF;
+    this->unk118++;
+    if (this->shade <= 0) {
+        entityDelete(&this->entity);
+    }
+}
 
 /* Draws the special move 2's effect: 8 quads around the band, each from a step's first point to the next step's two
  * points and the second point of the step after, with the 32 by 32 picture at (0xE0, 0xC0), black at the start and
@@ -1299,7 +1412,7 @@ WarGreymonSpecial3Hitbox *WarGreymonSpecial3Hitbox_init(WarGreymonSpecial3Hitbox
     entityInit(&this->entity, ENTITY_KIND_FIGHTER_OBJECT);
     Hit_init(&this->unk18, owner, 0x5B04000, (Vec3 *)&ZERO_VECTOR, 0);
     this->unk18.vtable = WARGREYMON_SPECIAL3_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &WARGREYMON_SPECIAL3_HITBOX_VTABLE;
+    this->entity.vtable = &WARGREYMON_SPECIAL3_HITBOX_VTABLE.entries.entity;
     CollisionSphere_init(&this->unk38, (Vec3 *)&ZERO_VECTOR, 0, &this->unk18);
     this->unk38.entity = &this->entity;
     this->unk80 = entityGetHandle(&owner->entity);
@@ -1329,9 +1442,12 @@ WarGreymonSpecial3Hitbox *WarGreymonSpecial3Hitbox_init(WarGreymonSpecial3Hitbox
     return this;
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL3_HOLD_OFFSETS);
-
-extern VECTOR WARGREYMON_SPECIAL3_HOLD_OFFSETS[2];
+/* the offsets of the two nodes the special move 3's hitbox is held between. Read-only data: the match depends on the
+ * object staying non-const (a const one changes WarGreymonSpecial3Hitbox_tick's code), so it is put there by name */
+VECTOR WARGREYMON_SPECIAL3_HOLD_OFFSETS[2] __attribute__((section(".rodata"))) = {
+    { -0x20, 0x80, 0, 0 },
+    { 0x20, 0x80, 0, 0 },
+};
 VECTOR *Fighter_getNodesMidpoint(Fighter *this, VECTOR *out, s32 node0, VECTOR *offset0, s32 node1, VECTOR *offset1);
 
 /* Ticks the special move 3's hitbox, a state machine in unkC4: 0 holds it between the owner's nodes 0x10 and 5 (offsets
@@ -1466,7 +1582,8 @@ void WarGreymonSpecial3Hitbox_hit(WarGreymonSpecial3Hitbox *this, CollisionSpher
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL3_EXPLOSION_COLOR);
+/* the special move 3's explosion's color */
+const CVECTOR WARGREYMON_SPECIAL3_EXPLOSION_COLOR = { 0xC7, 0x57, 0x00, 0x00 };
 
 /* The special move 3's hitbox's explosion: adds the explosion and a particle cloud (ParticleCloud_init) at 0xA4 as
  * siblings, then plays sound 0x10A. */
@@ -1485,8 +1602,6 @@ void WarGreymonSpecial3Hitbox_explode(WarGreymonSpecial3Hitbox *this, s32 fighte
     entityAddSibling(&this->entity, child);
     soundControlPlaySound(&SOUND_CONTROL, 0x10A, 0);
 }
-
-#define UV_BYTES(uv) ((u8 *)&(uv))
 
 static inline void setTranslation(long *t, Vec3 *v) {
     s32 x = v->vx;
@@ -1594,7 +1709,7 @@ WarGreymonSpecial3Explosion *WarGreymonSpecial3Explosion_init(WarGreymonSpecial3
     SakuyamonSpecial3Hitbox_init(&this->base, fighter, position);
     hit = &this->base.unk18;
     this->base.unk18.vtable = WARGREYMON_SPECIAL3_EXPLOSION_HIT_VTABLE;
-    this->base.entity.vtable = &WARGREYMON_SPECIAL3_EXPLOSION_VTABLE;
+    this->base.entity.vtable = &WARGREYMON_SPECIAL3_EXPLOSION_VTABLE.entries.entity;
 
     if (damage == 0) {
         node = &this->base.unk38.link;
@@ -1766,13 +1881,14 @@ void WarGreymonSpecial3Explosion_draw(Entity *this, s32 arg) {
     WarGreymonSpecial3Explosion_drawRing(this, arg);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL3_EXPLOSION_CORNERS);
-
+/* the special move 3's explosion's corners, as four SVECTORs the draw copies at once */
 typedef struct {
     s32 words[8];
 } Corners4;
 
-extern Corners4 WARGREYMON_SPECIAL3_EXPLOSION_CORNERS;
+const Corners4 WARGREYMON_SPECIAL3_EXPLOSION_CORNERS = {
+    { -0xFFF1000, 0, -0x10000000, 0, 0xF000, 0, 0, 0 },
+};
 
 /* The second draw of the special move 3's explosion: four quarters of a square of side 2 * (unkB8 - unkB8 / 4) facing
  * the camera at the position, from WARGREYMON_SPECIAL3_EXPLOSION_CORNERS's corners, with the 64 by 64 picture at (0xC0,
@@ -2003,7 +2119,7 @@ void WarGreymonSpecial3Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     ListNode *node;
 
     this->base.vtable = WARGREYMON_SPECIAL3_HITBOX_HIT_VTABLE;
-    this->entity.vtable = &WARGREYMON_SPECIAL3_HITBOX_VTABLE;
+    this->entity.vtable = &WARGREYMON_SPECIAL3_HITBOX_VTABLE.entries.entity;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node), in the access order the game's compiler used */
     node = &this->part.link;
@@ -2022,7 +2138,7 @@ void WarGreymonSpecial3Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
  * destructor. */
 void WarGreymonSpecial3Explosion_destroy(WarGreymonSpecial3Explosion *this, s32 flags) {
     this->base.unk18.vtable = WARGREYMON_SPECIAL3_EXPLOSION_HIT_VTABLE;
-    this->base.entity.vtable = &WARGREYMON_SPECIAL3_EXPLOSION_VTABLE;
+    this->base.entity.vtable = &WARGREYMON_SPECIAL3_EXPLOSION_VTABLE.entries.entity;
     SakuyamonSpecial3Hitbox_destroy(&this->base, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -2035,15 +2151,46 @@ const VtableEntry WARGREYMON_SPECIAL3_EXPLOSION_HIT_VTABLE[] VTABLE_ALIGN = {
     VTABLE_ENTRY(-0x18, WarGreymonSpecial3Explosion_destroy),
     VTABLE_END,
 };
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL3_EXPLOSION_VTABLE);
+const WarGreymonSpecial3ExplosionVtableData WARGREYMON_SPECIAL3_EXPLOSION_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, WarGreymonSpecial3Explosion_tick),
+            VTABLE_ENTRY(0, WarGreymonSpecial3Explosion_draw),
+            VTABLE_ENTRY(0, WarGreymonSpecial3Explosion_destroy),
+        },
+        VTABLE_ENTRY(0, WarGreymonSpecial3Explosion_stopSound),
+    },
+    VTABLE_END,
+};
 const VtableEntry WARGREYMON_SPECIAL3_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
     VTABLE_START(-0x18),
     VTABLE_ENTRY(-0x18, WarGreymonSpecial3Hitbox_hit),
     VTABLE_ENTRY(-0x18, WarGreymonSpecial3Hitbox_destroy),
     VTABLE_END,
 };
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL3_HITBOX_VTABLE);
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL2_EFFECT_VTABLE);
+const WarGreymonSpecial3HitboxVtableData WARGREYMON_SPECIAL3_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, WarGreymonSpecial3Hitbox_tick),
+            VTABLE_ENTRY(0, WarGreymonSpecial3Hitbox_draw),
+            VTABLE_ENTRY(0, WarGreymonSpecial3Hitbox_destroy),
+        },
+        VTABLE_ENTRY(0, WarGreymonSpecial3Hitbox_explode),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData WARGREYMON_SPECIAL2_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, WarGreymonSpecial2Effect_tick),
+        VTABLE_ENTRY(0, WarGreymonSpecial2Effect_draw),
+        VTABLE_ENTRY(0, WarGreymonSpecial2Effect_destroy),
+    },
+    VTABLE_END,
+};
 const EntityVtableData WARGREYMON_SPECIAL1_TRAIL_PIECE_VTABLE VTABLE_ALIGN = {
     {
         VTABLE_START(0),
@@ -2053,7 +2200,18 @@ const EntityVtableData WARGREYMON_SPECIAL1_TRAIL_PIECE_VTABLE VTABLE_ALIGN = {
     },
     VTABLE_END,
 };
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL1_TRAIL_VTABLE);
+const TrailVtableData WARGREYMON_SPECIAL1_TRAIL_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, WarGreymonSpecial1Trail_tick),
+            VTABLE_ENTRY(0, WarGreymonSpecial1Trail_draw),
+            VTABLE_ENTRY(0, WarGreymonSpecial1Trail_destroy),
+        },
+        VTABLE_ENTRY(0, Trail_drawStrips),
+    },
+    VTABLE_END,
+};
 const EntityVtableData WARGREYMON_SPECIAL1_EFFECT_VTABLE VTABLE_ALIGN = {
     {
         VTABLE_START(0),

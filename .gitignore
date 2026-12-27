@@ -9,3 +9,14 @@ objdiff.json
 permuter/
 __pycache__/
 .venv/
+
+# Local work artifacts: not source code, or outside the repository layout.
+# Best-draft folders live beside the checkout (../drafts); the permuter batch
+# drivers, objdump wrapper and compiler scratch output are local tooling only.
+drafts/
+/tools/permuter_batch.py
+/tools/permuter_objdump.py
+/*.i
+/*.s
+/*.lreg
+/*.err

@@ -3,7 +3,10 @@
 
 #include "common.h"
 #include "battle/game_classes.h"
+#include "battle/stage_objects.h"
 #include "engine/gfx/prim/alloc_poly_ft4.h"
+#include "engine/gfx/prim/build_line_g2.h"
+#include "engine/gfx/prim_buffer.h"
 #include "engine/math/matrix.h"
 #include "engine/math/sin_cos.h"
 #include "engine/pad/pad.h"
@@ -95,25 +98,6 @@ void Item_callTouch(ItemView *object, s32 arg);
 void Item_tick(Item *this, s32 arg);
 void Item_move(Item *this);
 void Item_syncSlot(Item *this);
-
-/* ItemSlot.flags: the slot has an item; the item is hidden (HiddenItem). Bit 4 comes from the spawn point. */
-#define ITEM_SLOT_USED 1
-#define ITEM_SLOT_HIDDEN 2
-
-/* A slot of ITEM_SLOTS: where an item of the spawner is. */
-typedef struct ItemSlot {
-    /* 0x0 */ u8 flags; /* ITEM_SLOT_*; cleared by ItemSpawner_init and ItemSpawner_removeItem */
-    /* 0x1 */ u8 kind;  /* the item's (ItemSpawner_addItem) */
-    /* 0x2 */ s16 x;    /* the position of the slot's object (Item_syncSlot) */
-    /* 0x4 */ s16 y;
-    /* 0x6 */ s16 z;
-} ItemSlot;
-
-/* ITEM_SLOTS: the items the spawner has out, and a slot for each of its spawn points. */
-typedef struct ItemSlots {
-    /* 0x00 */ s32 count;
-    /* 0x04 */ ItemSlot slots[16];
-} ItemSlots;
 
 ItemSlots ITEM_SLOTS;
 
@@ -590,17 +574,6 @@ void ItemSpawner_countSpawnPoints(ItemSpawner *this) {
     }
 }
 
-/* The two stage fields the spawn points wait on (the whole stages are in st00.c and st01.cpp). */
-typedef struct St00SignalView {
-    /* 0x0000 */ u8 unk0[0x1050];
-    /* 0x1050 */ s32 signalRed; /* while set, St00SignalQuads turn red */
-} St00SignalView;
-
-typedef struct St01FallingView {
-    /* 0x000 */ u8 unk0[0xF7C];
-    /* 0xF7C */ s16 fallingCount; /* the St01FallingObjects alive */
-} St01FallingView;
-
 /* Whether the spawn point index may spawn an item: its slot must be free; in arena 0 a point with flag 8 waits
  * for the red signal, in arena 1 a point with flag 0x10 for two falling objects. The match depends on the point
  * taken in a local (the offset added into the table's register). */
@@ -1065,8 +1038,58 @@ const SVECTOR ITEM_SPRITE_CORNERS[4] = {
     { 0x80, 0x80, -0x1E, 0 },
 };
 
+/* Sets a matrix's translation t to v. */
+static inline void setTranslation(long *t, Vec3 *v) {
+    s32 x = v->vx;
+    s32 y = v->vy;
+    s32 z = v->vz;
+
+    t[0] = x;
+    t[1] = y;
+    t[2] = z;
+}
+
 /* Draws a healing item: one square sprite (ITEM_SPRITE_CORNERS, 0x100 wide) at its position, scaled. */
-INCLUDE_ASM("game/nonmatchings/game_0i", Item_drawSprite);
+void Item_drawSprite(Item *this, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    MatrixWords m;
+    MATRIX *mat;
+    PolyFT4Shape shape;
+    u_long *ot;
+    s32 zShift;
+    s32 clutY;
+    u8 u;
+
+    setTranslation(m.m.t, &this->position);
+    m.words[0] = ONE;
+    m.words[1] = 0;
+    m.words[2] = ONE;
+    m.words[3] = 0;
+    m.words[4] = ONE;
+    mat = &m.m;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    matrixScale(mat, this->scale, this->scale, this->scale);
+    setModelMatrix(mat);
+    u = (this->kind - 11) * 32 + 0x40;
+    clutY = 0x83;
+    if (this->kind == 14) {
+        clutY = 0x84;
+    }
+    shape.flags = 0;
+    shape.corners[0] = &ITEM_SPRITE_CORNERS[0];
+    shape.corners[1] = &ITEM_SPRITE_CORNERS[1];
+    shape.corners[2] = &ITEM_SPRITE_CORNERS[2];
+    shape.corners[3] = &ITEM_SPRITE_CORNERS[3];
+    shape.color = 0x808080;
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = u;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = u + 0x1F;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0x78;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0x97;
+    shape.clut = getClut(0x3F0, clutY);
+    shape.tpage = 0xF;
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, ot, zShift);
+}
 
 const VECTOR ITEM_CARD_AXIS = { 0x8E0, 0xD50, 0, 0 };
 const SVECTOR ITEM_CARD_CORNERS[4] = {
@@ -1084,7 +1107,69 @@ const SVECTOR ITEM_CARD_PICTURE_CORNERS[4] = {
 
 /* Draws a card item: a 0x100 x 0x180 quad (ITEM_CARD_CORNERS) turned by its angle about ITEM_CARD_AXIS and scaled,
  * with its picture (ITEM_CARD_PICTURE_CORNERS) on the front only when the front faces the camera (rotNclip3). */
-INCLUDE_ASM("game/nonmatchings/game_0i", Item_drawCard);
+void Item_drawCard(Item *this, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    MatrixWords m;
+    MATRIX *mat;
+    PolyFT4Shape shape;
+    Vec3 *pos;
+    u8 *packet;
+    u_long *ot;
+    s32 zShift;
+    s32 clutY;
+    u8 u;
+    u8 v;
+
+    packet = PRIM_BUFFER_FREE;
+    pos = &this->position;
+    m.words[0] = 0x1000;
+    m.words[1] = 0;
+    m.words[2] = 0x1000;
+    m.words[3] = 0;
+    m.words[4] = 0x1000;
+    m.m.t[0] = pos->vx;
+    m.m.t[1] = pos->vy;
+    m.m.t[2] = pos->vz;
+    mat = &m.m;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    matrixSetRotationAxis(mat, (VECTOR *)&ITEM_CARD_AXIS, this->angle);
+    matrixScale(mat, this->scale, this->scale, this->scale);
+    setModelMatrix(mat);
+    shape.flags = 0;
+    shape.color = 0x808080;
+    shape.tpage = 0xF;
+    if (rotNclip3((SVECTOR *)ITEM_CARD_CORNERS) > 0) {
+        clutY = this->kind + 0x78;
+        u = (this->kind & 3) * 24 - 0x60;
+        v = (this->kind / 4) * 24;
+        shape.corners[0] = &ITEM_CARD_PICTURE_CORNERS[0];
+        shape.corners[1] = &ITEM_CARD_PICTURE_CORNERS[1];
+        shape.corners[2] = &ITEM_CARD_PICTURE_CORNERS[2];
+        shape.corners[3] = &ITEM_CARD_PICTURE_CORNERS[3];
+        UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = u;
+        UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = u + 0x17;
+        UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = v;
+        UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = v + 0x17;
+        shape.clut = getClut(0x3F0, clutY);
+        packet = buildPolyFT4(&shape, packet, ot, zShift);
+        u = 0xA0;
+        clutY = 0x85;
+    } else {
+        u = 0xC0;
+        clutY = 0x86;
+    }
+    shape.corners[0] = &ITEM_CARD_CORNERS[0];
+    shape.corners[1] = &ITEM_CARD_CORNERS[1];
+    shape.corners[2] = &ITEM_CARD_CORNERS[2];
+    shape.corners[3] = &ITEM_CARD_CORNERS[3];
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = u;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = u + 0x1F;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0x48;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0x77;
+    shape.clut = getClut(0x3F0, clutY);
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot + 1, zShift);
+}
 
 /* Gives the fighter what the item's kind holds, unless the round is over: 500 score, then by kind 0 to 13 a
  * change to its side's gauge or life, or an item effect (Fighter.itemEffect, with its HUD icon), with a sound;
@@ -1392,7 +1477,91 @@ BombItem *BombItem_init(BombItem *this, ItemSpawner *spawner, s32 slot, Fight *f
 }
 
 void BombItem_tick(BombItem *this, s32 arg);
-INCLUDE_ASM("game/nonmatchings/game_0i", BombItem_tick);
+void BombItem_tick(BombItem *this, s32 arg) {
+    s32 i;
+
+    for (i = 0; i < 4; i++) {
+        BombItem *item = (BombItem *)((u8 *)this + i * sizeof(BombItemParticle));
+
+        if (item->particles[0].active) {
+            item->particles[0].frame++;
+            if (item->particles[0].frame >= 4) {
+                item->particles[0].active = 0;
+            } else {
+                s32 x = item->particles[0].position.vx;
+                s32 y = item->particles[0].position.vy;
+                s32 z = item->particles[0].position.vz;
+
+                x += item->particles[0].velocity.vx;
+                y += item->particles[0].velocity.vy;
+                z += item->particles[0].velocity.vz;
+                item->particles[0].position.vx = x;
+                item->particles[0].position.vy = y;
+                item->particles[0].position.vz = z;
+            }
+        }
+    }
+    if (this->blastFrames == 0) {
+        if (this->base.age >= 60) {
+            for (i = 0; i < 4; i++) {
+                BombItem *item = (BombItem *)((u8 *)this + i * sizeof(BombItemParticle));
+
+                if (item->particles[0].active == 0) {
+                    /* Both branches are identical: this control flow is needed for the match. */
+                    if (arg || i >= 0) {
+                        item->particles[0].active = 1;
+                        item->particles[0].frame = 0;
+                        this->particles[i].position.vx =
+                            this->base.position.vx + 0x60 + (mersenneTwisterGenerate(&this->base.fight->random) & 7);
+                        this->particles[i].position.vy =
+                            this->base.position.vy - 0x68 + (mersenneTwisterGenerate(&this->base.fight->random) & 7);
+                        this->particles[i].position.vz = 0;
+                        this->particles[i].velocity.vx =
+                            (mersenneTwisterGenerate(&this->base.fight->random) & 0xF) + 0x10;
+                        this->particles[i].velocity.vy =
+                            (mersenneTwisterGenerate(&this->base.fight->random) & 0x1F) - 0x30;
+                        this->particles[i].velocity.vz = 0;
+                        break;
+                    } else {
+                        item->particles[0].active = 1;
+                        item->particles[0].frame = 0;
+                        this->particles[i].position.vx =
+                            this->base.position.vx + 0x60 + (mersenneTwisterGenerate(&this->base.fight->random) & 7);
+                        this->particles[i].position.vy =
+                            this->base.position.vy - 0x68 + (mersenneTwisterGenerate(&this->base.fight->random) & 7);
+                        this->particles[i].position.vz = 0;
+                        this->particles[i].velocity.vx =
+                            (mersenneTwisterGenerate(&this->base.fight->random) & 0xF) + 0x10;
+                        this->particles[i].velocity.vy =
+                            (mersenneTwisterGenerate(&this->base.fight->random) & 0x1F) - 0x30;
+                        this->particles[i].velocity.vz = 0;
+                        break;
+                    }
+                }
+            }
+        }
+        if (this->base.age >= 0x96) {
+            this->blastFrames = 3;
+        }
+    }
+    if (this->blastFrames != 0) {
+        if (this->blastFrames == 3) {
+            Entity *burst = NEW_ENTITY(0x3C, ParticleBurst_init, 3, &this->base.position, 0x40, 0xC0, 5, 0x808080);
+
+            Fight_addStageEntity(this->base.fight, burst);
+            this->base.part.radius = 0x100;
+            soundControlPlaySound(&SOUND_CONTROL, 0x4D, 0);
+        }
+        if (--this->blastFrames == 0) {
+            if (this->base.spawner != NULL) {
+                ItemSpawner_removeItem(this->base.spawner, &this->base);
+            }
+            entityDelete(&this->base.entity);
+            return;
+        }
+    }
+    Item_tick(&this->base, arg);
+}
 
 /* The bomb item's touch (slot 0x20 of BOMB_ITEM_VTABLE). Before it goes off: another item's touch does nothing, an
  * attacking fighter's knocks it away (Item_isAttackedBy) and any other fighter's sets it off, anything else pushes it
@@ -1446,8 +1615,69 @@ void BombItem_touch(BombItem *this, CollisionSphere *sphere) {
     this->base.part.flags.bits.disabled = 1;
 }
 
-void BombItem_draw(BombItem *this, s32 arg);
-INCLUDE_ASM("game/nonmatchings/game_0i", BombItem_draw);
+/* Draws the bomb item: each of its four particles as a 16-pixel cell of the explosion sheet while active, then the
+ * item itself as its sprite-cell quad, scaled. The match depends on the self alias (the particle position pointer is
+ * taken from it) and on the frame offsets held across the second shape setup. */
+void BombItem_draw(BombItem *this, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    Vec3 position;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    u8 *packet;
+    BombItem *self;
+    u_long *ot;
+    s32 zShift;
+    s32 size;
+    s32 i;
+
+    gte_loadRotTransKeepA1A3(SCRATCH_VIEW_MATRIX);
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    shape.flags = 0;
+    self = this;
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    shape.color = 0x808080;
+    corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = this->base.position.vz - 0x1E;
+    for (i = 0; i < 4; i++) {
+        if (this->particles[i].active) {
+            position = *(Vec3 *)&self->particles[i].position;
+            corners[0].vx = corners[2].vx = position.vx - 0x40;
+            corners[1].vx = corners[3].vx = position.vx + 0x40;
+            corners[0].vy = corners[1].vy = position.vy - 0x40;
+            corners[2].vy = corners[3].vy = position.vy + 0x40;
+            ((u8 *)&(shape.uv0))[0] = ((u8 *)&(shape.uv2))[0] = 0xF0;
+            size = this->particles[i].frame * 16 + 0x100;
+            ((u8 *)&(shape.uv1))[0] = ((u8 *)&(shape.uv3))[0] = 0xFF;
+            {
+                s32 v = size;
+                s32 w = this->particles[i].frame * 16 + 0x10F;
+
+                ((u8 *)&(shape.uv0))[1] = ((u8 *)&(shape.uv1))[1] = v;
+                ((u8 *)&(shape.uv2))[1] = ((u8 *)&(shape.uv3))[1] = w;
+            }
+            shape.clut = (0x1F9 << 6) | ((0x210 >> 4) & 0x3F);
+            shape.tpage = 0x18;
+            packet = buildPolyFT4(&shape, packet, ot, zShift);
+        }
+    }
+    ((u8 *)&(shape.uv0))[0] = ((u8 *)&(shape.uv2))[0] = 0xA0;
+    ((u8 *)&(shape.uv1))[0] = ((u8 *)&(shape.uv3))[0] = 0xBF;
+    ((u8 *)&(shape.uv0))[1] = ((u8 *)&(shape.uv1))[1] = 0x78;
+    ((u8 *)&(shape.uv2))[1] = ((u8 *)&(shape.uv3))[1] = 0x97;
+    shape.clut = (0x84 << 6) | ((0x3F0 >> 4) & 0x3F);
+    shape.tpage = 0xF;
+    size = this->base.scale >> 5;
+    position = this->base.position;
+    corners[0].vx = corners[2].vx = position.vx - size;
+    corners[1].vx = corners[3].vx = position.vx + size;
+    corners[0].vy = corners[1].vy = position.vy - size;
+    corners[2].vy = corners[3].vy = position.vy + size;
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
+}
 
 /* The HUD popup of an item taken (ItemPopup_init, virtual table ITEM_POPUP_VTABLE): it rises by the fighter's side
  * from (0x30 or 0x110, 0x130) to 0x78, waits 12 frames, and flies off. */
@@ -1573,13 +1803,35 @@ void ItemEffectIcon_destroy(Entity *this, s32 flags) {
     }
 }
 
-/* Not matched yet. Deletes itself when its fighter is gone, the round is over or the fighter's item effect is not
- * the icon's effectKind; else halfSize follows the sine of the frame ((COS_SIN_TABLE[(frame << 8) & 0xF00].sin +
- * 0x80 >> 11) + 10) and the frame steps. A draft is 15 differences off (the game keeps this in $s0 and the fighter
- * in $s1). decomp-permuter reaches 0 only with the delete wrapped in two nested do-whiles, the index and the sine in
- * locals, and a redundant this->frame = frame before the sum, which are forms for the codegen alone. */
-void ItemEffectIcon_tick(ItemEffectIcon *this, s32 arg);
-INCLUDE_ASM("game/nonmatchings/game_0i", ItemEffectIcon_tick);
+/* Deletes itself when its fighter is gone, the round is over or the fighter's item effect is not the icon's
+ * effectKind; else halfSize follows the sine of the frame ((COS_SIN_TABLE[(frame << 8) & 0xF00].sin + 0x80 >> 11)
+ * + 10) and the frame steps. The match depends on forms for the codegen alone: the self alias, which puts this in
+ * $s0 and the fighter in $s1 (a plain this puts them the other way round), the index and the sine in locals, the
+ * delete wrapped in two nested do-whiles, and a redundant self->frame = frame before the sum. */
+void ItemEffectIcon_tick(ItemEffectIcon *this, s32 arg) {
+    ItemEffectIcon *self = this;
+    Fighter *fighter = (Fighter *)getEntityByHandle(self->fighterHandle);
+
+    if (fighter == NULL || Fight_isRoundOver(Fighter_getScene(fighter)) || fighter->itemEffect.kind == 0 ||
+        fighter->itemEffect.kind != self->effectKind) {
+        do {
+            do {
+                entityDelete(&self->entity);
+            } while (0);
+        } while (0);
+    } else {
+        s32 frame;
+        s32 index;
+        s16 sine;
+
+        frame = self->frame;
+        index = (frame << 8) & 0xF00;
+        sine = COS_SIN_TABLE[index].sin;
+        self->frame = frame;
+        self->halfSize = ((sine + 0x80) >> 11) + 10;
+        self->frame = frame + 1;
+    }
+}
 
 /* Draws the icon while its fighter lives: a square of twice halfSize around (x, y), the item kind's 24x24 cell of
  * the icon sheet (4 a row from u 0xA0) with the clut of row 0x78 + kind, in the camera's last drawn slot. */
@@ -1693,8 +1945,59 @@ void ItemEffectAura_tick(ItemEffectAura *this) {
     }
 }
 
-void ItemEffectAura_draw(ItemEffectAura *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/game_0i", ItemEffectAura_draw);
+void ItemEffectAura_draw(ItemEffectAura *this, s32 arg) {
+    Camera *camera;
+    VECTOR position;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    u_long *ot;
+    s32 size;
+    u32 r;
+    u32 g;
+    u32 b;
+    void *packet;
+
+    if (getEntityByHandle(this->fighterHandle) == NULL) {
+        return;
+    }
+    camera = (Camera *)arg;
+    arg = 0;
+    gte_loadRotTrans(SCRATCH_VIEW_MATRIX);
+    ot = camera->ot.slots;
+    packet = PRIM_BUFFER_FREE;
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0xC0;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0xDF;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0x80;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0x9F;
+    position = *(VECTOR *)&this->position;
+    corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = position.vz;
+    r = this->red;
+    g = this->green;
+    b = this->blue;
+    r = (u32)(r * this->brightness) >> 7;
+    g = (u32)(g * this->brightness) >> 7;
+    b = (u32)(b * this->brightness) >> 7;
+    shape.color = r | (g << 8) | (b << 16);
+    size = this->size;
+    shape.clut = getClut(0x210, 0x1FD);
+    shape.tpage = 0x38;
+    shape.flags = 9;
+    corners[0].vx = corners[2].vx = position.vx - size;
+    corners[0].vy = corners[1].vy = position.vy - size;
+    corners[1].vx = corners[3].vx = position.vx;
+    corners[2].vy = corners[3].vy = position.vy;
+    packet = buildPolyFT4(&shape, packet, ot, camera->zShift);
+    corners[0].vx = corners[2].vx = position.vx + size;
+    packet = buildPolyFT4(&shape, packet, ot, camera->zShift);
+    corners[0].vy = corners[1].vy = position.vy + size;
+    packet = buildPolyFT4(&shape, packet, ot, camera->zShift);
+    corners[0].vx = corners[2].vx = position.vx - size;
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, camera->zShift);
+}
 
 /* Constructs the flare of item effects 4 to 6 (virtual table ITEM_EFFECT_FLARE_VTABLE): a Flare at pos with a life of
  * 8 frames. */
@@ -1742,8 +2045,47 @@ void ItemProjectile_hit(Projectile *this, CollisionSphere *sum) {
     entityDelete(&this->parts.entity);
 }
 
-void ItemProjectile_draw(ItemProjectile *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/game_0i", ItemProjectile_draw);
+extern const MATRIX D_800108B4;
+
+/* Draws the projectile: a square of half side radius around the origin, moved to its position and turned by its
+ * angle, with the texture cell of its piece frame. The match depends on the copy of the position to a local it
+ * never reads. */
+void ItemProjectile_draw(ItemProjectile *this, Camera *camera) {
+    MATRIX m;
+    VECTOR position;
+    SVECTOR corners[4];
+    PolyGT4Shape shape;
+    u_long *ot;
+    s32 size;
+    s32 frame;
+
+    m = D_800108B4;
+    ot = camera->ot.slots;
+    matrixTranslate(&m, this->base.position.vx, this->base.position.vy, this->base.position.vz);
+    matrixRotateZ(&m, this->angle);
+    setModelMatrix(&m);
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = 0;
+    shape.u0 = shape.u2 = 0xE0;
+    shape.u1 = shape.u3 = 0xFF;
+    position = *(VECTOR *)&this->base.position;
+    size = this->base.radius;
+    frame = this->pieceFrame;
+    corners[0].vx = corners[2].vx = -size;
+    corners[1].vx = corners[3].vx = size;
+    corners[0].vy = corners[1].vy = -size;
+    corners[2].vy = corners[3].vy = size;
+    shape.v0 = shape.v1 = frame * 32 + 0x40;
+    shape.v2 = shape.v3 = frame * 32 + 0x5F;
+    shape.colors[0] = 0x808080;
+    shape.tpage = 0x38;
+    shape.clut = getClut(0x210, this->index + 0x1FA);
+    shape.flags = 9;
+    PRIM_BUFFER_FREE = buildPolyGT4(&shape, PRIM_BUFFER_FREE, ot, camera->zShift);
+}
 
 struct ItemProjectilePiece *ItemProjectilePiece_init(struct ItemProjectilePiece *this, VECTOR *position,
                                                      VECTOR *velocity, s32 index, s32 angle);
@@ -1802,9 +2144,33 @@ ItemProjectilePiece *ItemProjectilePiece_init(ItemProjectilePiece *this, VECTOR 
     return this;
 }
 
-/* The piece's draw: its sprite turned by its angle about z (Particle_buildShape). */
-void ItemProjectilePiece_draw(ItemProjectilePiece *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/game_0i", ItemProjectilePiece_draw);
+/* The piece's draw: its sprite turned by its angle about z (Particle_buildShape). The match depends on the copy of
+ * the position to a local it never reads and on the order of the chained z stores. */
+void ItemProjectilePiece_draw(ItemProjectilePiece *this, Camera *camera) {
+    MATRIX m;
+    VECTOR position;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    u_long *ot;
+    s32 size;
+
+    m = D_800108B4;
+    ot = camera->ot.slots;
+    matrixTranslate(&m, this->base.sprite.position.vx, this->base.sprite.position.vy,
+                    this->base.sprite.position.vz);
+    matrixRotateZ(&m, this->angle);
+    setModelMatrix(&m);
+    size = this->base.sprite.size;
+    position = *(VECTOR *)&this->base.sprite.position;
+    corners[0].vz = corners[2].vz = corners[1].vz = corners[3].vz = 0;
+    shape.flags = 0;
+    corners[0].vx = corners[1].vx = -size;
+    corners[2].vx = corners[3].vx = size;
+    corners[0].vy = corners[2].vy = -size;
+    corners[1].vy = corners[3].vy = size;
+    Particle_buildShape(&this->base, &shape, corners);
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, ot, camera->zShift);
+}
 
 /* The destructor of the class of virtual table ITEM_HIT_LISTENER_VTABLE: CollisionOwner's, inlined. */
 void ItemHitListener_destroy(CollisionOwner *this, s32 flags) {

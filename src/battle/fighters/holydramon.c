@@ -4,8 +4,11 @@
 #include "common.h"
 #include "battle/game_classes.h"
 #include "engine/gfx/camera.h"
+#include "engine/gfx/prim/build_line_f3.h"
 #include "engine/gfx/prim/build_line_g2.h"
 #include "engine/gfx/prim_buffer.h"
+#include "engine/math/grid_vertex.h"
+#include "engine/math/matrix.h"
 #include "engine/math/sin_cos.h"
 #include "gte.h"
 
@@ -491,8 +494,88 @@ void HolydramonSpecial1Hitbox_tick(HolydramonSpecial1Hitbox *this) {
     }
 }
 
-void HolydramonSpecial1Hitbox_draw(HolydramonSpecial1Hitbox *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/holydramon", HolydramonSpecial1Hitbox_draw);
+/* Draws a tapering spiral along the hitbox's path. Taking the address of the next radius
+ * separately keeps the initial loop test as a signed halfword load from the stack. */
+void HolydramonSpecial1Hitbox_draw(HolydramonSpecial1Hitbox *this, Camera *camera) {
+    VECTOR position;
+    VECTOR velocity;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    GridVertex points[64];
+    u_long *ot;
+    u16 vramY;
+    s32 age;
+    s32 shade;
+    s32 i;
+    s16 *nextRadius;
+    s32 j;
+    s32 radius;
+
+    gte_loadRotTransScratch(SCRATCH_VIEW_MATRIX);
+    shape.flags = 0;
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    position = *(VECTOR *)&this->position;
+    /* The original code also copies the velocity, though only the position feeds the spiral. */
+    velocity = *(VECTOR *)&this->velocity;
+    ot = camera->ot.slots;
+    vramY = this->vramY;
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv1)[0] = 0x3F;
+    UV_BYTES(shape.uv2)[0] = UV_BYTES(shape.uv3)[0] = 0;
+    if (this->facing > 0) {
+        UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv2)[1] = 0xC0;
+        UV_BYTES(shape.uv1)[1] = UV_BYTES(shape.uv3)[1] = 0xEF;
+    } else {
+        UV_BYTES(shape.uv1)[1] = UV_BYTES(shape.uv3)[1] = 0xC0;
+        UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv2)[1] = 0xEF;
+    }
+
+    shade = 64 - this->age;
+    if (shade > 16) {
+        shade = 16;
+    }
+    if (shade < 0) {
+        shade = 0;
+    }
+    shape.color = ((shade * 40) >> 4) | ((shade * 5) << 8) | (shade << 19);
+    shape.clut = getClut(0x1C0, vramY + 0xFA);
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
+    shape.flags = (shape.flags & ~3) | 9;
+
+    radius = this->age + 20;
+    age = this->age;
+    for (i = 0; i < 64; i++) {
+        s32 angle = (age << 9) - (i << 8);
+
+        points[i].vy = position.vy + ((COS_SIN_TABLE[angle & 0xFFF].cos * radius) >> 9);
+        points[i].vz = position.vz + ((COS_SIN_TABLE[angle & 0xFFF].sin * radius) >> 9);
+        points[i].vx = position.vx - ((i * age * this->facing * 3) >> 2);
+        points[i].pad = radius;
+        radius--;
+    }
+
+    /* Each strip runs from one point on the spiral to the next. The pad holds its radius. */
+    radius = this->age * 10;
+    for (i = 0; i < 63; i++) {
+        j = i + 1;
+        nextRadius = &points[j].pad;
+        if (*nextRadius <= 0) {
+            break;
+        }
+
+        corners[0].vx = points[i].vx;
+        corners[0].vy = corners[1].vy = points[i].vy;
+        corners[0].vz = corners[1].vz = points[i].vz;
+        corners[1].vx = points[i].vx + radius;
+        corners[2].vx = points[i + 1].vx;
+        corners[2].vy = corners[3].vy = points[i + 1].vy;
+        corners[2].vz = corners[3].vz = points[i + 1].vz;
+        corners[3].vx = points[i + 1].vx + radius;
+        PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, ot, camera->zShift);
+    }
+}
 
 /* The special move 1's effect, at the fighter for 11 frames. */
 typedef struct HolydramonSpecial1Effect {
@@ -683,8 +766,142 @@ void HolydramonSpecial3Effect_tick(HolydramonSpecial3Effect *this) {
     this->frames++;
 }
 
-void HolydramonSpecial3Effect_draw(HolydramonSpecial3Effect *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/holydramon", HolydramonSpecial3Effect_draw);
+/* Draws the special move 3 effect: a beam of six quads rising from below the position (wider as the effect starts),
+ * then between frames 9 and 24 a fan of eight gouraud quads around it and a ring of 16 textured quads.
+ * The match depends on the empty do-while (it keeps sched1 from moving the camera loads), the two pad variables
+ * (vramY's pseudo-register number picks the reload stack slots) and the braces in the fan block. */
+void HolydramonSpecial3Effect_draw(HolydramonSpecial3Effect *this, Camera *camera) {
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    VECTOR position;
+    u_long *ot;
+    u8 *packet;
+    s32 zShift;
+    s32 pad0;
+    s32 pad1;
+    u16 vramY;
+    s32 k;
+    s32 rise;
+    s32 shade;
+    s32 width;
+    s32 i;
+
+    gte_loadRotTransKeepA1A3(SCRATCH_VIEW_MATRIX);
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    do {
+    } while (0);
+    zShift = camera->zShift + 1;
+    shape.flags = 0;
+    vramY = this->vramY;
+    k = 24 - this->frames;
+    if (k > 16) {
+        k = 16;
+    }
+    shade = k * 12;
+    width = k * 6;
+    rise = this->frames;
+    if (rise > 8) {
+        rise = 8;
+    }
+    rise = (8 - rise) << 8;
+    shape.color = (shade >> 1) | (shade << 8) | (shade << 16);
+    shape.clut = getClut(0x1C0, vramY + 0xF9);
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
+    shape.flags = (shape.flags & ~3) | 9;
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0xC0;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0xEF;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0x80;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0xBF;
+    position.vx = this->position.vx;
+    position.vy = this->position.vy - rise;
+    position.vz = this->position.vz;
+    corners[0].vx = corners[2].vx = position.vx - width;
+    corners[1].vx = corners[3].vx = position.vx + width;
+    corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = position.vz;
+    corners[0].vy = corners[1].vy = position.vy - 0x100;
+    corners[2].vy = corners[3].vy = position.vy;
+    packet = buildPolyFT4(&shape, packet, ot, zShift);
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0x80;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0x88;
+    for (i = 1; i < 6; i++) {
+        corners[0].vy = corners[1].vy = position.vy - (i + 1) * 0x200 + 0x100;
+        corners[2].vy = corners[3].vy = position.vy - i * 0x200 + 0x100;
+        packet = buildPolyFT4(&shape, packet, ot, zShift);
+    }
+    if (this->frames >= 9 && this->frames < 24) {
+        PolyG4Shape fan;
+        GridVertex ring[17];
+        SVECTOR center;
+        s32 i;
+        s32 shade = (24 - this->frames) * 24;
+
+        fan.flags = 0;
+        center.vx = this->position.vx;
+        center.vy = this->position.vy;
+        center.vz = this->position.vz;
+        for (i = 0; i < 17; i++) {
+            ring[i].vx = this->position.vx + (COS_SIN_TABLE[(i << 8) & 0xF00].cos >> 3);
+            ring[i].vy = this->position.vy + (COS_SIN_TABLE[(i << 8) & 0xF00].sin >> 3);
+            ring[i].vz = this->position.vz;
+        }
+        /* The braces keep the ring's stack slot free for the glow block: a statement at this level after the ring's
+         * address is taken would keep the slot in use. */
+        {
+            fan.colors[1] = (shade >> 2) | ((shade >> 1) << 8) | (shade << 16);
+            fan.colors[0] = fan.colors[2] = fan.colors[3] = 0;
+            fan.flags = (fan.flags & ~3) | 9;
+            for (i = 0; i < 8; i++) {
+                fan.corners[0] = (SVECTOR *)&ring[i * 2];
+                fan.corners[1] = &center;
+                fan.corners[2] = (SVECTOR *)&ring[i * 2 + 1];
+                fan.corners[3] = (SVECTOR *)&ring[i * 2 + 2];
+                packet = buildPolyG4(&fan, packet, ot, zShift);
+            }
+        }
+    }
+    if (this->frames >= 9 && this->frames < 24) {
+        PolyGT4Shape glow;
+        GridVertex band[17];
+        GridVertex band2[17];
+        s32 radius = this->frames - 8;
+        s32 shade = (24 - this->frames) * 12;
+
+        glow.flags = 0;
+        for (i = 0; i < 17; i++) {
+            s32 cos = COS_SIN_TABLE[(i << 8) & 0xF00].cos * radius;
+            s32 sin = COS_SIN_TABLE[(i << 8) & 0xF00].sin * radius;
+
+            band[i].vx = this->position.vx + (cos >> 6);
+            band[i].vz = this->position.vz + (sin >> 6);
+            band2[i].vx = this->position.vx + (cos >> 7);
+            band2[i].vz = this->position.vz + (sin >> 7);
+            band[i].vy = this->position.vy;
+            band2[i].vy = this->position.vy;
+        }
+        glow.u1 = glow.u3 = 0x3F;
+        glow.v0 = glow.v1 = 0xEF;
+        glow.v2 = glow.v3 = 0xC0;
+        glow.colors[0] = glow.colors[1] = (shade >> 2) | ((shade >> 1) << 8) | (shade << 16);
+        glow.u0 = glow.u2 = 0;
+        glow.clut = getClut(0x1C0, vramY + 0xFA);
+        glow.tpage = getTPage(0, 1, 0x1C0, vramY);
+        glow.colors[2] = glow.colors[3] = 0;
+        glow.flags = (glow.flags & ~3) | 9;
+        for (i = 0; i < 16; i++) {
+            glow.corners[0] = (SVECTOR *)&band[i];
+            glow.corners[1] = (SVECTOR *)&band[i + 1];
+            glow.corners[2] = (SVECTOR *)&band2[i];
+            glow.corners[3] = (SVECTOR *)&band2[i + 1];
+            packet = buildPolyGT4(&glow, packet, ot, zShift);
+        }
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* The special move 3's start effect (0x34 bytes): special move 3 makes one at frames 0, 2 and 4, at the character. */
 typedef struct HolydramonSpecial3StartEffect {
@@ -728,8 +945,78 @@ void HolydramonSpecial3StartEffect_tick(HolydramonSpecial3StartEffect *this) {
     }
 }
 
-void HolydramonSpecial3StartEffect_draw(HolydramonSpecial3StartEffect *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/holydramon", HolydramonSpecial3StartEffect_draw);
+/* Draws the special move 3's start effect: 32 quads between a ring of radius min(frames, 16) at the character's
+ * position and a second ring above it, fading over the 24 frames.
+ * The match depends on the empty do-while (it keeps sched1 from moving the camera loads past the frames load) and
+ * on the pad variables (the PRE pass hashes vramY's pseudo-register number, which picks the reload stack slots). */
+void HolydramonSpecial3StartEffect_draw(HolydramonSpecial3StartEffect *this, Camera *camera) {
+    PolyGT4Shape shape;
+    GridVertex band[33];
+    GridVertex band2[33];
+    u_long *ot;
+    s32 zShift;
+    u8 *packet;
+    s32 radius;
+    s32 shade;
+    s32 pad0;
+    s32 pad1;
+    s32 pad2;
+    s32 pad3;
+    s32 pad4;
+    s32 pad5;
+    s32 pad6;
+    s32 pad7;
+    s32 pad8;
+    u16 vramY;
+    s32 i;
+    GridVertex *inner;
+    GridVertex *outer;
+
+    gte_loadRotTransTempA2(SCRATCH_VIEW_MATRIX);
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    do {
+    } while (0);
+    zShift = camera->zShift;
+    shape.flags = 0;
+    vramY = this->vramY;
+    shade = (24 - this->frames) * 8;
+    radius = this->frames;
+    if (radius > 16) {
+        radius = 16;
+    }
+    inner = band;
+    outer = band2;
+    for (i = 0; i < 33; i++) {
+        u16 py = this->position.vy;
+        s16 angle = (i << 7) & 0xF80;
+        s16 x = ((COS_SIN_TABLE[angle].cos >> 2) * radius) >> 4;
+        s16 z = ((COS_SIN_TABLE[angle].sin >> 2) * radius) >> 4;
+        s32 height = (COS_SIN_TABLE[((i << 9) + (this->frames << 8)) & 0xFFF].sin >> 4) + 0x300;
+
+        inner[i].vx = outer[i].vx = x + this->position.vx;
+        inner[i].vz = outer[i].vz = z + this->position.vz;
+        inner[i].vy = py;
+        outer[i].vy = py - height * this->frames / 24;
+    }
+    shape.u1 = shape.u3 = 0x3F;
+    shape.u0 = shape.u2 = 0;
+    shape.colors[2] = shape.colors[3] = 0;
+    shape.colors[0] = shape.colors[1] = (shade >> 2) | ((shade >> 1) << 8) | (shade << 16);
+    shape.v0 = shape.v1 = 0xEF;
+    shape.v2 = shape.v3 = 0xC0;
+    shape.clut = getClut(0x1C0, vramY + 0xFA);
+    shape.flags = (shape.flags & ~3) | 9;
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
+    for (i = 0; i < 32; i++) {
+        shape.corners[0] = (SVECTOR *)&band[i];
+        shape.corners[1] = (SVECTOR *)&band[i + 1];
+        shape.corners[2] = (SVECTOR *)&band2[i];
+        shape.corners[3] = (SVECTOR *)&band2[i + 1];
+        packet = buildPolyGT4(&shape, packet, ot, zShift);
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* A hitbox of the special move 2 (one a frame): like SaintGargomon's special move 3 missile, with a flag at 0xBA. */
 typedef struct HolydramonSpecial2Hitbox {
@@ -900,8 +1187,57 @@ void HolydramonSpecial2Hitbox_tick(HolydramonSpecial2Hitbox *this) {
     }
 }
 
-void HolydramonSpecial2Hitbox_draw(HolydramonSpecial2Hitbox *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/holydramon", HolydramonSpecial2Hitbox_draw);
+/* Draws the growing hitbox, stepping through the texture cells every eight frames.
+ * The match depends on the integer draw argument and the GTE load temporaries. */
+void HolydramonSpecial2Hitbox_draw(HolydramonSpecial2Hitbox *this, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    VECTOR position;
+    u8 *packet;
+    u_long *ot;
+    u16 vramY;
+    s32 cell;
+    s32 shade;
+    s16 size;
+    s32 zShift;
+
+    gte_loadRotTransScratch(SCRATCH_VIEW_MATRIX);
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    zShift = camera->zShift + 1;
+    shape.flags = 0;
+    vramY = this->vramY;
+    cell = this->age >> 3;
+    if (cell < 3) {
+        cell *= 0x30;
+        UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0;
+        UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0x2F;
+    } else {
+        cell = (cell - 3) * 0x30;
+        UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0x30;
+        UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0x5F;
+    }
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = cell + 0x30;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = cell + 0x5F;
+    shape.clut = getClut(0x1C0, vramY + 0xFC);
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    shade = 40 - this->age;
+    shape.color = (shade << 1) | (shade << 9) | (shade << 17);
+    shape.flags = (shape.flags & ~3) | 9;
+    position = *(VECTOR *)&this->position;
+    size = (s16)this->age * 8;
+    corners[0].vx = corners[2].vx = position.vx - size;
+    corners[1].vx = corners[3].vx = position.vx + size;
+    corners[0].vy = corners[1].vy = position.vy - size;
+    corners[2].vy = corners[3].vy = position.vy + size;
+    corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = position.vz;
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
+}
 
 /* The special move 2's hit effect (made by HolydramonSpecial2Hitbox_hit, one a hit): it stays 24 frames where the
  * character was struck. */
@@ -942,8 +1278,120 @@ void HolydramonSpecial2HitEffect_tick(HolydramonSpecial2HitEffect *this) {
     }
 }
 
-void HolydramonSpecial2HitEffect_draw(HolydramonSpecial2HitEffect *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/holydramon", HolydramonSpecial2HitEffect_draw);
+/* Copies v into a matrix's translation, the three words read before any is stored. */
+static inline void setTranslationHE(long *t, Vec3 *v) {
+    s32 x = v->vx;
+    s32 y = v->vy;
+    s32 z = v->vz;
+
+    t[0] = x;
+    t[1] = y;
+    t[2] = z;
+}
+
+/* Draws the special move 2's hit effect: two fans of 16 quads between a band of radius frame * 8 and a half-width
+ * one, turned 0x200 and back. The pad variables set the pseudo-register numbers the PRE pass hashes the six
+ * loop-invariant copies with (its buckets pick the reload stack slots); the sum-of-eight form is the same shift as
+ * the multiply by 8 once combine runs, but counts four more instructions in PRE's table size. */
+void HolydramonSpecial2HitEffect_draw(HolydramonSpecial2HitEffect *this, Camera *camera) {
+    PolyGT4Shape shape;
+    GridVertex band[17];
+    GridVertex band2[17];
+    MatrixWords m;
+    MATRIX *mp;
+    u_long *ot;
+    s32 zShift;
+    u8 *packet;
+    s32 shade;
+    s32 pad0;
+    s32 pad1;
+    s32 pad2;
+    s32 pad3;
+    s32 pad4;
+    s32 pad5;
+    s32 pad6;
+    s32 pad7;
+    u16 vramY;
+    s32 i;
+    s32 t;
+
+    gte_loadRotTransKeepA1A3(SCRATCH_VIEW_MATRIX);
+    shape.flags = 0;
+    packet = PRIM_BUFFER_FREE;
+    t = 24 - this->frames;
+    shade = (t + t) + (t + t) + (t + t) + (t + t) + t - t;
+    vramY = this->vramY;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    for (i = 0; i < 17; i++) {
+        s32 angle = (i << 8) & 0xF00;
+        s16 x = ((COS_SIN_TABLE[angle].cos >> 2) * this->frames) >> 5;
+        s16 z = ((COS_SIN_TABLE[angle].sin >> 2) * this->frames) >> 5;
+
+        band[i].vx = x;
+        band[i].vz = z;
+        band2[i].vx = x >> 1;
+        band2[i].vz = z >> 1;
+        band[i].vy = 0;
+        band2[i].vy = 0;
+    }
+    shape.u1 = 0x3F;
+    shape.v0 = 0xEF;
+    shape.v1 = 0xEF;
+    shape.u3 = 0x3F;
+    shape.u0 = 0;
+    shape.u2 = 0;
+    shape.v2 = 0xC0;
+    shape.v3 = 0xC0;
+    m.words[0] = 0x1000;
+    m.words[1] = 0;
+    m.words[2] = 0x1000;
+    m.words[3] = 0;
+    m.words[4] = 0x1000;
+    m.words[5] = 0;
+    m.words[6] = 0;
+    m.words[7] = 0;
+    mp = &m.m;
+    matrixSetRotationZ(mp, 0x200);
+    setTranslationHE(m.m.t, &this->position);
+    setModelMatrix(mp);
+    shape.colors[0] = shape.colors[1] = shade | (shade << 8) | (shade << 16);
+    shape.colors[2] = shape.colors[3] = 0;
+    shape.clut = getClut(0x1C0, vramY + 0xFA);
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
+    shape.flags = (shape.flags & ~3) | 9;
+    for (i = 0; i < 16; i++) {
+        shape.corners[0] = (SVECTOR *)&band[i];
+        shape.corners[1] = (SVECTOR *)&band[i + 1];
+        shape.corners[2] = (SVECTOR *)&band2[i];
+        shape.corners[3] = (SVECTOR *)&band2[i + 1];
+        packet = buildPolyGT4(&shape, packet, ot, zShift);
+    }
+    m.words[0] = 0x1000;
+    m.words[1] = 0;
+    m.words[2] = 0x1000;
+    m.words[3] = 0;
+    m.words[4] = 0x1000;
+    m.words[5] = 0;
+    m.words[6] = 0;
+    m.words[7] = 0;
+    matrixSetRotationZ(mp, -0x200);
+    setTranslationHE(m.m.t, &this->position);
+    setModelMatrix(mp);
+    shape.colors[0] = shape.colors[1] = shade | (shade << 8) | (shade << 16);
+    shape.colors[2] = shape.colors[3] = 0;
+    shape.clut = getClut(0x1C0, vramY + 0xFA);
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
+    shape.flags = (shape.flags & ~3) | 9;
+    for (i = 0; i < 16; i++) {
+        shape.corners[0] = (SVECTOR *)&band[i];
+        shape.corners[1] = (SVECTOR *)&band[i + 1];
+        shape.corners[2] = (SVECTOR *)&band2[i];
+        shape.corners[3] = (SVECTOR *)&band2[i + 1];
+        packet = buildPolyGT4(&shape, packet, ot, zShift);
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* The special move 2's spark (0x40 bytes, five a hit, made by HolydramonSpecial2Hitbox_hit). */
 typedef struct HolydramonSpecial2Spark {
@@ -1006,8 +1454,55 @@ void HolydramonSpecial2Spark_tick(HolydramonSpecial2Spark *this) {
     }
 }
 
-void HolydramonSpecial2Spark_draw(HolydramonSpecial2Spark *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/holydramon", HolydramonSpecial2Spark_draw);
+/* Draws a fading, fixed-size spark using the first three cells of the hitbox texture.
+ * The match depends on the same camera cast and GTE load as HolydramonSpecial2Hitbox_draw. */
+void HolydramonSpecial2Spark_draw(HolydramonSpecial2Spark *this, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    VECTOR position;
+    u8 *packet;
+    u_long *ot;
+    u16 vramY;
+    s32 cell;
+    s32 shade;
+    s32 zShift;
+
+    gte_loadRotTransScratch(SCRATCH_VIEW_MATRIX);
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    zShift = camera->zShift + 1;
+    shape.flags = 0;
+    vramY = this->vramY;
+    cell = this->frames >> 3;
+    if (cell < 3) {
+        cell *= 0x30;
+        UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0;
+        UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0x2F;
+    } else {
+        cell = (cell - 3) * 0x30;
+        UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0x30;
+        UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0x5F;
+    }
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = cell + 0x30;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = cell + 0x5F;
+    shape.clut = getClut(0x1C0, vramY + 0xFC);
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    shade = 24 - this->frames;
+    shape.color = (shade << 3) | (shade << 11) | (shade << 19);
+    shape.flags = (shape.flags & ~3) | 9;
+    position = *(VECTOR *)&this->position;
+    corners[0].vx = corners[2].vx = position.vx - 0x80;
+    corners[1].vx = corners[3].vx = position.vx + 0x80;
+    corners[0].vy = corners[1].vy = position.vy - 0x80;
+    corners[2].vy = corners[3].vy = position.vy + 0x80;
+    corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = position.vz;
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
+}
 
 const EntityVtableData HOLYDRAMON_SPECIAL3_START_EFFECT_VTABLE VTABLE_ALIGN = {
     {

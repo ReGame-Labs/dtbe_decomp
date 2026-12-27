@@ -6,8 +6,8 @@ masked.
 
 usage: tools/try_match.py draft.c [func ...] [--full] [--context N] [--max-rows N]
 
-The functions are looked up in every unit of asm/<version>/; UNIT=<name> (or
-any part of the path) picks one when several have the same name.
+For files under src/, use the binary that owns the file. For drafts, search
+all of asm/<version>/. UNIT=<name> (or any part of the path) narrows the search.
 
 A function that differs gets one line with its diff count, the count of the
 previous run (so an edit that changed nothing shows), and the diff class with
@@ -22,6 +22,7 @@ from elftools.elf.elffile import ELFFile
 D=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0,f'{D}/tools')
 import version
+from objdiff_generate import source_dirs
 A=str(version.ASM_DIR); BIN=str(version.BIN_DIR)
 ap=argparse.ArgumentParser(usage=__doc__.split('\n\n')[1].split(': ',1)[1])
 ap.add_argument('src'); ap.add_argument('funcs',nargs='*')
@@ -43,7 +44,11 @@ g0_units=re.search(r'^G0_UNITS :=(.*)',open(f'{D}/Makefile').read(),re.M).group(
 stem=lambda path:os.path.splitext(os.path.basename(path))[0]
 # the overlays were all built with -G0: a draft of their functions too
 unit_filter=lambda paths:[p for p in paths if os.environ.get('UNIT','') in p.split(os.sep)]
-units={os.path.relpath(p,A).split(os.sep)[0] for f in want for p in unit_filter(glob.glob(f'{A}/*/**/{f}.s',recursive=True))}
+# For a source file, objdiff's mapping works even with no function names.
+relpath=os.path.relpath(src,D)
+owner=next((b for d,b in source_dirs(version.VERSION).items() if relpath.startswith(d+'/')),None)
+search=f'{A}/{owner or "*"}'
+units={owner} if owner else {os.path.relpath(p,A).split(os.sep)[0] for f in want for p in unit_filter(glob.glob(f'{search}/**/{f}.s',recursive=True))}
 g='-G0' if stem(src) in map(stem,g0_units) or (units and 'main' not in units) else '-G8'
 cflags=os.environ.get('CFLAGS',f'-O2 {g} -fsigned-char')+(' -fno-rtti -fno-exceptions' if cxx else '')
 mflags=os.environ.get('MASPSXFLAGS',f'--aspsx-version=2.86 {g}')
@@ -94,13 +99,13 @@ def shown(bad):
 
 for i,(off,name) in enumerate(syms):
     if want and name not in want: continue
-    asm=next(iter(unit_filter(glob.glob(f'{A}/*/nonmatchings/**/{name}.s',recursive=True))),None)
+    asm=next(iter(unit_filter(glob.glob(f'{search}/nonmatchings/**/{name}.s',recursive=True))),None)
     if asm is not None:
         t=open(asm).read()
     else:
         # already in C: take it from splat's full disassembly
         t=None
-        for full in unit_filter(glob.glob(f'{A}/*/**/*.s',recursive=True)):
+        for full in unit_filter(glob.glob(f'{search}/**/*.s',recursive=True)):
             if '/nonmatchings/' in full: continue
             ft=open(full).read()
             k=ft.find(f'nonmatching {name}, ')
@@ -115,8 +120,8 @@ for i,(off,name) in enumerate(syms):
     yaml=f'{version.CONFIG_DIR}/{unit}.yaml'
     target=re.search(r'target_path:\s*(\S+)',open(yaml).read()).group(1)
     binary=open(f'{D}/{target}','rb').read()
-    size=int(re.search(r'nonmatching \w+, 0x([0-9A-F]+)',t).group(1),16)
-    rom=int(re.search(r'glabel '+name+r'\n\s+/\* ([0-9A-F]+) [0-9A-F]{8} ',t).group(1),16)
+    size=int(re.search(r'nonmatching '+re.escape(name)+r', 0x([0-9A-F]+)',t).group(1),16)
+    rom=int(re.search(r'glabel '+re.escape(name)+r'\n\s+/\* ([0-9A-F]+) [0-9A-F]{8} ',t).group(1),16)
     end=syms[i+1][0] if i+1<len(syms) else len(text)
     body=t[t.index('glabel '+name):] if 'glabel '+name in t else t
     tl=[re.sub(r'\s+',' ',re.sub(r'.*\*/\s+','',l)).strip() for l in body.splitlines() if re.match(r'\s+/\*',l)]

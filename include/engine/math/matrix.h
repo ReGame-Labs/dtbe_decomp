@@ -22,7 +22,7 @@ void matrixTransformVec(MATRIX *m, VECTOR *out, const VECTOR *in);
 void matrixTransformVecs(MATRIX *m, VECTOR *out, VECTOR *in, u32 count);
 void matrixTransformSvec(MATRIX *m, VECTOR *out, SVECTOR *in);
 /* transforms count short vectors from in into out by m, translation
- * included (handwritten GTE) */
+ * included */
 void matrixTransformSvecs(MATRIX *m, VECTOR *out, SVECTOR *in, u32 count);
 void matrixRotateVec(MATRIX *m, VECTOR *out, VECTOR *in);
 /* rotates count vectors from in into out by the 3x3 part of m */

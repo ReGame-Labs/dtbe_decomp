@@ -82,6 +82,17 @@ typedef struct BonusLandingMark {
     /* 0x4C */ s32 unk4C;
 } BonusLandingMark; /* size 0x50 */
 
+/* The two stage fields the spawn points wait on (the whole stages are in st00.c and st01.cpp). */
+typedef struct St00SignalView {
+    /* 0x0000 */ u8 unk0[0x1050];
+    /* 0x1050 */ s32 signalRed; /* while set, St00SignalQuads turn red */
+} St00SignalView;
+
+typedef struct St01FallingView {
+    /* 0x000 */ u8 unk0[0xF7C];
+    /* 0xF7C */ s16 fallingCount; /* the St01FallingObjects alive */
+} St01FallingView;
+
 /* The bonus games' hold: the frames a side's button charges up to (st07 and st09; BonusFight.gaugeMax there). */
 #define BONUS_CHARGE_FRAMES 30
 

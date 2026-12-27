@@ -56,12 +56,19 @@ typedef struct AnimNodeVtable {
     /* 0x08 */ VtableEntry update; /* (object, AnimPose *pose): takes on pose */
 } AnimNodeVtable;
 
+/* an AnimNode virtual table as defined in C: the entries its objects point at, then the zero entry g++ ends
+ * a virtual table with */
+typedef struct AnimNodeVtableData {
+    /* 0x00 */ AnimNodeVtable entries;
+    /* 0x10 */ VtableEntry end;
+} AnimNodeVtableData;
+
 /* A node an Animator moves: its pose, and the two poses it blends between. */
 typedef struct {
     /* 0x00 */ AnimPose pose;
     /* 0x14 */ AnimPose from;
     /* 0x28 */ AnimPose to;
-    /* 0x3C */ AnimNodeVtable *vtable;
+    /* 0x3C */ const AnimNodeVtable *vtable;
 } AnimNode;
 
 /* Plays the clips of an AnimData on a set of nodes. */

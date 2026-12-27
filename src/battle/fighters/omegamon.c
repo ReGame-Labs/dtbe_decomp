@@ -513,8 +513,126 @@ void OmegamonSpecial1Projectile_hit(OmegamonSpecial1Projectile *this, CollisionS
 s16 D_800D3368[10] = { 4, 7, 6, 5, 4, 3, 2, 1, 0, 0 };
 s16 D_800D337C[8] = { 0x30, 0x60, 0x70, 0x80, 0x90, 0xA0, 0xB0, 0xC0 };
 
-void OmegamonSpecial1Projectile_draw(OmegamonSpecial1Projectile *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/omegamon", OmegamonSpecial1Projectile_draw);
+/* Keep the drawing flags and animation frame live across the first call to buildPolyGT4. */
+#define omegamon_keepTrailFlags(out, in, frame) __asm__("" : "=r"(out) : "0"(in), "r"(frame))
+
+/* Draw the projectile and three strips of eight quads from its tail. Each strip
+ * follows the same sine wave with a different starting angle. */
+void OmegamonSpecial1Projectile_draw(OmegamonSpecial1Projectile *this, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    VECTOR tail;
+    VECTOR position;
+    SVECTOR corners[4];
+    PolyGT4Shape shape;
+    PolyGT4Shape trail;
+    PolyGT4Shape *quad;
+    u_long *ot;
+    u8 *packet;
+    s32 dir;
+    s32 radius;
+    u16 vramY;
+    s32 animFrame;
+    s32 baseFlags;
+    s32 clutY;
+    s32 age;
+    s32 angle;
+    s32 x;
+    s32 u;
+    s32 offset;
+    s32 shade;
+    s32 i;
+    s32 j;
+
+    gte_loadRotTrans(SCRATCH_VIEW_MATRIX);
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    dir = 1;
+    if (this->base.velocity.vx < 0) {
+        dir = -1;
+    }
+
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+
+    animFrame = this->animFrame;
+    radius = this->base.radius;
+    tail = *(VECTOR *)&this->tail;
+    position = *(VECTOR *)&this->base.position;
+    corners[0].vy = corners[1].vy = position.vy - radius;
+    corners[0].vx = corners[2].vx = position.vx - radius * dir;
+    vramY = this->base.vramY;
+    corners[1].vx = corners[3].vx = position.vx + radius * dir;
+    corners[2].vy = corners[3].vy = position.vy + radius;
+    corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = position.vz;
+
+    shape.u0 = shape.u2 = 0xE0;
+    shape.u1 = shape.u3 = 0xFF;
+    shape.v0 = shape.v1 = 0;
+    shape.v2 = shape.v3 = 0x1F;
+    shape.colors[0] = 0x808080;
+    shape.clut = getClut(0x1C0, vramY + 0xF7);
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
+    shape.flags = 9;
+    quad = &shape;
+    packet = buildPolyGT4(quad, packet, ot, camera->zShift);
+
+    omegamon_keepTrailFlags(baseFlags, 9, animFrame);
+    trail.corners[0] = &corners[0];
+    trail.corners[1] = &corners[1];
+    trail.corners[2] = &corners[2];
+    trail.corners[3] = &corners[3];
+    trail.colors[0] = 0x808080;
+    trail.v0 = trail.v1 = animFrame * 16 + 0x20;
+    trail.v2 = trail.v3 = animFrame * 16 + 0x2F;
+    clutY = (s16)vramY + 0xF4;
+    trail.clut = getClut(0x1C0, animFrame + clutY);
+    trail.tpage = getTPage(0, 1, 0x1C0, vramY);
+    trail.flags = baseFlags;
+
+    age = this->base.age;
+    angle = age << 8;
+    for (i = 0; i < 3; i++) {
+        u = 0xE0;
+        offset = 0;
+        j = 0;
+        x = tail.vx;
+        trail.colors[3] = 0;
+        trail.colors[1] = 0;
+
+        for (; j < 8; j++) {
+            s32 prevX = x;
+            s32 prevOffset = offset;
+            s32 next = j + 1;
+
+            angle += 0x200;
+            x = tail.vx + (((position.vx - tail.vx) * next) >> 3);
+            offset = COS_SIN_TABLE[angle & 0xFFF].sin >> 4;
+            offset = (offset * D_800D3368[j]) >> 3;
+
+            corners[0].vx = corners[2].vx = prevX;
+            corners[0].vy = (position.vy - radius) + prevOffset;
+            corners[2].vy = (position.vy + radius) + prevOffset;
+            corners[1].vx = corners[3].vx = x;
+            corners[1].vy = (position.vy - radius) + offset;
+            corners[3].vy = (position.vy + radius) + offset;
+
+            trail.u0 = trail.u2 = u;
+            trail.u1 = trail.u3 = u + 3;
+            u += 4;
+            trail.colors[0] = trail.colors[1];
+            trail.colors[2] = trail.colors[3];
+            shade = this->life * D_800D337C[j] >> 7;
+            trail.colors[1] = trail.colors[3] = shade | (shade << 8) | (shade << 16);
+            packet = buildPolyGT4(&trail, packet, ot, camera->zShift);
+        }
+        angle += 0x500;
+    }
+    PRIM_BUFFER_FREE = packet;
+}
+
+#undef omegamon_keepTrailFlags
 
 Entity *OmegamonSpecial1TrailParticle_init(Entity *this, s32 owner, VECTOR *pos, VECTOR *vel);
 
@@ -734,7 +852,75 @@ void OmegamonSpecial1GrowingFlash_draw(OmegamonSpecial1Flash *this, Camera *came
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, ot, camera->zShift + 1);
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/omegamon", OmegamonSpecial2Hitbox_init);
+/* The special move 2 hitbox (vtable OMEGAMON_SPECIAL2_HITBOX_VTABLE, 0xC0 bytes). */
+typedef struct OmegamonSpecial2Hitbox {
+    /* 0x00 */ UnkPartsEntity3C parts;
+    /* 0x84 */ Fighter *owner;
+    /* 0x88 */ Fight *fight;
+    /* 0x8C */ VECTOR position;
+    /* 0x9C */ s32 facing;
+    /* 0xA0 */ s32 unkA0;
+    /* 0xA4 */ s32 duration;
+    /* 0xA8 */ s32 unkA8;
+    /* 0xAC */ s32 unkAC;
+    /* 0xB0 */ s32 unkB0;
+    /* 0xB4 */ s32 unkB4;
+    /* 0xB8 */ s32 ticks;
+    /* 0xBC */ s16 unkBC;
+} OmegamonSpecial2Hitbox;
+
+/* The match depends on the lifetimes of the last argument and the position copy across the field stores. */
+#define omegamon_keepReg(value) __asm__ volatile("" : : "r"(value))
+
+/* Constructs the eight-frame sweep, with knockback along facing, and links its sphere to the owner's side. */
+Entity *OmegamonSpecial2Hitbox_init(Entity *this, Fighter *owner, Fight *fight, Vec3 *pos, s32 facing, s32 arg5) {
+    OmegamonSpecial2Hitbox *hitbox = (OmegamonSpecial2Hitbox *)this;
+    VECTOR knockback;
+    TrackedHit *hit;
+    s32 x, y, z;
+
+    entityInit(&hitbox->parts.entity, ENTITY_KIND_FIGHTER_OBJECT);
+    hitbox->parts.entity.vtable = &OMEGAMON_SPECIAL2_HITBOX_VTABLE.entries;
+    hit = &hitbox->parts.unk18;
+    TrackedHit_init(hit, owner, 0x5AC1800, (Vec3 *)&ZERO_VECTOR, 2);
+    CollisionSphere_init(&hitbox->parts.part, pos, 0x100, hit);
+    if (arg5 != 0) {
+        Hit_set(&hit->base, 0x45AC1800, 2);
+    }
+    knockback.vx = facing;
+    knockback.vy = 0;
+    knockback.vz = 0;
+    Hit_setKnockback(&hit->base, &knockback);
+    hitbox->parts.part.entity = &hitbox->parts.entity;
+    hitbox->owner = owner;
+    hitbox->fight = fight;
+    x = pos->vx;
+    y = pos->vy;
+    z = pos->vz;
+    hitbox->facing = facing;
+    hitbox->unkA0 = arg5;
+    omegamon_keepReg(arg5);
+    hitbox->position.vx = x;
+    hitbox->position.vy = y;
+    hitbox->position.vz = z;
+    omegamon_keepReg(y);
+    hitbox->duration = 8;
+    omegamon_keepReg(pos);
+    hitbox->unkA8 = 2;
+    hitbox->unkAC = 0xFA;
+    hitbox->unkB0 = 0x100;
+    hitbox->unkB4 = 0x4C;
+    hitbox->ticks = 0;
+    hitbox->unkBC = Fighter_getVramY(owner);
+    if (Fighter_getSide(hitbox->owner) == 0) {
+        Fight_addSide0Shape(fight, &hitbox->parts.part.link);
+    } else {
+        Fight_addSide1Shape(fight, &hitbox->parts.part.link);
+    }
+    return (Entity *)hitbox;
+}
+
+#undef omegamon_keepReg
 
 /* The special move 2 hitbox's destructor. */
 void OmegamonSpecial2Hitbox_destroy(UnkPartsEntity3C *this, s32 flags) {
@@ -754,23 +940,6 @@ void OmegamonSpecial2Hitbox_destroy(UnkPartsEntity3C *this, s32 flags) {
         entityOperatorDelete(this);
     }
 }
-
-/* The special move 2 hitbox (vtable OMEGAMON_SPECIAL2_HITBOX_VTABLE, 0xC0 bytes). */
-typedef struct OmegamonSpecial2Hitbox {
-    /* 0x00 */ UnkPartsEntity3C parts;
-    /* 0x84 */ Fighter *owner;
-    /* 0x88 */ Fight *fight;
-    /* 0x8C */ VECTOR position;
-    /* 0x9C */ s32 facing;
-    /* 0xA0 */ s32 unkA0;
-    /* 0xA4 */ s32 duration;
-    /* 0xA8 */ s32 unkA8;
-    /* 0xAC */ s32 unkAC;
-    /* 0xB0 */ s32 unkB0;
-    /* 0xB4 */ s32 unkB4;
-    /* 0xB8 */ s32 ticks;
-    /* 0xBC */ s32 unkBC;
-} OmegamonSpecial2Hitbox;
 
 /* Ticks the special move 2 hitbox: sweeps its collision sphere along an arc over frames 1..5, applies knockback on a
  * non-guarded hit, and deletes itself once ticks reaches duration. */
@@ -864,8 +1033,123 @@ void OmegamonSpecial2Hitbox_tick(OmegamonSpecial2Hitbox *this) {
     this->ticks++;
 }
 
-void OmegamonSpecial2Hitbox_draw(OmegamonSpecial2Hitbox *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/omegamon", OmegamonSpecial2Hitbox_draw);
+extern const MATRIX D_800108B4;
+
+/* Draws the hitbox as an arc of shaded quads, adding two segments in each of its first three ticks.
+ * Keeping the facing test outside the attack variant test is important for register allocation. */
+void OmegamonSpecial2Hitbox_draw(OmegamonSpecial2Hitbox *this, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    VECTOR position;
+    MATRIX m;
+    SVECTOR corners[4];
+    PolyGT4Shape shape;
+    u_long *ot;
+    s32 zShift;
+    u8 *packet;
+    s32 angle;
+    s32 sweepAngle;
+    s32 angleStep;
+    s32 step;
+    s32 count;
+    s32 outerRadius;
+    s32 innerRadius;
+    s32 i;
+    s32 y;
+    s32 cell;
+    u16 vramY;
+
+    gte_loadRotTransKeepA1A3(SCRATCH_VIEW_MATRIX);
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    position = this->position;
+    vramY = this->unkBC;
+    angle = 0;
+    if (this->unkA0 != 0) {
+        angle = 0x300;
+        if (this->facing > 0) {
+            angle = 0x500;
+        }
+    }
+    m = D_800108B4;
+    matrixTranslate(&m, position.vx, position.vy, position.vz);
+    matrixRotateX(&m, angle);
+    setModelMatrix(&m);
+
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    shape.v0 = shape.v1 = 0;
+    shape.v2 = shape.v3 = 0x3F;
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
+    shape.flags = 9;
+    corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = 0;
+
+    outerRadius = this->unkB0;
+    innerRadius = this->unkB4;
+    step = this->unkAC;
+    cell = this->unkA8;
+    if (this->facing > 0) {
+        sweepAngle = 0x800;
+        angleStep = -0x100;
+    } else {
+        if (this->unkA0 == 0) {
+            sweepAngle = 0x800;
+            angleStep = 0x100;
+        } else {
+            sweepAngle = 0xF00;
+            angleStep = -0x100;
+        }
+    }
+    switch (this->ticks) {
+    case 1:
+        count = 3;
+        break;
+    case 2:
+        count = 5;
+        break;
+    default:
+        count = 7;
+        break;
+    }
+
+    /* The first iteration primes the two edges. Only the following iterations submit quads. */
+    for (i = 0; i < count; i++) {
+        s32 c;
+        s32 s;
+        s32 grey;
+
+        corners[0].vx = corners[1].vx;
+        corners[0].vy = corners[1].vy;
+        corners[2].vx = corners[3].vx;
+        corners[2].vy = corners[3].vy;
+        s = COS_SIN_TABLE[sweepAngle].sin;
+        c = COS_SIN_TABLE[sweepAngle].cos;
+        sweepAngle = (sweepAngle + angleStep) & 0xFFF;
+        corners[1].vx = outerRadius * s >> 12;
+        corners[1].vy = outerRadius * c >> 12;
+        corners[3].vx = innerRadius * s >> 12;
+        corners[3].vy = innerRadius * c >> 12;
+        shape.colors[0] = shape.colors[1];
+        shape.colors[2] = shape.colors[3];
+        grey = (0x50 * i * step) >> 7;
+        if (i == count - 1) {
+            grey = 0;
+        }
+        shape.colors[1] = grey | (grey << 8) | (grey << 16);
+        grey >>= 2;
+        shape.colors[3] = grey | (grey << 8) | (grey << 16);
+        if (i != 0) {
+            shape.u0 = shape.u2 = cell << 6;
+            shape.u1 = shape.u3 = (cell << 6) + 0x3F;
+            y = (s16)vramY + 0xFD;
+            shape.clut = getClut(0x1C0, cell + y);
+            packet = buildPolyGT4(&shape, packet, ot, zShift);
+        }
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* A link of the special move 3's first chain (0xD8 bytes): parts for an owner at pos,
  * moving at vel, with two random words. */
@@ -1022,8 +1306,59 @@ void OmegamonSpecial3FirstHitbox_tick(OmegamonSpecial3FirstHitbox *this) {
     this->frames++;
 }
 
-void OmegamonSpecial3FirstHitbox_draw(OmegamonSpecial3FirstHitbox *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/omegamon", OmegamonSpecial3FirstHitbox_draw);
+/* Draws a rising link of the first chain. The top edge leans in the direction of motion.
+ * Reusing the half-width local for the height keeps both extents in the same register. */
+void OmegamonSpecial3FirstHitbox_draw(OmegamonSpecial3FirstHitbox *this, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    VECTOR start;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    u_long *ot;
+    s32 side;
+    s32 extent;
+    s32 x0;
+    s32 x1;
+    u16 frame;
+    u16 u;
+    u16 vramY;
+
+    gte_loadRotTransScratch(SCRATCH_VIEW_MATRIX);
+    ot = camera->ot.slots;
+    side = 0x28;
+    if (this->velocity.vx < 0) {
+        side = -0x28;
+    }
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+
+    extent = (this->unkC4 >> 1) + 0x78;
+    frame = this->unkC0;
+    u = frame * 0x28;
+    start = this->start;
+    x0 = (u16)start.vx - extent;
+    x1 = (u16)start.vx + extent;
+    extent = this->rise + this->unkC4;
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = u;
+    corners[0].vx = x0 + side;
+    corners[1].vx = x1 + side;
+    corners[2].vx = x0;
+    corners[0].vy = corners[1].vy = (u16)start.vy - extent;
+    corners[3].vx = x1;
+    corners[2].vy = corners[3].vy = (u16)start.vy;
+    corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = start.vz;
+
+    vramY = this->vramY;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = u + 0x27;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0x40;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0x7F;
+    shape.color = 0x606060;
+    shape.clut = getClut(0x1C0, frame + 0xF9 + vramY);
+    shape.flags = 9;
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, ot, camera->zShift);
+}
 
 /* Hands parent the next link of its chain (OmegamonSpecial3FirstHitbox_init) at position, moved up to 31 forward at
  * random, moving by velocity. The match depends on the random step being in the inline: the copies of both pointers are
@@ -1211,8 +1546,63 @@ void OmegamonSpecial3SecondHitbox_tick(OmegamonSpecial3SecondHitbox *this) {
     this->frames++;
 }
 
-void OmegamonSpecial3SecondHitbox_draw(OmegamonSpecial3SecondHitbox *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/omegamon", OmegamonSpecial3SecondHitbox_draw);
+/* Keep the camera in a register across the frame check. The memory barrier also keeps
+ * the second read of the frame index after the GTE load. */
+#define omegamon_keepCamera(out, in) __asm__ volatile("" : "=r"(out) : "0"(in) : "memory")
+
+/* Draws the second chain from ten 64-by-64 texture cells, mirroring the quad with the owner. */
+void OmegamonSpecial3SecondHitbox_draw(OmegamonSpecial3SecondHitbox *this, Camera *camArg) {
+    Camera *camera;
+    VECTOR position;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    u_long *ot;
+    s32 frame;
+    s32 radius;
+    s32 halfWidth;
+    u16 u;
+    u8 v;
+    u16 vramY;
+    s32 clutY;
+
+    if (this->unkC4 >= 10) {
+        return;
+    }
+    omegamon_keepCamera(camera, camArg);
+    gte_loadRotTransScratch(SCRATCH_VIEW_MATRIX);
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+
+    position = this->position;
+    frame = this->unkC4;
+    u = (frame & 3) << 6;
+    UV_BYTES(shape.uv2)[0] = u;
+    radius = this->unkC8;
+    halfWidth = radius * this->facing;
+    corners[0].vy = corners[1].vy = (s16)position.vy - radius;
+    corners[2].vy = corners[3].vy = (s16)position.vy + radius;
+    corners[0].vx = corners[2].vx = (s16)position.vx - halfWidth;
+    corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = (s16)position.vz;
+    ot = camera->ot.slots;
+    corners[1].vx = corners[3].vx = (s16)position.vx + halfWidth;
+
+    vramY = this->vramY;
+    UV_BYTES(shape.uv0)[0] = u;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = u + 0x3F;
+    v = (frame & ~3) << 4;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = v;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = v + 0x3F;
+    shape.color = 0x606060;
+    clutY = (s16)vramY + 0xF6;
+    shape.clut = getClut(0x180, frame + clutY);
+    shape.tpage = getTPage(0, 1, 0x180, vramY);
+    shape.flags = 9;
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, ot, camera->zShift);
+}
+
+#undef omegamon_keepCamera
 
 /* Hands parent the next link of its chain (OmegamonSpecial3SecondHitbox_init) at position, moving by velocity. The
  * match depends on this being an inline: its copies of both pointers stay in saved registers across the allocation

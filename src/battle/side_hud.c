@@ -6,11 +6,15 @@
 #include "engine/gfx/color.h"
 #include "engine/gfx/display.h"
 #include "engine/gfx/prim/alloc_dr_area.h"
+#include "engine/gfx/prim/alloc_line_f4.h"
 #include "engine/gfx/prim/alloc_poly_f3.h"
 #include "engine/gfx/prim/alloc_poly_ft4.h"
 #include "engine/gfx/prim/alloc_sprt.h"
+#include "engine/math/matrix.h"
 #include "engine/math/sin_cos.h"
 #include "engine/text/console.h"
+#include <memory.h>
+#include "gte.h"
 
 /* A gauge of the side HUD (its life and its evolution gauge), each set up by sideGaugeInit with 0x10000 at 0xC. */
 typedef struct SideGauge {
@@ -284,7 +288,7 @@ void hitCounterDraw(HitCounter *counter, u_long *ot, s32 x, s32 y) {
 
 void SideHud_drawLeft(SideHud *this, u_long *ot);
 void SideHud_drawRight(SideHud *this, u_long *ot);
-void SideHud_drawFighterMarker(SideHud *this, Camera *camera);
+void SideHud_drawFighterMarker(SideHud *this, s32 arg);
 
 /* Draws the side's HUD after the last slot of the camera's ordering table, the left or the mirrored right layout,
  * then its fighter's marker (SideHud_drawFighterMarker) while it is still visible. */
@@ -299,7 +303,7 @@ void SideHud_draw(SideHud *this, Camera *camera) {
             SideHud_drawRight(this, ot);
         }
         if (this->visible) {
-            SideHud_drawFighterMarker(this, camera);
+            SideHud_drawFighterMarker(this, (s32)camera);
         }
     }
 }
@@ -748,7 +752,165 @@ const VECTOR FIGHTER_MARKER_ARROW[3] = {
 
 /* Draws the marker of the side's fighter: its position and its top (raised by its params' height) through
  * RotTransPers, a sprite picked by Fighter_isComputer, and an arrow (FIGHTER_MARKER_ARROW) turned toward it (ratan2). */
-INCLUDE_ASM("game/nonmatchings/side_hud", SideHud_drawFighterMarker);
+void SideHud_drawFighterMarker(SideHud *this, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    Fighter *fighter;
+    SVECTOR screen;
+    SVECTOR top;
+    VECTOR position;
+    SVECTOR corner;
+    MatrixWords m;
+    VECTOR arrow[3];
+    u_long *ot;
+    s16 *screenX;
+    s16 *screenY;
+    s16 *topX;
+    s16 *topY;
+    long depth;
+    long flag;
+    SPRT *sprt;
+    DR_TPAGE *tpage;
+    LINE_F4 *line;
+    POLY_F3 *poly;
+    s32 z;
+    s32 angle;
+    s32 pulse;
+    u8 u;
+    u8 v;
+    u16 clut;
+    s32 r0, b0, r1, g1, b1;
+
+    gte_loadRotTransKeepA1A3(SCRATCH_VIEW_MATRIX);
+    ot = camera->ot.lastDrawn + 3;
+    fighter = this->owner->current;
+    flag = 0;
+    screenX = &screen.vx;
+    screenY = &screen.vy;
+    topX = &top.vx;
+    topY = &top.vy;
+    Fighter_getTopPosition(fighter, (Vec3 *)&position);
+    corner.vx = position.vx;
+    corner.vy = position.vy;
+    corner.vz = position.vz;
+    z = RotTransPers(&corner, (long *)&screen, &depth, &flag);
+    if (flag < 0) {
+        return;
+    }
+    if ((u16)(*screenX - 0x21) < 0xFF && *screenY >= 0x21 && *screenY < 0xB0 && z < 0x500) {
+        return;
+    }
+    corner.vy -= Fighter_getParams(fighter)->height;
+    RotTransPers(&corner, (long *)&top, &depth, &flag);
+    if (flag < 0) {
+        return;
+    }
+    *topY -= 0x20;
+    *topX = *topX < 0x20 ? 0x20 : *topX > 0x120 ? 0x120 : *topX;
+    *topY = *topY < 0x20 ? 0x20 : *topY > 0xB8 ? 0xB8 : *topY;
+    clut = getClut(0x3C0, this->side + 0x7C);
+    if (Fighter_isComputer(fighter)) {
+        u = 0x60;
+        v = 0xA8;
+    } else {
+        u = this->side * 16 + 0x60;
+        v = 0x98;
+    }
+    pulse = this->pulse;
+    tpage = allocDrTpage(0xF);
+    sprt = allocSprt();
+    sprt->r0 = pulse;
+    sprt->g0 = pulse;
+    sprt->b0 = pulse;
+    sprt->x0 = *topX - 8;
+    sprt->y0 = *topY - 8;
+    sprt->u0 = u;
+    sprt->v0 = v;
+    sprt->w = 16;
+    sprt->h = 16;
+    sprt->clut = clut;
+    AddPrim(ot, sprt);
+    AddPrim(ot, tpage);
+    {
+        s32 dx = *screenX - *topX;
+        s32 dy = *screenY - *topY;
+
+        position.vx = dx;
+        position.vy = dy;
+        position.vz = 0;
+    }
+    if (vecGetLength(&position) < 0x21) {
+        return;
+    }
+    angle = ratan2(*screenY - *topY, *screenX - *topX);
+    {
+        s32 tx = *topX;
+        s32 ty = *topY;
+
+        m.words[0] = ONE;
+        m.words[1] = 0;
+        m.words[2] = ONE;
+        m.words[3] = 0;
+        m.words[4] = ONE;
+        m.m.t[0] = tx;
+        m.m.t[1] = ty;
+        m.m.t[2] = 0;
+    }
+    matrixSetRotationZ(&m.m, angle);
+    memcpy(arrow, FIGHTER_MARKER_ARROW, sizeof(arrow));
+    matrixTransformVecs(&m.m, arrow, arrow, 3);
+    if (this->side == 0) {
+        r0 = 0x28;
+        b0 = 0xD0;
+        r1 = 0x88;
+        b1 = 0xF0;
+    } else {
+        r0 = 0xD0;
+        b0 = 0x28;
+        r1 = 0xF0;
+        b1 = 0x88;
+    }
+    r0 = (r0 * pulse) >> 7;
+    if (r0 >= 0x100) {
+        r0 = 0xFF;
+    }
+    b0 = (b0 * pulse) >> 7;
+    if (b0 >= 0x100) {
+        b0 = 0xFF;
+    }
+    r1 = (r1 * pulse) >> 7;
+    if (r1 >= 0x100) {
+        r1 = 0xFF;
+    }
+    g1 = (pulse * 0xC0) >> 7;
+    if (g1 >= 0x100) {
+        g1 = 0xFF;
+    }
+    b1 = (b1 * pulse) >> 7;
+    if (b1 >= 0x100) {
+        b1 = 0xFF;
+    }
+    line = allocLineF4();
+    line->r0 = r0;
+    line->g0 = 0;
+    line->b0 = b0;
+    line->x0 = arrow[0].vx;
+    line->y0 = arrow[0].vy;
+    line->x1 = arrow[1].vx;
+    line->y1 = arrow[1].vy;
+    line->x2 = arrow[2].vx;
+    line->y2 = arrow[2].vy;
+    line->x3 = arrow[0].vx;
+    line->y3 = arrow[0].vy;
+    AddPrim(ot, line);
+    poly = allocPolyF3();
+    poly->r0 = r1;
+    poly->g0 = g1;
+    poly->b0 = b1;
+    *(u32 *)&poly->x0 = *(u32 *)&line->x0;
+    *(u32 *)&poly->x1 = *(u32 *)&line->x1;
+    *(u32 *)&poly->x2 = *(u32 *)&line->x2;
+    AddPrim(ot, poly);
+}
 
 /* Destroys a side's HUD. */
 void SideHud_destroy(Entity *this, s32 flags) {

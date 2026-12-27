@@ -6,8 +6,13 @@
 #include "battle/game_classes.h"
 #include "engine/game/game_state.h"
 #include "engine/gfx/display.h"
+#include "engine/gfx/prim/alloc_dr_move.h"
+#include "engine/gfx/prim/build_line_f3.h"
 #include "engine/gfx/prim/build_line_g2.h"
 #include "engine/gfx/prim_buffer.h"
+#include "engine/gfx/scene_graph.h"
+#include "engine/math/block_copy.h"
+#include "engine/math/matrix.h"
 #include "engine/math/sin_cos.h"
 #include "gte.h"
 
@@ -45,6 +50,7 @@ s16 PATAMON_THROW_OFFSETS[CHARACTER_COUNT][4] = {
     { 0xC, 0x199, 0x19, 0x199 },   /* BLACKWARGREYMON */
 };
 
+Model *Fighter_getModel(Fighter *this);
 extern const VECTOR D_8006A774;
 void Patamon_moveAlongLine(Patamon *this, Fighter *fighter);
 struct PatamonSpecial1Hitbox *PatamonSpecial1Hitbox_init(struct PatamonSpecial1Hitbox *this, Fighter *fighter,
@@ -675,8 +681,145 @@ void PatamonSpecial1Hitbox_tick(PatamonSpecial1Hitbox *this) {
     this->ticks++;
 }
 
-void PatamonSpecial1Hitbox_draw(PatamonSpecial1Hitbox *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/patamon", PatamonSpecial1Hitbox_draw);
+/* The shape buildPolyFT3 projects (engine/gfx/prim/build_line_f3.h takes it as void *): a PolyFT4Shape of
+ * three corners. */
+typedef struct PolyFT3Shape {
+    /* 0x00 */ u32 flags;
+    /* 0x04 */ const SVECTOR *corners[3];
+    /* 0x10 */ u32 color;
+    /* 0x14 */ u16 uv0, clut;
+    /* 0x18 */ u16 uv1, tpage;
+    /* 0x1C */ u16 uv2, pad1E;
+} PolyFT3Shape; /* size 0x20 */
+
+static inline void setCorner(SVECTOR *corner, s16 x, s16 y, s16 z) {
+    corner->vx = x;
+    corner->vy = y;
+    corner->vz = z;
+}
+
+/* Draws the special move 1's hitbox. When the last draw grabbed the framebuffer around it, a disc of 16 triangles of
+ * that picture (a 15-bit page at x 0x1C0, 0x80 below vramY), its radius of 31 texels stretched to the hitbox's, which
+ * magnifies what is behind it; then a glow quad a quarter wider. Once per tick it then projects its position and grabs
+ * the 64 by 64 framebuffer square around it for the next draw, or notes in grabbed that the point is too close to the
+ * edge (0) or off screen (-1).
+ * The match depends on taking the camera as the s32 the vtable passes and casting it in a local (as in
+ * SeraphimonSpecial1Hitbox_draw), on the disc's color and texels in locals, on size serving the disc and the glow, and
+ * on the disc's shape and the grab's rect sharing a stack slot. */
+void PatamonSpecial1Hitbox_draw(PatamonSpecial1Hitbox *this, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    VECTOR position;
+    SVECTOR corners[4];
+    union {
+        PolyFT3Shape shape;
+        RECT rect;
+    } disc; /* the disc's triangles, then the square to grab */
+    u_long *ot;
+    void *packet;
+    s32 zShift;
+    s32 radius;
+    s32 size;
+    s16 grab;
+
+    gte_loadRotTransKeepA1A3(SCRATCH_VIEW_MATRIX);
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    position = this->position;
+    radius = this->radius;
+    if (this->grabbed > 0 && this->grabDepth != 0) {
+        u32 color = 0x808080;
+        s32 texels;
+        s32 i;
+
+        size = radius;
+        texels = 31;
+        disc.shape.flags = 0;
+        disc.shape.corners[0] = &corners[0];
+        disc.shape.corners[1] = &corners[1];
+        disc.shape.corners[2] = &corners[2];
+        UV_BYTES(disc.shape.uv0)[0] = 0x20;
+        UV_BYTES(disc.shape.uv0)[1] = 0xA0;
+        disc.shape.color = color;
+        corners[0].vx = position.vx;
+        corners[0].vy = position.vy;
+        corners[0].vz = corners[1].vz = corners[2].vz = position.vz;
+        disc.shape.tpage = ((this->vramY & 0x100) >> 4) | 0x107 | ((this->vramY & 0x200) << 2);
+        for (i = 0; i <= 0x1000; i += 0x100) {
+            s32 angle = i & 0xFFF;
+            s32 sin = COS_SIN_TABLE[angle].sin;
+            s32 cos = COS_SIN_TABLE[angle].cos;
+            s32 dx = (size * sin * this->scale[0]) >> 20;
+            s32 dy = (size * cos * this->scale[1]) >> 20;
+
+            corners[1].vx = corners[2].vx;
+            corners[1].vy = corners[2].vy;
+            corners[2].vx = position.vx + dx;
+            corners[2].vy = position.vy - dy;
+            UV_BYTES(disc.shape.uv1)[0] = UV_BYTES(disc.shape.uv2)[0];
+            UV_BYTES(disc.shape.uv1)[1] = UV_BYTES(disc.shape.uv2)[1];
+            UV_BYTES(disc.shape.uv2)[0] = ((texels * sin * this->scale[0]) >> 20) + 0x20;
+            UV_BYTES(disc.shape.uv2)[1] = -0x60 - ((texels * cos * this->scale[1]) >> 20);
+            if (i != 0) {
+                packet = buildPolyFT3(&disc.shape, packet, ot, zShift);
+            }
+        }
+    }
+    {
+        PolyFT4Shape shape;
+        s32 half = radius + (radius >> 2);
+
+        size = (half * this->scale[0]) >> 8;
+        corners[0].vx = corners[2].vx = position.vx - size;
+        corners[1].vx = corners[3].vx = position.vx + size;
+        size = (half * this->scale[1]) >> 8;
+        corners[0].vy = corners[1].vy = position.vy - size;
+        corners[2].vy = corners[3].vy = position.vy + size;
+        corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = position.vz;
+        shape.corners[0] = &corners[0];
+        shape.corners[1] = &corners[1];
+        shape.corners[2] = &corners[2];
+        shape.corners[3] = &corners[3];
+        UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0xFF;
+        UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0xFF;
+        UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0xC0;
+        UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0xC0;
+        shape.color = 0x101010;
+        shape.clut = ((this->vramY + 0xFF) << 6) | 0x1D;
+        shape.tpage = ((this->vramY & 0x100) >> 4) | 0x27 | ((this->vramY & 0x200) << 2);
+        shape.flags = 9;
+        PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
+    }
+    grab = this->grabNow;
+    if (grab == 1) {
+        long screen;
+        long depth;
+        long flag;
+        RECT *shown;
+        s32 x;
+        s32 y;
+
+        this->grabNow = 0;
+        shown = getShownBufferRect();
+        setCorner(&corners[0], position.vx, position.vy, position.vz);
+        this->grabDepth = RotTransPers(&corners[0], &screen, &depth, &flag);
+        x = ((DVECTOR *)&screen)->vx;
+        y = ((DVECTOR *)&screen)->vy;
+        /* The match depends on the (s16) in this range test and none in the next. */
+        if ((s16)x < -0x20 || (s16)x > 0x160 || y < -0x20 || y > 0x110) {
+            this->grabbed = -1;
+        } else if (x < 0x20 || x > 0x120 || y < 0x20 || y > 0xD0) {
+            this->grabbed = 0;
+        } else {
+            disc.rect.x = x - 0x20 + shown->x;
+            disc.rect.y = y - 0x20 + shown->y;
+            disc.rect.w = 0x40;
+            disc.rect.h = 0x40;
+            AddPrim(ot, allocDrMove(&disc.rect, 0x1C0, this->vramY + 0x80));
+            this->grabbed = grab;
+        }
+    }
+}
 
 /* The special move 1's effect (0x4C bytes), which the hitbox leaves every frame while it shrinks: a ring of 16
  * quads around a point that widens for 8 frames. */
@@ -844,8 +987,103 @@ void PatamonSpecial1Effect_draw(PatamonSpecial1Effect *this, Camera *camera) {
     PRIM_BUFFER_FREE = packet;
 }
 
-void PatamonSpecial2Effect_draw(Entity *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/patamon", PatamonSpecial2Effect_draw);
+/* The special move 2's effect (0x120 bytes), which derives from WarGreymon's special move 2's effect: a band of eight
+ * points, the model matrix and the shade and VRAM row of its quads. */
+typedef struct PatamonSpecial2Effect {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ Fighter *fighter;
+    /* 0x1C */ MATRIX matrix;
+    /* 0x3C */ SVECTOR band[8][2]; /* the band's points, two per step */
+    /* 0xBC */ VECTOR unkBC;
+    /* 0xCC */ VECTOR unkCC[4];
+    /* 0x10C */ s32 unk10C;
+    /* 0x110 */ s32 unk110; /* the turn about y */
+    /* 0x114 */ s32 shade;
+    /* 0x118 */ s32 unk118;
+    /* 0x11C */ s32 vramY;
+} PatamonSpecial2Effect;
+
+/* The world matrix of a scene object, transformGetWorld's body as the game inlines it: the parent's world times the
+ * local one, or the local one at the root. The object is read through its own pointer so the transform's address is
+ * worked out early, which keeps the game's block layout. */
+static inline MATRIX *sceneObjectGetWorld(SceneObject *object) {
+    MATRIX *world;
+    Transform *parent;
+    Transform *transform;
+
+    transform = &object->transform;
+    if (object->transform.valid) {
+        world = &object->transform.world;
+    } else {
+        parent = object->transform.parent;
+        if (parent == NULL || parent == transform) {
+            copy32BytesFixedLowDstFirst(&object->transform.world, &object->transform.local);
+            world = &object->transform.world;
+        } else {
+            object->transform.valid = 1;
+            world = matrixMul(&object->transform.world, transformGetWorld(parent), &object->transform.local.m);
+        }
+    }
+    return world;
+}
+
+/* Draws the special move 2's effect: 8 quads around the band, each from a step's first point to the next step's two
+ * points and the second point of the step after, with the 32 by 32 picture at (0xA0, 0xC0) and a shade fading from
+ * black, semi-transparent. */
+void PatamonSpecial2Effect_draw(PatamonSpecial2Effect *this, Camera *camera) {
+    Model *model;
+    MATRIX *world;
+    MATRIX m;
+    PolyGT4Shape shape;
+    void *packet;
+    u_long *ot;
+    s32 zShift;
+    s32 vramY;
+    s32 shade;
+    s32 half;
+    s32 i;
+    s32 next;
+    s32 after;
+
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    model = Fighter_getModel(this->fighter);
+    world = sceneObjectGetWorld(&model->group.object);
+    m = *world;
+    matrixRotateY(&m, this->unk110);
+    matrixScale(&m, 0xCCC, 0x666, 0x999);
+    setModelMatrix(&m);
+
+    shape.u0 = shape.u2 = 0xA0;
+    shape.u1 = shape.u3 = 0xBF;
+    shape.v0 = shape.v1 = 0xC0;
+    shape.v2 = shape.v3 = 0xDF;
+    shape.colors[0] = shape.colors[1] = 0;
+    shape.flags = 9;
+    shade = this->shade;
+    half = shade >> 1;
+    shape.colors[2] = shape.colors[3] = half | (shade << 8) | (half << 16);
+    vramY = this->vramY;
+    shape.clut = getClut(0x1D0, vramY + 0xFE);
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
+    for (i = 0; i < 8; i++) {
+        next = i + 1;
+        after = i + 2;
+        if (next >= 8) {
+            next -= 8;
+        }
+        if (after >= 8) {
+            after -= 8;
+        }
+        shape.corners[0] = &this->band[i][0];
+        shape.corners[1] = &this->band[next][0];
+        shape.corners[2] = &this->band[next][1];
+        shape.corners[3] = &this->band[after][1];
+        packet = buildPolyGT4(&shape, packet, ot, zShift);
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* The special move 2's effect's destructor, which Patamon_spawnSpecial2Effect and PatamonSpecial2Effect_init install.
  */

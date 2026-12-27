@@ -17,25 +17,23 @@
 [![Compiler](https://img.shields.io/badge/compiler-GCC%202.95.2-orange)](#toolchain)
 [![License](https://img.shields.io/github/license/ReGame-Labs/dtbe_decomp)](LICENSE)
 
-A work-in-progress matching decompilation of **Digimon Rumble Arena** for
-the PlayStation, from its Japanese release, *Digimon Tamers: Battle
-Evolution* (デジモンテイマーズ バトルエボリューション): C source that compiles
-back into a byte-identical copy of the game's executable and code overlays.
+A matching decompilation of **Digimon Rumble Arena** for the PlayStation,
+from its Japanese release, *Digimon Tamers: Battle Evolution* (デジモンテイマーズ
+バトルエボリューション): C source that compiles back into a byte-identical copy
+of the game's executable and code overlays.
 
 This repository does not contain any game data. You need your own copy of the
 game to build it.
 
 ## Status
 
-The build gives back the original executable and its 13 code overlays byte
-for byte, for both the Japanese release (`SLPS_033.57`, the default) and the
-USA one (`SLUS_014.04`, `VERSION=us`), from the same source. Most of the
-executable's functions are C already; about a third of the overlays' are,
-and the rest is still splat's assembly behind `INCLUDE_ASM`. Decompiling
-them one by one, keeping the match in both versions, is the work. The
-progress counts the whole game of each version, executable and overlays,
-with each part in its own category. Progress is measured by
-[objdiff](https://github.com/encounter/objdiff) and tracked on
+The decompilation is complete: every function, and every piece of code and
+data of the game, is C, and the build gives back the original executable and
+its 13 code overlays byte for byte, for both the Japanese release
+(`SLPS_033.57`, the default) and the USA one (`SLUS_014.04`, `VERSION=us`),
+from the same source. The progress counts the whole game of each version,
+executable and overlays, with each part in its own category. Progress is
+measured by [objdiff](https://github.com/encounter/objdiff) and tracked on
 [decomp.dev](https://decomp.dev/ReGame-Labs/dtbe_decomp).
 
 <a name="the-executable"></a>
@@ -139,7 +137,7 @@ are: the comment above a function, a type or a global is its description.
 
 ## Contributing
 
-Pick a function behind `INCLUDE_ASM`, most of them in the overlays
-(`src/battle/`, `src/title/`), write it as C, and check that `make compare`
-and `make VERSION=us compare` still pass. Only byte-identical matches go in.
+The decompilation is complete. Improvements to the source — names, types,
+comments, structure — are welcome as long as `make compare` and
+`make VERSION=us compare` still pass. Only byte-identical matches go in.
 [CONTRIBUTING](CONTRIBUTING.md) describes the tools and the rules.

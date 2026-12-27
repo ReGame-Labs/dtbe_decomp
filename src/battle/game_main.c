@@ -7,6 +7,7 @@
 #include "engine/debug/system_menu.h"
 #include "engine/game/game_state.h"
 #include "engine/gfx/display.h"
+#include "engine/pad/pad.h"
 #include "engine/system/memory.h"
 #include "engine/sound/sound_control.h"
 #include "engine/task/task.h"
@@ -34,7 +35,6 @@ typedef struct Unk8006ECEC {
     /* 0x1C */ const Unk8006ECECVtable *vtable;
     /* 0x20 */ s32 updateArg; /* the argument of the last update */
 } Unk8006ECEC;
-void GameMainTask_run(void *task);
 
 /* gameMainTaskInit's task (GAME_MAIN_TASK_VTABLE), as its first virtual method sees it: a thread at 0x28. */
 typedef struct GameMainTask {
@@ -48,6 +48,13 @@ typedef struct GameMainTask {
     } characterSounds[4]; /* by character of GAME_STATE (0x324, 0x33C and their evolutions) */
     /* 0x58 */ s32 fighterSounds[2]; /* GameMainTask_pickSounds: gameStateGetFighterSound, by side */
 } GameMainTask;
+
+void GameMainTask_run(GameMainTask *this);
+void GameMainTask_showLoading(GameMainTask *this);
+void GameMainTask_pickSounds(GameMainTask *this);
+Fight *GameMainTask_startFight(GameMainTask *this);
+void GameMainTask_stepFight(GameMainTask *this, s32 arg);
+void Fight_load(Fight *this);
 
 struct SystemContext; /* overlay.h: the context every overlay's main task gets (unused here) */
 /* the task's virtual table */
@@ -94,7 +101,114 @@ void runGameMainThread(s32 unused, void *task) {
     GameMainTask_run(task);
 }
 
-INCLUDE_ASM("game/nonmatchings/game_main", GameMainTask_run);
+/* The pad's pressed buttons on port; the match depends on this being an inline: the copy of the pointer at its
+ * call adds the instructions that push the demo check past the 30-instruction window of expand_end_loop, so the
+ * loop is laid out with the demo check before the thread switch, as in the game. */
+static inline u32 getPressedPad(PadManager *pads, s32 port) {
+    return padManagerGetPressed(pads, port);
+}
+
+/* Clamps value up to 0; its result is never used. The match depends on the call after the reload label below:
+ * the clamp keeps the label referenced until gcse's find_basic_blocks runs, which inserts flow's code-less
+ * `(use (const_int 0))` after the showLoading call before it; that nop is what keeps jump2's cross-jumping from
+ * merging the two showLoading tails of GameMainTask_run into one. The call has no side effects. */
+static inline s32 unusedClamp(s32 value) {
+    if (value < 0) {
+        value = 0;
+    }
+    return value;
+}
+
+/* Runs a battle: loads the sound effects, the loading screen and the stage, then its rounds and the next fight
+ * while a run continues. The match depends on: &GAME_STATE kept in a local (one saved register for all its uses);
+ * the fight's pointer cleared before stopMusic (the stores and SYSTEM_CONTEXT then schedule as in the game); the
+ * demo check reading the pad through getPressedPad; and the reload label with unusedClamp keeping jump2 from
+ * cross-jumping the two showLoading calls. */
+void GameMainTask_run(GameMainTask *this) {
+    GameState *state = &GAME_STATE;
+    Fight *fight;
+    s32 demoTimer;
+    s32 frames;
+
+    soundControlUnloadVabs(&SOUND_CONTROL);
+    soundControlUnloadSeps(&SOUND_CONTROL);
+    GameMainTask_showLoading(this);
+    soundControlLoadSound(&SOUND_CONTROL, 0x3F, 1);
+    soundControlLoadSound(&SOUND_CONTROL, 0x8007, 1);
+    soundControlLoadSound(&SOUND_CONTROL, 0x49, 1);
+    soundControlLoadSound(&SOUND_CONTROL, 0, 1);
+    soundControlLoadSound(&SOUND_CONTROL, 0x800A, 1);
+    gameStatePickSounds(state);
+    gameStatePickFighterSounds(state);
+    GameMainTask_pickSounds(this);
+    for (;;) {
+next:
+        fight = GameMainTask_startFight(this);
+        *(void **)fight->unkC = this;
+        Fight_load(fight);
+        demoTimer = 0x4B0;
+        fight->vtable[1].func((u8 *)fight + fight->vtable[1].delta);
+        joinStateReset(&PAUSE_JOIN);
+        frames = 0;
+        for (;;) {
+            threadSwitchBack(&this->thread, 0);
+            GameMainTask_stepFight(this, frames++);
+            if (this->fight->flags & FIGHT_FLAG_OVER) {
+                break;
+            }
+            if (state->demo != 0) {
+                PadManager *pads = PAD_MANAGER_INSTANCE;
+                u32 pressed = getPressedPad(pads, 0) | getPressedPad(pads, 1);
+                if (pressed & 0x8F0) {
+                    break;
+                }
+                if (--demoTimer <= 0) {
+                    break;
+                }
+            }
+        }
+        if (this->fight != NULL) {
+            this->fight->vtable[13].func((u8 *)this->fight + this->fight->vtable[13].delta, DESTROY_DELETE);
+        }
+        this->fight = NULL;
+        stopMusic();
+        SYSTEM_CONTEXT.sceneResult = 0;
+        if (state->demo == 0) {
+            if (state->roundResult == ROUND_CHALLENGER) {
+                SYSTEM_CONTEXT.sceneResult = 3;
+            } else if (state->roundResult == ROUND_QUIT) {
+                SYSTEM_CONTEXT.sceneResult = 5;
+            } else if (gameStateIsOutsideRun(state)) {
+            } else if (state->roundResult == ROUND_SECRET_OPPONENT) {
+                SYSTEM_CONTEXT.sceneResult = 4;
+            } else if (!gameStateHasPlayerWon(state) && !gameStateIsBonusStep(state)) {
+                if (gameStateAddContinue(state)) {
+                    GameMainTask_showLoading(this);
+                reload:
+                    unusedClamp(state->demo);
+                    goto next;
+                }
+            } else {
+                if (gameStateIsLastStep(state)) {
+                    SYSTEM_CONTEXT.sceneResult = 2;
+                } else {
+                    gameStateStartNextFight(state);
+                    if (gameStateIsBonusStep(state)) {
+                        SYSTEM_CONTEXT.sceneResult = 1;
+                    } else {
+                        GameMainTask_showLoading(this);
+                        goto reload;
+                    }
+                }
+            }
+        }
+        break;
+    }
+    taskKill((Task *)this);
+    for (;;) {
+        threadSwitchBack(&this->thread, 0);
+    }
+}
 
 /* Shows the loading screen of virtual table FIGHT_LOADING_SCREEN_VTABLE for three frames of the task's thread. */
 void GameMainTask_showLoading(GameMainTask *this) {
@@ -219,7 +333,39 @@ void GameMainTask_pickSounds(GameMainTask *this) {
     this->fighterSounds[1] = gameStateGetFighterSound(state, 1);
 }
 
-INCLUDE_ASM("game/nonmatchings/game_main", GameMainTask_stepFight);
+/* Runs a frame of the fight: unless a demo plays, pauses the sound when the pause's join state is entered or left;
+ * then, unless joined, updates (the pause menu while joined or the fight's own update), draws the fight and runs the
+ * joined vtable slot. The match depends on the do { } while (0) with the breaks: the pause(1) call then lands
+ * after the joined check, with the left check in the branch's delay slot. */
+void GameMainTask_stepFight(GameMainTask *this, s32 arg) {
+    Fight *fight;
+
+    fight = this->fight;
+    do {
+        if (GAME_STATE.demo != 0) {
+            break;
+        }
+        if (PAUSE_JOIN.entered) {
+            soundControlPause(&SOUND_CONTROL, 1);
+            break;
+        }
+        if (PAUSE_JOIN.left) {
+            soundControlPause(&SOUND_CONTROL, 0);
+        }
+    } while (0);
+    if (!PAUSE_JOIN.joined) {
+        if (!((fight->flags >> 1) & 1) || !(arg & 1)) {
+            fight->vtable[4].func((u8 *)fight + fight->vtable[4].delta);
+            fight->vtable[2].func((u8 *)fight + fight->vtable[2].delta);
+        }
+    } else {
+        Fight_updatePauseMenu(fight);
+    }
+    Fight_draw(fight);
+    if (PAUSE_JOIN.joined) {
+        fight->vtable[9].func((u8 *)fight + fight->vtable[9].delta);
+    }
+}
 
 /* the 16 colors of the loading icon */
 extern const u16 LOADING_ICON_PALETTE[16];

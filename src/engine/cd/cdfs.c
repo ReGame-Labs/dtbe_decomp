@@ -12,6 +12,16 @@
 /* the largest size: zlib reads and writes until the stream ends */
 #define ZSTREAM_SIZE_UNKNOWN 0x7FFFFFFF
 
+/* The two strings below are small data: declared without their sizes first, so
+ * that this file addresses them absolutely, as the original does. */
+
+/* what ends a mount point's path */
+extern char D_800643A4[];
+char D_800643A4[4] = "/";
+/* the version of the zlib decompressStream was built with, for inflateInit_ */
+extern u8 D_800643A8[];
+u8 D_800643A8[8] = ZLIB_VERSION;
+
 /* Sets the reader up, running; also initializes the drive unless noInit. */
 s32 initCdfs(s32 noInit) {
     bzero((u8 *)&CDFS, sizeof(Cdfs)); /* bzero takes bytes */
@@ -47,7 +57,7 @@ Vfs *mountVfs(char *path, VfsEntry *table, VfsInfo *info) {
         return VFS_FULL;
     }
     getFullPath(vfs->mountPoint, path);
-    strcat(vfs->mountPoint, "/");
+    strcat(vfs->mountPoint, D_800643A4);
     copySlashPath(vfs->mountPoint, vfs->mountPoint);
     copyLowerCase(vfs->mountPoint, vfs->mountPoint);
     /* the mounted list links Vfs nodes, LinkNode first */
@@ -104,7 +114,7 @@ s32 decompressStream(void *dst, u8 *src) {
     stream.zalloc = CDFS.zalloc;
     stream.zfree = CDFS.zfree;
     stream.opaque = CDFS.opaque;
-    result = inflateInit_(&stream, ZLIB_VERSION, sizeof(ZStream));
+    result = inflateInit_(&stream, D_800643A8, sizeof(ZStream));
     failed = result != Z_OK;
     if (!failed) {
         while (result != Z_STREAM_END) {

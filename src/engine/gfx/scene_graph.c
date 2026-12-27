@@ -3,11 +3,13 @@
 #include "engine/gfx/animator.h"
 #include "engine/gfx/camera.h"
 #include "engine/gfx/lights.h"
+#include "engine/gfx/prim/build_line_f2.h"
 #include "engine/gfx/prim_buffer.h"
 #include "engine/gfx/tmd.h"
 #include "engine/lib/list.h"
 #include "engine/math/block_copy.h"
 #include "engine/system/memory.h"
+#include "engine/system/ram_heap.h"
 #include "psyq.h"
 #include "vtable.h"
 
@@ -30,24 +32,64 @@ Transform *transformInit(Transform *this) {
 }
 
 /*
- * The functions of this file left in asm but meshSetTmd copy a MATRIX as a
- * block move (four loads then four stores), which GCC 2.95.2 does not emit
- * for 32 bytes (see "Block moves" in TODO.md): transformAttach,
- * transformDetach, meshDraw, meshCull, meshPartUpdate and transformGetWorld.
+ * The functions of this file copy a MATRIX as a block move (four loads then
+ * four stores); the inline copies use the macros in engine/math/block_copy.h.
+ * meshSetTmd remains in asm (see its comment below).
  */
+
+static inline MATRIX *transformGetWorldInline(Transform *transform) {
+    Transform *parent;
+
+    if (transform->valid) {
+        return &transform->world;
+    }
+    parent = transform->parent;
+    if (parent == NULL || parent == transform) {
+        return copyMatrix(&transform->world, &transform->local.m);
+    }
+    transform->valid = 1;
+    return matrixMul(&transform->world, transformGetWorld(parent), &transform->local.m);
+}
+
+static inline MATRIX *sceneObjectGetWorld(SceneObject *object) {
+    Transform *parent;
+    Transform *transform;
+
+    transform = &object->transform;
+    if (object->transform.valid) {
+        return &object->transform.world;
+    }
+    parent = object->transform.parent;
+    if (parent == NULL || parent == transform) {
+        return copyMatrix(&object->transform.world, &object->transform.local.m);
+    }
+    object->transform.valid = 1;
+    return matrixMul(&object->transform.world, transformGetWorld(parent), &object->transform.local.m);
+}
 
 /* Makes parent the parent of the transform, keeping where it is in the
  * world: the local matrix becomes the inverse of the parent's world matrix
  * times it. */
-INCLUDE_ASM("main/nonmatchings/gfx/scene_graph", transformAttach);
+void transformAttach(Transform *this, Transform *parent) {
+    MATRIX inverse;
+
+    this->parent = parent;
+    matrixInvert(&inverse, transformGetWorldInline(parent));
+    matrixMul(&this->local.m, &inverse, &this->local.m);
+    this->valid = 0;
+}
 
 /* Takes the transform from its parent, keeping where it is in the world:
  * the local matrix becomes the parent's world matrix times it. */
-INCLUDE_ASM("main/nonmatchings/gfx/scene_graph", transformDetach);
+void transformDetach(Transform *this) {
+    matrixMul(&this->local.m, transformGetWorldInline(this->parent), &this->local.m);
+    this->valid = 0;
+    this->parent = NULL;
+}
 
 /* Destroys the scene object, taking it out of its group. */
 void sceneObjectDestroy(SceneObject *this, s32 flags) {
-    this->vtable = &SCENE_OBJECT_VTABLE;
+    this->vtable = &SCENE_OBJECT_VTABLE.entries;
     listRemove(&this->link);
     if (flags & DESTROY_FREE) {
         operatorDelete(this);
@@ -59,7 +101,7 @@ Group *groupInit(Group *this) {
     this->object.link.next = &this->object.link;
     this->object.link.prev = &this->object.link;
     transformInit(&this->object.transform);
-    this->object.vtable = &GROUP_VTABLE;
+    this->object.vtable = &GROUP_VTABLE.entries;
     this->children.next = &this->children;
     this->children.prev = &this->children;
     this->object.hidden = 0;
@@ -79,7 +121,7 @@ void groupDestroy(Group *this, s32 flags) {
     ListNode *node;
     ListNode *list = &this->children;
 
-    this->object.vtable = &GROUP_VTABLE;
+    this->object.vtable = &GROUP_VTABLE.entries;
     /* link is the first member of a SceneObject */
     for (node = list->next; node != list;) {
         ListNode *next = node->next;
@@ -167,14 +209,58 @@ void groupDraw(Group *this, Camera *camera) {
     }
 }
 
+/* The line passed to buildLineF2 for a mesh bounds edge. */
+typedef struct {
+    s32 flags;
+    SVECTOR *start;
+    SVECTOR *end;
+    u32 color;
+} LineF2Desc;
+
+extern const s32 MESH_BOUNDS_EDGES[12][2];
+
 /* Draws the TMD object of the mesh in camera with its world matrix, and,
  * with MESH_SHOW_BOUNDS in debug, its bounding box as 12 white lines. */
-INCLUDE_ASM("main/nonmatchings/gfx/scene_graph", meshDraw);
+void meshDraw(Mesh *this, Camera *camera) {
+    s32 i;
+    SVECTOR *corners;
+    const s32 (*edge)[2];
+    LineF2Desc line;
+
+    setModelMatrixAndLights(sceneObjectGetWorld(&this->object));
+    PRIM_BUFFER_FREE = tmdObjectDraw(this->tmd, &camera->gsot, PRIM_BUFFER_FREE, camera->zShift);
+    if (this->debug & MESH_SHOW_BOUNDS) {
+        corners = this->corners;
+        line.flags = 0;
+        line.color = 0xFFFFFF;
+        edge = MESH_BOUNDS_EDGES;
+        for (i = 11; i >= 0; i--) {
+            line.start = &corners[(*edge)[0]];
+            line.end = &corners[(*edge)[1]];
+            PRIM_BUFFER_FREE = buildLineF2(&line, PRIM_BUFFER_FREE, camera->ot.slots + 1, 12);
+            edge++;
+        }
+    }
+}
 
 /* Whether the mesh is out of view of camera: 1 with no TMD object, else
  * whether the sphere around it misses the view. Counts the tests in
  * MESH_CULL_COUNT and the misses in MESH_OUT_OF_VIEW_COUNT. */
-INCLUDE_ASM("main/nonmatchings/gfx/scene_graph", meshCull);
+s32 meshCull(Mesh *this, Camera *camera) {
+    VECTOR center;
+    s32 visible;
+
+    if (this->tmd == NULL) {
+        return 1;
+    }
+    matrixTransformVec(sceneObjectGetWorld(&this->object), &center, &this->center);
+    visible = cameraIsSphereVisible(camera, &center, this->radius);
+    MESH_CULL_COUNT++;
+    if (!visible) {
+        MESH_OUT_OF_VIEW_COUNT++;
+    }
+    return visible ^ 1;
+}
 
 /* Clears the culling counters. */
 void resetMeshCullCounts(void) {
@@ -197,7 +283,7 @@ Mesh *meshInit(Mesh *this, TmdObject *tmd, s32 unused) {
     this->object.link.next = &this->object.link;
     this->object.link.prev = &this->object.link;
     transformInit(&this->object.transform);
-    this->object.vtable = &MESH_VTABLE;
+    this->object.vtable = &MESH_VTABLE.entries;
     this->object.hidden = 0;
     meshSetTmd(this, tmd);
     this->debug = 0;
@@ -210,20 +296,100 @@ SVECTOR *meshGetCorners(Mesh *this) {
 }
 
 /*
- * Has the mesh draw tmd, and works out its bounding box and sphere. C that
- * reads the bounds into s16 locals has the game's 81 instructions (its six
- * lh and three lhu reloads of max), but not their order: the game reloads
- * after all 24 corner stores and stores the center after the reloads, as if
- * stores through this could overlap the stack copy of the bounds. Stock GCC
- * 2.95.2 rules that out (alias.c, base_alias_check), in C and C++ alike: it
- * only allows it when the base of this is unknown, as for a u32 parameter or a
- * helper's pointer argument, which then keep an addiu per corner.
+ * Has the mesh draw tmd, and works out its bounding box and sphere: the eight
+ * corners from the bounds, the center from the midpoints of the bounds and the
+ * radius as the largest extent of a max corner from the center. The bounds are
+ * read into s16 locals and the max halfwords are reloaded after the corner
+ * stores.
  */
-INCLUDE_ASM("main/nonmatchings/gfx/scene_graph", meshSetTmd);
+void meshSetTmd(Mesh *mesh, TmdObject *tmd) {
+    Bounds bounds;
+    s16 minX;
+    s16 minY;
+    s16 minZ;
+    s16 maxX;
+    s16 maxY;
+    s16 maxZ;
+    s16 dx;
+    s16 dy;
+    s16 dz;
+    s16 cx;
+    s16 cy;
+    s16 cz;
+
+    mesh->tmd = tmd;
+    if (tmd != NULL) {
+        tmdObjectGetBounds(tmd, &bounds);
+        minX = bounds.min[0];
+        minY = bounds.min[1];
+        minZ = bounds.min[2];
+        maxX = bounds.max[0];
+        maxY = bounds.max[1];
+        maxZ = bounds.max[2];
+        mesh->corners[0].vx = minX;
+        mesh->corners[0].vy = minY;
+        mesh->corners[0].vz = minZ;
+        mesh->corners[1].vx = maxX;
+        mesh->corners[1].vy = minY;
+        mesh->corners[1].vz = minZ;
+        mesh->corners[2].vx = maxX;
+        mesh->corners[2].vy = maxY;
+        mesh->corners[2].vz = minZ;
+        mesh->corners[3].vx = minX;
+        mesh->corners[3].vy = maxY;
+        mesh->corners[3].vz = minZ;
+        mesh->corners[4].vx = minX;
+        mesh->corners[4].vy = minY;
+        mesh->corners[4].vz = maxZ;
+        mesh->corners[5].vx = maxX;
+        mesh->corners[5].vy = minY;
+        mesh->corners[5].vz = maxZ;
+        mesh->corners[6].vx = maxX;
+        mesh->corners[6].vy = maxY;
+        mesh->corners[6].vz = maxZ;
+        mesh->corners[7].vx = minX;
+        mesh->corners[7].vy = maxY;
+        mesh->corners[7].vz = maxZ;
+        cx = (minX + maxX) / 2;
+        mesh->center.vx = cx;
+        cy = (minY + maxY) / 2;
+        mesh->center.vy = cy;
+        dz = (minZ + maxZ) / 2;
+        cz = dz;
+        mesh->center.vz = cz;
+        dz = bounds.max[2] - cz;
+        dx = bounds.max[0] - cx;
+        dy = bounds.max[1] - cy;
+        if (dx < dy) {
+            dx = dy;
+        }
+        if (dx < dz) {
+            dx = dz;
+        }
+        mesh->radius = dx;
+    }
+}
 
 /* Builds the local matrix of the part from pose, the pose of its node: the
- * rotation, then the scale, then the translation. */
-INCLUDE_ASM("main/nonmatchings/gfx/scene_graph", meshPartUpdate);
+ * rotation, then the scale, then the translation. The address of the matrix
+ * is worked out for the scale and for the copy as two separate values, which
+ * is how the game keeps them: one register serves both, the first dying
+ * before the second is born. */
+void meshPartUpdate(MeshPart *this, AnimPose *pose) {
+    MATRIX local;
+    MATRIX *scaled;
+    MATRIX *m;
+
+    matrixInitFromQuaternion(&local, &pose->rotation);
+    scaled = &local;
+    m = &local;
+    matrixScale(scaled, pose->scale.vx, pose->scale.vy, pose->scale.vz);
+    local.t[0] = pose->translation.vx;
+    local.t[1] = pose->translation.vy;
+    local.t[2] = pose->translation.vz;
+    this->mesh.object.transform.valid = 0;
+    copy32BytesFixedLow(&this->mesh.object.transform.local, m);
+}
 
 /* the most nodes modelInit links up: the size of its table of parts */
 #define MODEL_NODE_MAX 64
@@ -247,7 +413,7 @@ Model *modelInit(Model *this, TmdHeader *tmd, AnimData *anim) {
     s32 i;
 
     groupInit(&this->group);
-    this->group.object.vtable = &MODEL_VTABLE;
+    this->group.object.vtable = &MODEL_VTABLE.entries;
     animatorInit(&this->animator, anim);
     count = animatorGetNodeCount(&this->animator);
     this->parts = operatorVecNew(count * sizeof(MeshPart *));
@@ -257,8 +423,8 @@ Model *modelInit(Model *this, TmdHeader *tmd, AnimData *anim) {
         s32 object;
 
         meshInit(&part->mesh, NULL, 0);
-        part->node.vtable = &MESH_PART_ANIM_NODE_VTABLE;
-        part->mesh.object.vtable = &MESH_PART_VTABLE;
+        part->node.vtable = &MESH_PART_ANIM_NODE_VTABLE.entries;
+        part->mesh.object.vtable = &MESH_PART_VTABLE.entries;
         object = animatorGetNodeObject(&this->animator, i);
         meshSetTmd(&part->mesh, tmdHeaderGetObject(tmd, object));
         animatorSetNode(&this->animator, i, part != NULL ? node : NULL);
@@ -283,7 +449,7 @@ Model *modelInit(Model *this, TmdHeader *tmd, AnimData *anim) {
 
 /* Destroys the model. */
 void modelDestroy(Model *this, s32 flags) {
-    this->group.object.vtable = &MODEL_VTABLE;
+    this->group.object.vtable = &MODEL_VTABLE.entries;
     if (this->parts != NULL) {
         operatorVecDelete(this->parts);
     }
@@ -345,8 +511,21 @@ void modelSetLights(Model *this, Lights *lights) {
 }
 
 /* The world matrix: the parent's world matrix times the local one, worked
- * out again when the transform changed; the local matrix at the root. */
-INCLUDE_ASM("main/nonmatchings/gfx/scene_graph", transformGetWorld);
+ * out again when the transform changed; the local matrix at the root. The
+ * copy of the local matrix is a block move (see block_copy.h). */
+MATRIX *transformGetWorld(Transform *this) {
+    if (this->valid) {
+        return &this->world;
+    }
+    if (this->parent == NULL || this->parent == this) {
+        MATRIX *world = &this->world;
+
+        copy32BytesFixed(world, &this->local.m);
+        return world;
+    }
+    this->valid = 1;
+    return matrixMul(&this->world, transformGetWorld(this->parent), &this->local.m);
+}
 
 /* Marks the world matrix out of date, or up to date. */
 void transformSetDirty(Transform *this, s32 dirty) {
@@ -393,7 +572,7 @@ SceneObject *sceneObjectInit(SceneObject *this) {
     this->link.next = &this->link;
     this->link.prev = &this->link;
     transformInit(&this->transform);
-    this->vtable = &SCENE_OBJECT_VTABLE;
+    this->vtable = &SCENE_OBJECT_VTABLE.entries;
     this->hidden = 0;
     return this;
 }
@@ -415,7 +594,7 @@ void func_80020A74(Group *this, SceneObject *child) {
 
 /* Destroys the mesh. */
 void meshDestroy(Mesh *this, s32 flags) {
-    this->object.vtable = &MESH_VTABLE;
+    this->object.vtable = &MESH_VTABLE.entries;
     sceneObjectDestroy(&this->object, flags);
 }
 
@@ -431,21 +610,78 @@ Animator *modelGetAnimator(Model *this) {
 
 /* Destroys the part. */
 void meshPartDestroy(MeshPart *this, s32 flags) {
-    this->node.vtable = &MESH_PART_ANIM_NODE_VTABLE;
-    this->mesh.object.vtable = &MESH_VTABLE;
+    this->node.vtable = &MESH_PART_ANIM_NODE_VTABLE.entries;
+    this->mesh.object.vtable = &MESH_VTABLE.entries;
     sceneObjectDestroy(&this->mesh.object, flags);
 }
 
-INCLUDE_RODATA("main/nonmatchings/gfx/scene_graph", MESH_BOUNDS_EDGES);
+/* the 12 edges of a mesh's bounding box, as pairs of corner indices. The 1s
+ * are the linker symbol D_1, which gives them its relocations. */
+const s32 MESH_BOUNDS_EDGES[12][2] = {
+    { 0, (s32)D_1 }, { (s32)D_1, 2 }, { 2, 3 }, { 3, 0 },
+    { 0, 4 }, { (s32)D_1, 5 }, { 2, 6 }, { 3, 7 },
+    { 4, 5 }, { 5, 6 }, { 6, 7 }, { 7, 4 },
+};
 
-INCLUDE_RODATA("main/nonmatchings/gfx/scene_graph", MESH_PART_VTABLE);
+const SceneObjectVtableData MESH_PART_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, sceneObjectInvalidate),
+        { 0, 0, (s32 (*)())meshCull },
+        VTABLE_ENTRY(0, meshDraw),
+        VTABLE_ENTRY(0, meshPartDestroy),
+    },
+    VTABLE_END,
+};
 
-INCLUDE_RODATA("main/nonmatchings/gfx/scene_graph", MESH_PART_ANIM_NODE_VTABLE);
+const AnimNodeVtableData MESH_PART_ANIM_NODE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(-0xB8),
+        VTABLE_ENTRY(-0xB8, meshPartUpdate),
+    },
+    VTABLE_END,
+};
 
-INCLUDE_RODATA("main/nonmatchings/gfx/scene_graph", MODEL_VTABLE);
+const SceneObjectVtableData MODEL_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, groupInvalidate),
+        { 0, 0, (s32 (*)())groupCull },
+        VTABLE_ENTRY(0, modelDraw),
+        VTABLE_ENTRY(0, modelDestroy),
+    },
+    VTABLE_END,
+};
 
-INCLUDE_RODATA("main/nonmatchings/gfx/scene_graph", MESH_VTABLE);
+const SceneObjectVtableData MESH_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, sceneObjectInvalidate),
+        { 0, 0, (s32 (*)())meshCull },
+        VTABLE_ENTRY(0, meshDraw),
+        VTABLE_ENTRY(0, meshDestroy),
+    },
+    VTABLE_END,
+};
 
-INCLUDE_RODATA("main/nonmatchings/gfx/scene_graph", GROUP_VTABLE);
+const SceneObjectVtableData GROUP_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, groupInvalidate),
+        { 0, 0, (s32 (*)())groupCull },
+        VTABLE_ENTRY(0, groupDraw),
+        VTABLE_ENTRY(0, groupDestroy),
+    },
+    VTABLE_END,
+};
 
-INCLUDE_RODATA("main/nonmatchings/gfx/scene_graph", SCENE_OBJECT_VTABLE);
+const SceneObjectVtableData SCENE_OBJECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, sceneObjectInvalidate),
+        { 0, 0, (s32 (*)())func_8003DF08 },
+        VTABLE_ENTRY(0, func_8003DF08),
+        VTABLE_ENTRY(0, func_8003DF08),
+    },
+    VTABLE_END,
+};

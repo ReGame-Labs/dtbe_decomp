@@ -1,14 +1,20 @@
 #include "common.h"
 #include "engine/game/sequencer.h"
+#include "engine/cd/file_load.h"
 #include "engine/debug/system_menu.h"
 #include "engine/game/game_state.h"
+#include "engine/game/loading_screen.h"
+#include "engine/gfx/display.h"
+#include "engine/gfx/fade.h"
 #include "engine/pad/pad.h"
 #include "engine/sound/sound_control.h"
 #include "engine/system/handle_table.h"
 #include "engine/system/memory.h"
+#include "engine/system/ram_heap.h"
 #include "engine/system/thread.h"
 #include "engine/task/task.h"
 #include "libetc.h"
+#include "stdio.h"
 #include "vtable.h"
 #include "overlay.h"
 
@@ -78,9 +84,27 @@ Task *createSaveTask(void) {
     return memoryCardTaskInit(operatorNew(0x58), MEMORY_CARD_SAVE);
 }
 
+/* the name of the sequencer's task */
+char D_80010108[24] __attribute__((section(".rodata"))) = "Application Sequencer";
+/* the path of a scene's overlay on the disc */
+char OVERLAY_PATH_FORMAT[16] __attribute__((section(".rodata"))) = "/bin/%s.bin";
+
+/* The virtual table of AppSequencer. The header declares APP_SEQUENCER_VTABLE
+ * with Task's entries only, so the definition, which also has the zero entry
+ * g++ ends a table with, takes that symbol by an asm label. */
+const TaskVtableData APP_SEQUENCER_VTABLE_DATA __asm__("APP_SEQUENCER_VTABLE") VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        { 0, 0, appSequencerDestroy },
+        { 0, 0, appSequencerUpdate },
+        { 0, 0, appSequencerSurvives },
+    },
+    VTABLE_END,
+};
+
 /* Builds the sequencer. With randomFights, it only runs random fights. */
 AppSequencer *appSequencerInit(AppSequencer *this, s32 randomFights) {
-    taskInit(&this->task, APP_SEQUENCER_PRIORITY, "Application Sequencer");
+    taskInit(&this->task, APP_SEQUENCER_PRIORITY, D_80010108);
     this->task.vtable = &APP_SEQUENCER_VTABLE;
     threadInit(&this->thread, runAppSequencerThread, APP_SEQUENCER_STACK_SIZE, this, 0);
     this->scene = 0;
@@ -98,17 +122,14 @@ void runAppSequencerThread(s32 unused, AppSequencer *this) {
     appSequencerRunScenes(this);
 }
 
-INCLUDE_RODATA("main/nonmatchings/game/sequencer", OVERLAY_PATH_FORMAT);
-
-INCLUDE_RODATA("main/nonmatchings/game/sequencer", APP_SEQUENCER_VTABLE);
-
-/* whether the game just started: the save is only loaded then */
-static s32 JUST_BOOTED = 1;
+/* whether the game just started: the save is only loaded then. Its 1 is the
+ * linker symbol D_1, which gives it its relocation. */
+static s32 JUST_BOOTED = (s32)D_1;
 
 /* the overlays of the title, the movie and the game scenes */
-char TITLE_OVERLAY[] = "title";
-char MOVIE_OVERLAY[] = "movie";
-char GAME_OVERLAY[] = "game";
+char TITLE_OVERLAY[8] = "title";
+char MOVIE_OVERLAY[8] = "movie";
+char GAME_OVERLAY[8] = "game";
 
 /* The sequencer's thread: runs the scenes, state after state, for good. The
  * loop is a goto: as a for (;;), the check of the state that matches no case
@@ -331,17 +352,70 @@ void appSequencerRunRandomFights(AppSequencer *this) {
 }
 
 /* Runs a scene: loads its overlay, behind the loading screen when asked,
- * waits for its task to end and returns SYSTEM_CONTEXT.sceneResult. The game keeps the path buffer and the loading
- * screen, locals of two different blocks, in one stack slot, which g++ does
- * and gcc does not. Under cc1plus the C matches whole: a counter declared in
- * each for (the loading screen's counts 3 down to 0), and scene's handle
- * stored before schedulerInsertTask, each `display` in a block of its own.
- * The whole file comes out of g++ as a class AppSequencer : Task (Init its
- * constructor, the others inline members under #pragma interface, written
- * after the vtable in the game's order) but for its destructor: only a
- * synthesized one leaves out the vtable store, as the game's does, and g++
- * writes that one right after the vtable, where the game has it last. */
-INCLUDE_ASM("main/nonmatchings/game/sequencer", appSequencerRunScene);
+ * waits for its task to end and returns SYSTEM_CONTEXT.sceneResult. The path
+ * buffer and the loading screen are locals of two blocks that do not overlap,
+ * and cc1 gives them the same stack slot. A counter declared in each block
+ * gives the game's loops (the loading screen's counts 3 down to 0), and each
+ * `display` is in a block of its own. */
+s32 appSequencerRunScene(AppSequencer *this, Task *(*create)(void), char *overlay, s32 loading) {
+    char path[64];
+    Task *task;
+
+    if (overlay != NULL) {
+        sprintf(path, OVERLAY_PATH_FORMAT, overlay);
+        loadCompressedFileInto(OVERLAY_MEMORY, path);
+    }
+    padManagerSetRepeat(PAD_MANAGER_INSTANCE, 0x10, 2);
+    {
+        Display *display = CURRENT_DISPLAY;
+
+        displaySetSize(display, 0x140, 0xF0);
+        displaySetVsyncMode(display, 1);
+        displaySetClearColor(display, 0, 0, 0);
+        displayDisable(display, 1);
+        displayEnable(display, 0);
+    }
+    fadeControlFadeIn(&FADE_CONTROL, 0);
+    if (loading) {
+        s32 i;
+
+        loadingScreenInit((LoadingScreen *)path);
+        for (i = 3; i != 0; i--) {
+            loadingScreenUpdate((LoadingScreen *)path);
+            threadSwitchBack(&this->thread, 0);
+        }
+    }
+    SYSTEM_CONTEXT.sceneResult = 0;
+    task = create();
+    this->scene = task->handle;
+    schedulerInsertTask(this->task.scheduler, task);
+    while (handleTableGet(TASK_HANDLES, this->scene) != NULL) {
+        threadSwitchBack(&this->thread, 0);
+    }
+    this->scene = 0;
+    {
+        s32 i;
+
+        for (i = 3; i >= 0; i--) {
+            threadSwitchBack(&this->thread, 0);
+        }
+    }
+    {
+        Display *display = CURRENT_DISPLAY;
+
+        displaySetSize(display, 0x100, 0xF0);
+        displaySetClearColor(display, 0, 0, 0);
+        displayEnable(display, 0);
+    }
+    {
+        s32 i;
+
+        for (i = 3; i >= 0; i--) {
+            threadSwitchBack(&this->thread, 0);
+        }
+    }
+    return SYSTEM_CONTEXT.sceneResult;
+}
 
 /* The update of the sequencer task: resets the game on L1 R1 Select Start.
  * Once killed, it only forgets its scene when the scene's task is gone; else

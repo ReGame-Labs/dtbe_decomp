@@ -1094,8 +1094,71 @@ void ImpmonSpecial2Hitbox_tick(ImpmonSpecial2Hitbox *this) {
     }
 }
 
-void ImpmonSpecial2Hitbox_draw(ImpmonSpecial2Hitbox *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/impmon", ImpmonSpecial2Hitbox_draw);
+/* Draws the special move 2's hitbox: the picture of its variant, facing its way (4 widths by 2), and a second quad of
+ * half size width2, shaded by shade. The match depends on the camera argument being cast from s32 (GCC then takes the
+ * ot and zShift reads to conflict with the shape's stores, which keeps them first), on the doubling being a shift, and
+ * on the variant and vramY being read before the last corner is set. */
+void ImpmonSpecial2Hitbox_draw(ImpmonSpecial2Hitbox *this, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    VECTOR position;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    u_long *ot;
+    s32 zShift;
+    s32 width;
+    s32 halfWidth;
+    s32 shade;
+    u8 v;
+    u16 vramY;
+
+    gte_loadRotTransKeepA1A3(SCRATCH_VIEW_MATRIX);
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    shape.flags = 0;
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    position = this->position;
+    width = this->width;
+    halfWidth = this->facing * (width << 1);
+    corners[0].vx = corners[2].vx = position.vx - halfWidth;
+    corners[1].vx = corners[3].vx = position.vx + halfWidth;
+    corners[0].vy = corners[1].vy = position.vy - width;
+    corners[2].vy = corners[3].vy = position.vy + width;
+    corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = position.vz;
+    v = (this->variant << 4) + 0x20;
+    vramY = this->vramY;
+    shape.corners[3] = &corners[3];
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0x40;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0x5F;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = v;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = v + 0xF;
+    shape.color = 0x808080;
+    shape.clut = getClut(0x1C0, vramY + 0x7B);
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, ot, zShift);
+
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    width = this->width2;
+    corners[0].vx = corners[2].vx = position.vx - width;
+    corners[1].vx = corners[3].vx = position.vx + width;
+    corners[0].vy = corners[1].vy = position.vy - width;
+    corners[2].vy = corners[3].vy = position.vy + width;
+    corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = position.vz - 0x20;
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0x0F;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0xD0;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0xDF;
+    shape.clut = getClut(0x200, 0x1FF);
+    shape.tpage = getTPage(0, 1, 0x200, 0x100);
+    shade = this->shade;
+    shape.color = (shade >> 2) | ((shade >> 2) << 8) | (shade << 16);
+    shape.flags = (shape.flags & ~3) | 9;
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, ot, zShift);
+}
 
 /* The throw particle's destructor, a copy of Particle's (game has 15 identical ones). */
 void ImpmonThrowParticle_destroy(Entity *this, s32 flags) {

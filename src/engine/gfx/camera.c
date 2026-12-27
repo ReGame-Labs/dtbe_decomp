@@ -2,14 +2,34 @@
 #include "engine/gfx/camera.h"
 #include "engine/gfx/lights.h"
 #include "engine/gfx/ordering_table.h"
+#include "engine/math/block_copy.h"
 #include "engine/math/divide.h"
 #include "engine/math/matrix.h"
 #include "engine/math/sin_cos.h"
 #include "engine/system/memory.h"
+
+extern u32 D_8011A2D0;
+extern u32 D_8011A2D4;
+extern u32 D_8011A2D8;
+extern u32 D_8011A2DC;
+extern u32 D_8011A2E0;
+extern u32 D_8011A2E4;
+extern u32 D_8011A2EC;
+extern u32 D_8011A2F0;
+extern u32 D_8011A2F4;
+extern u32 D_8011A2F8;
+
+extern VECTOR D_8005FD0C;
+extern VECTOR D_8005FD1C;
+extern VECTOR D_8005FD2C;
+
 #include "inline_c.h"
 #include "stdio.h"
 #include "gte.h"
 #include "vtable.h"
+
+#define gte_setOffsetX(x) __asm__ volatile("ctc2 %0, $24" : : "r"(x))
+#define gte_setOffsetY(y) __asm__ volatile("ctc2 %0, $25" : : "r"(y))
 
 /* the field of view a new camera starts with: about 30 degrees, ONE being a
  * full turn */
@@ -54,13 +74,34 @@ void cameraDestroy(Camera *this, s32 flags) {
 /* cameraReset, cameraSetLightColor2, cameraSetLightDirection0,
  * cameraSetLightDirection1, cameraSetLightDirection2 and cameraApplyLights
  * copy a MATRIX as a block move (four loads then four stores), which GCC
- * 2.95.2 does not emit for 32 bytes (see "Block moves" in TODO.md). */
+ * 2.95.2 does not emit for 32 bytes (see engine/math/block_copy.h). */
 
 /* Puts the camera back to its defaults: a 320x240 screen in 4:3, the
  * nearest near plane, the far plane at 0x3200, a view from the eye at
  * z = -projection and the default lights, whose light matrix it copies to
  * the scratchpad. Also zeroes D_8011A2D0 to D_8011A2F8. */
-INCLUDE_ASM("main/nonmatchings/gfx/camera", cameraReset);
+void cameraReset(Camera *this) {
+    MATRIX view;
+
+    cameraSetScreen(this, 0x140, 0xF0, 4, 3);
+    cameraSetNear(this, 0);
+    cameraSetFar(this, 0x3200);
+    D_8005FD0C.vz = -cameraGetProjection(this);
+    matrixInitLookAt(&view, &D_8005FD0C, &D_8005FD1C, &D_8005FD2C);
+    cameraSetView(this, &view);
+    lightsReset(this->lights);
+    copy32BytesFixed(SCRATCH_LIGHT_MATRIX, this->lights);
+    D_8011A2EC = 0;
+    D_8011A2D8 = 0;
+    D_8011A2DC = 0;
+    D_8011A2D4 = 0;
+    D_8011A2E4 = 0;
+    D_8011A2D0 = 0;
+    D_8011A2F8 = 0;
+    D_8011A2E0 = 0;
+    D_8011A2F4 = 0;
+    D_8011A2F0 = 0;
+}
 
 /* Sets the color of light 0. */
 void cameraSetLightColor0(Camera *this, const VECTOR *color) {
@@ -74,7 +115,10 @@ void cameraSetLightColor1(Camera *this, const VECTOR *color) {
 
 /* Sets the color of light 2, then copies the light matrix to the scratchpad
  * as the direction setters do (light 0 and 1's color setters don't). */
-INCLUDE_ASM("main/nonmatchings/gfx/camera", cameraSetLightColor2);
+void cameraSetLightColor2(Camera *this, const VECTOR *color) {
+    lightsSetColor2(this->lights, color);
+    copy32BytesFixed(SCRATCH_LIGHT_MATRIX, this->lights);
+}
 
 /* Sets the back color. */
 void cameraSetBackColor(Camera *this, const VECTOR *color) {
@@ -83,19 +127,31 @@ void cameraSetBackColor(Camera *this, const VECTOR *color) {
 
 /* Points light 0 along direction and copies the light matrix to the
  * scratchpad. */
-INCLUDE_ASM("main/nonmatchings/gfx/camera", cameraSetLightDirection0);
+void cameraSetLightDirection0(Camera *this, const VECTOR *direction) {
+    lightsSetDirection0(this->lights, direction);
+    copy32BytesFixed(SCRATCH_LIGHT_MATRIX, this->lights);
+}
 
 /* Points light 1 along direction and copies the light matrix to the
  * scratchpad. */
-INCLUDE_ASM("main/nonmatchings/gfx/camera", cameraSetLightDirection1);
+void cameraSetLightDirection1(Camera *this, const VECTOR *direction) {
+    lightsSetDirection1(this->lights, direction);
+    copy32BytesFixed(SCRATCH_LIGHT_MATRIX, this->lights);
+}
 
 /* Points light 2 along direction and copies the light matrix to the
  * scratchpad. */
-INCLUDE_ASM("main/nonmatchings/gfx/camera", cameraSetLightDirection2);
+void cameraSetLightDirection2(Camera *this, const VECTOR *direction) {
+    lightsSetDirection2(this->lights, direction);
+    copy32BytesFixed(SCRATCH_LIGHT_MATRIX, this->lights);
+}
 
 /* Hands the light colors to the GTE and copies the light matrix to the
  * scratchpad. */
-INCLUDE_ASM("main/nonmatchings/gfx/camera", cameraApplyLights);
+void cameraApplyLights(Camera *this) {
+    lightsSetGteColors(this->lights);
+    copy32BytesFixed(SCRATCH_LIGHT_MATRIX, this->lights);
+}
 
 /* The lights of the camera. */
 Lights *cameraGetLights(Camera *this) {
@@ -108,7 +164,58 @@ Lights *cameraGetLights(Camera *this) {
  * rotation, the sides through the eye, the near and the far plane through
  * the points near and far ahead of it. It copies MATRIXes with four loads
  * then four stores, as cameraReset does. */
-INCLUDE_ASM("main/nonmatchings/gfx/camera", cameraSetView);
+void cameraSetView(Camera *this, MATRIX *view) {
+    CameraView *cameraView = this->view;
+    MATRIX inverse;
+    VECTOR eye;
+    VECTOR nearPoint;
+    VECTOR farPoint;
+    VECTOR *nearPtr;
+    Plane *planes;
+    s32 aspect;
+    CameraView *cameraView2;
+    s32 scale;
+
+    copy32BytesFixedV0(&cameraView->view, view);
+    aspect = cameraView->width * cameraView->aspectY / cameraView->aspectX;
+    scale = (cameraView->height << 12) / aspect;
+    ((u32 *)SCRATCH_VIEW_MATRIX)[0] = ONE;
+    ((u32 *)SCRATCH_VIEW_MATRIX)[1] = 0;
+    ((u32 *)SCRATCH_VIEW_MATRIX)[2] = (u16)scale;
+    ((u32 *)SCRATCH_VIEW_MATRIX)[3] = 0;
+    ((u32 *)SCRATCH_VIEW_MATRIX)[4] = ONE;
+    ((u32 *)SCRATCH_VIEW_MATRIX)[5] = 0;
+    ((u32 *)SCRATCH_VIEW_MATRIX)[6] = 0;
+    ((u32 *)SCRATCH_VIEW_MATRIX)[7] = 0;
+    matrixMul(SCRATCH_VIEW_MATRIX, SCRATCH_VIEW_MATRIX, view);
+    matrixInvertRigid(&inverse, view);
+    copy32BytesFixedV0SrcOut(&this->view->rotation, &inverse);
+    nearPtr = &nearPoint;
+    cameraView2 = this->view;
+    cameraView2->rotation.t[0] = 0;
+    cameraView2->rotation.t[1] = 0;
+    cameraView2->rotation.t[2] = 0;
+    nearPoint.vz = cameraView->near;
+    nearPoint.vx = 0;
+    nearPoint.vy = 0;
+    farPoint.vz = cameraView->far;
+    farPoint.vx = 0;
+    farPoint.vy = 0;
+    matrixTransformVec(&inverse, nearPtr, nearPtr);
+    matrixTransformVec(&inverse, &farPoint, &farPoint);
+    eye.vx = inverse.t[0];
+    eye.vy = inverse.t[1];
+    eye.vz = inverse.t[2];
+    matrixRotateVecs(&inverse, (VECTOR *)this->view->planes, (VECTOR *)this->view->localPlanes, PLANE_COUNT);
+    planes = this->view->planes;
+    planeSetPoint(&planes[PLANE_LEFT], &eye);
+    planeSetPoint(&planes[PLANE_RIGHT], &eye);
+    planeSetPoint(&planes[PLANE_TOP], &eye);
+    planeSetPoint(&planes[PLANE_BOTTOM], &eye);
+    planeSetPoint(&planes[PLANE_NEAR], nearPtr);
+    planeSetPoint(&planes[PLANE_FAR], &farPoint);
+    lightsSetGteColors(this->lights);
+}
 
 /* Moves the plane to pass through point. */
 void planeSetPoint(Plane *this, VECTOR *point) {
@@ -162,6 +269,9 @@ s32 planeGetDistance(Plane *this, VECTOR *point) {
             this->normal[2] * point->vz + this->distance) >> 12;
 }
 
+/* cameraClipLine's print of a pass's two outcodes */
+const char D_80010594[16] = "%d:%04lx %04lx\n";
+
 /* Clips the line from start to end to the sides of the view frustum. Returns
  * whether it is outside them. */
 s32 cameraClipLine(Camera *this, SVECTOR *start, SVECTOR *end) {
@@ -192,7 +302,7 @@ s32 cameraClipLine(Camera *this, SVECTOR *start, SVECTOR *end) {
     }
     if (i > SIDE_PLANE_COUNT) {
         for (j = 0; j < i; j++) {
-            printf("%d:%04lx %04lx\n", j, CLIP_OUTCODES[j].start, CLIP_OUTCODES[j].end);
+            printf(D_80010594, j, CLIP_OUTCODES[j].start, CLIP_OUTCODES[j].end);
         }
     }
     return 0;
@@ -249,13 +359,19 @@ void cameraClearOt(Camera *this) {
 }
 
 /* Sets the size of the screen and the shape of its pixels, and the GTE's
- * screen offset to its center. In C (ctc2 $24/$25 of (size / 2) << 16) it
- * matches but for the load of aspectY from the stack: GCC 2.95.2 converts
- * that parameter at the entry and schedules its lh before the load of
- * this->view, the game has it after. The two tie in both scheduling passes
- * and the one later in the insn stream wins, which the entry conversion
- * never is; const parameters and C++ change nothing. */
-INCLUDE_ASM("main/nonmatchings/gfx/camera", cameraSetScreen);
+ * screen offset to its center. Assigning height first keeps GCC's load of
+ * aspectY from the stack after the load of this->view, as the game has it. */
+void cameraSetScreen(Camera *this, s16 width, s16 height, s16 aspectX, s16 aspectY) {
+    CameraView *view = this->view;
+
+    view->height = height;
+    view->width = width;
+    view->aspectY = aspectY;
+    view->aspectX = aspectX;
+    gte_setOffsetX((view->width / 2) << 16);
+    gte_setOffsetY((view->height / 2) << 16);
+    cameraSetFov(this, view->fov);
+}
 
 /* Sets the field of view: the distance of the screen from the eye (half the
  * width over the tangent of half the angle), no nearer near plane than half of

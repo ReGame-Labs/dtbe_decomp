@@ -10,6 +10,41 @@
 #include "strings.h"
 #include "psyq.h"
 
+/* the name of a request for sectors, its argument the sector number */
+const char D_8001944C[20] = " Sector No.%08x ";
+/* the log of the start of a read */
+const char D_80019460[32] = "CDFS: Read(%d) %p %08x \"%s\" ..";
+/* the log of a request's errors (cdfsRequestFindInline) */
+char STR_CDFS_FILE_NOT_FOUND[28] __attribute__((section(".rodata"))) = "CDFS: File not found \"%s\"\n";
+char STR_CDFS_OFFSET_SIZE_OVER[32] __attribute__((section(".rodata"))) = "CDFS: Offset size over \"%s\"\n";
+/* the log of a drive error (reportCdfsError) */
+const char D_800194BC[40] = "CDFS: Error detected! cd/read.c :%d:\n";
+/* the log of the drive ready again (retryCdfsRequest) */
+const char D_800194E4[28] = "\nCDFS: DslReady detected\n";
+
+/* The two strings below are small data: declared without their sizes first, so
+ * that this file addresses them absolutely, as the original does. Each release
+ * gives them its own names. */
+#if VERSION_JP
+/* the version suffix of a file's ISO 9660 name */
+extern char D_800643B4[];
+char D_800643B4[4] = ";1";
+/* the log of the end of a read */
+extern char D_800643B8[];
+char D_800643B8[8] = "done\n";
+#define ISO_VERSION_SUFFIX D_800643B4
+#define READ_DONE_LOG D_800643B8
+#else
+/* the version suffix of a file's ISO 9660 name */
+extern char D_80064390[];
+char D_80064390[4] = ";1";
+/* the log of the end of a read */
+extern char D_80064394[];
+char D_80064394[8] = "done\n";
+#define ISO_VERSION_SUFFIX D_80064390
+#define READ_DONE_LOG D_80064394
+#endif
+
 /* The first node of a list. Read through this, a list of CDFS is
  * addressed as its own symbol, as the game does. */
 static inline LinkNode *linkListHead(LinkList *this) {
@@ -51,7 +86,7 @@ s32 findIsoFile(CdfsFile *file, char *name) {
     path[0] = '\\';
     copyUpperCase(path + 1, name);
     copyBackslashPath(path, path);
-    strcat(path, ";1");
+    strcat(path, ISO_VERSION_SUFFIX);
     CDFS.hook();
     disableCdfs();
     do {
@@ -114,13 +149,54 @@ s32 findMountedFile(CdfsFile *file, char *name) {
     return result;
 }
 
-/* Finds a path in a VFS archive's directory tree. A loop written with gotos
- * gives the game's block layout and registers (52 diffs): a structured loop
- * has loop.c move the -2 return after it. What is left: the game keeps the
- * block of the vfsEntryFind call unscheduled (as if a loop note sat before
- * it), and its first vfs->entries load sets a pseudo of its own; no natural
- * source was found for either. */
-INCLUDE_ASM("main/nonmatchings/cd/read", findVfsFile);
+/* Finds a path in a VFS archive's directory tree. */
+s32 findVfsFile(CdfsFile *file, Vfs *vfs, char *path) {
+    VfsEntry *entry;
+    s32 length;
+    s32 directory;
+    s32 tmp;
+
+    for (;;) {
+        break;
+    }
+    entry = vfs->entries;
+    length = getPathElementLength(path);
+    goto test;
+directoryLoop:
+    if (!(entry->flags & VFS_DIRECTORY)) {
+        return -2;
+    }
+    path += length + 1;
+    length = getPathElementLength(path);
+    if (length == 0) {
+        return -3;
+    }
+test:
+    for (directory = ((u8 *)path)[length] == 0x2F;;) {
+        break;
+    }
+    /* The dead branch splits the block before the lookup; the game schedules
+     * the call without the directory test's load in it. */
+    tmp = directory + 1;
+    if (tmp == 0) {
+        tmp += 1;
+    }
+    entry = vfsEntryFind(entry, vfs->names, path, length);
+    if (entry == NULL) {
+        return -4;
+    }
+    if (directory) {
+        goto directoryLoop;
+    }
+    if (entry->flags & VFS_DIRECTORY) {
+        return -1;
+    }
+    DsIntToPos(entry->at.sector, &file->position.loc);
+    file->size = entry->size;
+    strcpy(file->name, vfs->names + entry->nameOffset);
+    file->offset = entry->flags & VFS_OFFSET_MASK;
+    return 0;
+}
 
 /* Finds the entry of the directory named by the length characters at name
  * (its entries are sorted); returns NULL if there is none. */
@@ -352,7 +428,7 @@ void finishCdfsRequest(void) {
     CDFS.flags &= ~CDFS_STARTING;
     linkListRemove(&CDFS.requests.used, &request->link);
     if (!(request->flags & CDFS_REQ_NO_SEEK)) {
-        LOG_PRINT("done\n");
+        LOG_PRINT(READ_DONE_LOG);
     }
     if (CDFS.requests.used.count != 0 && !(CDFS.flags & CDFS_STARTING) &&
         (CDFS.flags & CDFS_READY) == CDFS_READY) {
@@ -395,16 +471,60 @@ s32 loadFileSync(void *buffer, char *name, u32 offset, u32 size) {
     return CDFS.result;
 }
 
-/* Queues a read request. The C written from the assembly differs only in
- * how CDFS is addressed: the original reaches done and user at
- * negative offsets from &CDFS.requests, the pool it just passed, and
- * makes CDFS's own address only for the last read; GCC makes it at
- * once. What in the source decides that is not known. */
-INCLUDE_ASM("main/nonmatchings/cd/read", queueFileLoad);
+/* Queues a read request. The done and user reads are cast through u32 and
+ * the Cdfs pointer is taken between them so that GCC keeps CDFS's fields at
+ * negative offsets from &CDFS.requests and reuses that base for the count,
+ * as the game does. */
+s32 queueFileLoad(void *buffer, char *name, u32 offset, u32 size) {
+    CdfsRequest *request = (CdfsRequest *)nodePoolAlloc(&CDFS.requests);
+    Cdfs *cdfs;
+    s32 result;
+
+    if (request == NULL) {
+        return -1;
+    }
+    request->buffer = buffer;
+    request->offset = offset;
+    request->size = size;
+    request->done = (CdfsDoneFunc)(*(u32 *)&CDFS.done);
+    cdfs = &CDFS;
+    request->user = (s32)(*(u32 *)&CDFS.user);
+    request->flags = 0;
+    getFullPath(request->name, name);
+    nodePoolPushBack(&CDFS.requests, &request->link);
+    if ((CDFS.flags & CDFS_READY) == CDFS_READY && cdfs->requests.used.count == 1) {
+        result = cdfsRequestStart(request);
+        if (result < 0) {
+            return result;
+        }
+    }
+    return CDFS.requests.used.count;
+}
 
 /* Services the request queue, and unless noWait, until it is empty or the
- * drive stops. Same base register sharing as queueFileLoad (26 diffs). */
-INCLUDE_ASM("main/nonmatchings/cd/read", syncCdfs);
+ * drive stops. The Cdfs pointer shares the queue's base as queueFileLoad
+ * does; the volatile count in the loop keeps GCC from folding it into the
+ * converted Cdfs base before the loop is entered. */
+s32 syncCdfs(s32 noWait) {
+    LinkList *requests = &CDFS.requests.used;
+
+    if (requests->count == 0) {
+        return 0;
+    }
+    ((Cdfs *)((u8 *)requests - 0x30))->idle(((Cdfs *)((u8 *)requests - 0x30))->idleArg);
+    updateCdfs();
+    if (noWait) {
+        return requests->count;
+    }
+    while (*(volatile s32 *)&CDFS.requests.used.count != 0) {
+        if ((CDFS.flags & CDFS_READY) != CDFS_READY && CDFS.current == NULL) {
+            return CDFS.requests.used.count;
+        }
+        CDFS.idle(CDFS.idleArg);
+        updateCdfs();
+    }
+    return 0;
+}
 
 /* Runs the queue. */
 void resumeCdfs(void) {
@@ -488,7 +608,7 @@ void loadSectors(void *buffer, DslLOC *loc, u32 offset, u32 size) {
     request->size = size;
     request->flags = CDFS_REQ_SECTOR | CDFS_REQ_FOUND;
     request->loc = *loc;
-    sprintf(request->name, " Sector No.%08x ", DsPosToInt(loc));
+    sprintf(request->name, D_8001944C, DsPosToInt(loc));
     nodePoolPushBack(&CDFS.requests, &request->link);
     cdfsRequestStart(request);
 }
@@ -518,7 +638,7 @@ void startNextCdfsRequest(void) {
 
 /* Starts the data read of the request. */
 void cdfsRequestStartRead(CdfsRequest *this) {
-    LOG_PRINT("CDFS: Read(%d) %p %08x \"%s\" ..", CDFS_READ.mode, this->buffer, this->size,
+    LOG_PRINT(D_80019460, CDFS_READ.mode, this->buffer, this->size,
                this->name);
     DsPacket(CDFS_MODE, &this->loc, CdlReadN, receiveCdfsReadComplete, -1);
     CDFS_READ.sectorIndex = 0;
@@ -643,13 +763,9 @@ void receiveCdfsLastSector(void) {
     CDFS.flags &= ~CDFS_READING;
 }
 
-INCLUDE_RODATA("main/nonmatchings/cd/read", STR_CDFS_FILE_NOT_FOUND);
-
-INCLUDE_RODATA("main/nonmatchings/cd/read", STR_CDFS_OFFSET_SIZE_OVER);
-
 /* Logs a drive error, at line in the game's cd/read.c, and stops. */
 void reportCdfsError(s32 line) {
-    LOG_PRINT("CDFS: Error detected! cd/read.c :%d:\n", line);
+    LOG_PRINT(D_800194BC, line);
     DsEndReadySystem();
     CDFS.flags |= CDFS_ERROR;
 }
@@ -657,7 +773,7 @@ void reportCdfsError(s32 line) {
 /* After an error: restarts the current request once the drive is ready. */
 void retryCdfsRequest(void) {
     if (DsSystemStatus() == 1) {
-        LOG_PRINT("\nCDFS: DslReady detected\n");
+        LOG_PRINT(D_800194E4);
         CDFS.flags &= ~CDFS_ERROR;
         cdfsRequestStart(CDFS.current);
     }

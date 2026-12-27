@@ -317,7 +317,29 @@ void RankingTask_drawFace(RankingTask *task, s32 character, s32 x, s32 y) {
     AddPrim(ot, poly);
 }
 
-INCLUDE_ASM("title/nonmatchings/ranking", RankingTask_drawLineBar);
+/* Draws the two halves of a line's bar at (x, y): the 0xFF by 0x17 bar of texture page 0x17, then the 0x1F by
+ * 0x17 end of page 0x18, both in neutral gray with clut 0x3EE4. The match depends on h for the first bar's
+ * height and tpage, and the literals for the second bar's. */
+void RankingTask_drawLineBar(RankingTask *task, s32 x, s32 y) {
+    u_long *ot = FRAME_OT.firstDrawn + 5;
+    POLY_FT4 *poly;
+    s32 h = 0x17;
+
+    poly = allocPolyFT4();
+    setRGB0(poly, 0x80, 0x80, 0x80);
+    setXYWH(poly, x, y, 0xFF, 0x17);
+    setUVWH(poly, 0, 0, 0xFF, h);
+    poly->tpage = h;
+    poly->clut = 0x3EE4;
+    AddPrim(ot, poly);
+    poly = allocPolyFT4();
+    setRGB0(poly, 0x80, 0x80, 0x80);
+    setXYWH(poly, x + 0xFF, y, 0x1F, 0x17);
+    setUVWH(poly, 0, 0, 0x1F, 0x17);
+    poly->tpage = 0x18;
+    poly->clut = 0x3EE4;
+    AddPrim(ot, poly);
+}
 
 /* An empty function that nothing calls. */
 void func_80073F8C(void) {

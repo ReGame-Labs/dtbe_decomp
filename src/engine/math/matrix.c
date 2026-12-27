@@ -1,7 +1,10 @@
 #include "common.h"
+#include "engine/math/block_copy.h"
+#include "engine/math/divide.h"
 #include "engine/math/matrix.h"
 #include "engine/math/quaternion.h"
 #include "engine/math/sin_cos.h"
+#include "engine/math/vector.h"
 #include "inline_c.h"
 #include "gte.h"
 
@@ -68,12 +71,17 @@ void matrixTransformSvec(MATRIX *m, VECTOR *out, SVECTOR *in) {
 }
 
 /* Sets the count VECTORs out to m times the SVECTORs in, translation
- * included. The loop control is GCC's u32 while (count--), but the body is
- * software-pipelined in fixed registers (the next SVECTOR read into $8/$9
- * while the GTE works, the result stored behind the moved pointers at -16):
- * the loop branch sits between the loads and their mtc2s, so any C form
- * passes $8/$9 between separate asms through hidden hard registers. */
-INCLUDE_ASM("main/nonmatchings/math/matrix", matrixTransformSvecs);
+ * included. The loop is GCC's u32 while (count--) around the game's GTE
+ * pipeline, which reads each SVECTOR into $8 and $9 while the GTE works on the
+ * one before it. The match depends on the words staying in $8 and $9 from one
+ * asm to the next, which the loop's own code leaves alone. */
+void matrixTransformSvecs(MATRIX *m, VECTOR *out, SVECTOR *in, u32 count) {
+    gte_loadRotTransFixed(m);
+    gte_loadSVecNext(in);
+    while (count--) {
+        gte_transformSVecNext(in, out);
+    }
+}
 
 /* Sets out to the 3x3 part of m times in, in is a VECTOR: the macros of one
  * turn of matrixRotateVecs's loop. */
@@ -148,19 +156,49 @@ MATRIX *matrixTranslate(MATRIX *m, s32 x, s32 y, s32 z) {
 }
 
 /* Sets out to the composition of a and b (out = a b, out's translation
- * a b->t + a->t), as PsyQ's CompMatrix. Handwritten: the translation and the
- * product are interleaved instruction by instruction in fixed registers; the
- * whole body is that one sequence, apart from the return value's move in the
- * jr's delay slot. */
-INCLUDE_ASM("main/nonmatchings/math/matrix", matrixMul);
+ * a b->t + a->t), as PsyQ's CompMatrix. */
+MATRIX *matrixMul(MATRIX *out, MATRIX *a, MATRIX *b) {
+    gte_compMatrix(a, b, out);
+    return out;
+}
 
-/* matrixInitInverseRotationAxis (m = the rotation by -angle about axis,
- * without translation) differs only in register allocation (28 lines): the
- * game's registers need the cosine allocated before the axis's x, which in
- * the C outranks it in local-alloc (priorities about 3600 to 3100). Moving
- * the cosine's first use earlier or its last use later doesn't reorder them,
- * so the original's instructions came in another order before sched2. */
-INCLUDE_ASM("main/nonmatchings/math/matrix", matrixInitInverseRotationAxis);
+/* Sets m to the rotation by -angle about axis, a unit vector in 4.12 of which
+ * only the low 16 bits of each component are read, without translation: the
+ * transpose of the matrix of matrixSetRotationAxis, its products taken >> 12
+ * one by one. */
+MATRIX *matrixInitInverseRotationAxis(MATRIX *m, VECTOR *axis, s32 angle) {
+    s16 x, y, z, c;
+    s16 yy, zz, xy, cz, xz, cy, xx, yz, cx;
+
+    angle /= 2;
+    x = ((s16)axis->vx * COS_SIN_TABLE[angle & 0xFFF].sin) >> 12;
+    y = ((s16)axis->vy * COS_SIN_TABLE[angle & 0xFFF].sin) >> 12;
+    z = ((s16)axis->vz * COS_SIN_TABLE[angle & 0xFFF].sin) >> 12;
+    /* The match depends on the cosine going through cz. */
+    c = cz = COS_SIN_TABLE[angle & 0xFFF].cos;
+    yy = (y * y) >> 12;
+    zz = (z * z) >> 12;
+    xy = (x * y) >> 12;
+    cz = (c * z) >> 12;
+    xz = (x * z) >> 12;
+    cy = (c * y) >> 12;
+    xx = (x * x) >> 12;
+    yz = (y * z) >> 12;
+    cx = (c * x) >> 12;
+    m->m[0][0] = ONE - ((yy + zz) << 1);
+    m->m[0][1] = (xy + cz) << 1;
+    m->m[0][2] = (xz - cy) << 1;
+    m->m[1][0] = (xy - cz) << 1;
+    m->m[1][1] = ONE - ((xx + zz) << 1);
+    m->m[1][2] = (yz + cx) << 1;
+    m->m[2][0] = (xz + cy) << 1;
+    m->m[2][1] = (yz - cx) << 1;
+    m->m[2][2] = ONE - ((xx + yy) << 1);
+    m->t[0] = 0;
+    m->t[1] = 0;
+    m->t[2] = 0;
+    return m;
+}
 
 /* Sets m to a rotation by angle about the x axis, without translation. */
 MATRIX *matrixInitRotationX(MATRIX *m, s32 angle) {
@@ -189,19 +227,68 @@ MATRIX *matrixInitRotationZ(MATRIX *m, s32 angle) {
     return m;
 }
 
-/* matrixInitLookAt (m = the view matrix of eye looking at target, in 4.12: z
- * the unit target - eye, x the unit up x z, up replaced by (z.vy, 0, 0) when
- * nearly parallel to z, y = z x x, t = -(x, y, z) . eye) is compiled. Its two
- * outer products come out in the game's registers from a macro that loads a's
- * elements in C (gte_outerProduct12 loads them in its asm, as
- * vecCross needs). What is left is where GCC keeps the vectors' stack
- * addresses: the game recomputes &x and &y at each use and holds &z in $s0,
- * then $s1, saving $s0-$s3; the C keeps all three in saved registers and needs
- * $s4. An asm with no outputs or clobbers for the outer products makes CSE
- * forget the addresses (65 lines left), but not the game's &z, built straight
- * into a0/a1 for vecNormalize and again for vecDot12; a Vec class with inline
- * members gives more differences. */
-INCLUDE_ASM("main/nonmatchings/math/matrix", matrixInitLookAt);
+/* Normalizes v in place. The match depends on it: the inline's parameter is
+ * what holds v's address for both arguments of vecNormalize. */
+static inline void vecNormalizeSelf(VECTOR *v) {
+    vecNormalize(v, v);
+}
+
+/* Sets out to a - b. The match depends on the elements of a being read into
+ * locals, then b subtracted from them in place. */
+static inline void vecSubtract(VECTOR *out, const VECTOR *a, const VECTOR *b) {
+    s32 x = a->vx;
+    s32 y = a->vy;
+    s32 z = a->vz;
+
+    x -= b->vx;
+    y -= b->vy;
+    z -= b->vz;
+    out->vx = x;
+    out->vy = y;
+    out->vz = z;
+}
+
+/* Sets m to the view matrix of eye looking at target, in 4.12: its rows are x,
+ * the unit vector up x z, then y = z x x, then z, the unit vector target - eye,
+ * with up replaced by (z.vy, 0, 0) when nearly parallel to z, and its
+ * translation is -(x, y, z) . eye. */
+MATRIX *matrixInitLookAt(MATRIX *m, VECTOR *eye, VECTOR *target, VECTOR *up) {
+    VECTOR unitUp;
+    VECTOR x;
+    VECTOR y;
+    VECTOR z;
+    s32 cos;
+
+    vecSubtract(&z, target, eye);
+    vecNormalizeSelf(&z);
+    *(Vec3 *)&unitUp = *(Vec3 *)up;
+    vecNormalizeSelf(&unitUp);
+    cos = vecDot12(&unitUp, &z);
+    if (cos < 0) {
+        cos = -cos;
+    }
+    if (cos >= ONE - 1) {
+        unitUp.vx = z.vy;
+        unitUp.vy = 0;
+        unitUp.vz = 0;
+    }
+    gte_outerProductSteps12(&unitUp, &z, &x);
+    vecNormalizeSelf(&x);
+    gte_outerProductSteps12(&z, &x, &y);
+    m->m[0][0] = x.vx;
+    m->m[1][0] = y.vx;
+    m->m[2][0] = z.vx;
+    m->m[0][1] = x.vy;
+    m->m[1][1] = y.vy;
+    m->m[2][1] = z.vy;
+    m->m[0][2] = x.vz;
+    m->m[1][2] = y.vz;
+    m->m[2][2] = z.vz;
+    m->t[0] = -vecDot12(&x, eye);
+    m->t[1] = -vecDot12(&y, eye);
+    m->t[2] = -vecDot12(&z, eye);
+    return m;
+}
 
 /* Sets out to the inverse of the rigid transform m: the transposed rotation
  * and the negated translation turned by it. The match depends on negated, a
@@ -223,9 +310,46 @@ MATRIX *matrixInvertRigid(MATRIX *out, MATRIX *m) {
     return out;
 }
 
-/* matrixInvert copies a MATRIX as a block move (see "Block moves" in
- * TODO.md). */
-INCLUDE_ASM("main/nonmatchings/math/matrix", matrixInvert);
+/* matrixInvert copies a MATRIX as a block move (see engine/math/block_copy.h):
+ * the copy from the local is copy32BytesScratch, whose source pointer is
+ * taken before it so GCC allocates it as the game does. */
+MATRIX *matrixInvert(MATRIX *out, MATRIX *m) {
+    VECTOR translation;
+    MATRIX copy;
+    VECTOR *negated = &translation;
+    MATRIX *src;
+    s32 a, b, c, d, e, f;
+    s32 scale;
+
+    translation.vx = -m->t[0];
+    translation.vy = -m->t[1];
+    translation.vz = -m->t[2];
+    src = m;
+    if (src == out) {
+        MATRIX *dst = &copy;
+        src = dst;
+        copy32BytesScratch(dst, m);
+    }
+    a = mul12(src->m[0][0], src->m[1][1]);
+    b = mul12(src->m[0][2], src->m[1][1]);
+    c = mul12(src->m[0][1], src->m[1][2]);
+    d = mul12(src->m[0][0], src->m[1][2]);
+    e = mul12(src->m[0][2], src->m[1][0]);
+    f = mul12(src->m[0][1], src->m[1][0]);
+    scale = divide12(ONE, (a * src->m[2][2] + c * src->m[2][0] + e * src->m[2][1] - d * src->m[2][1] -
+                           f * src->m[2][2] - b * src->m[2][0]) >> 12);
+    out->m[0][0] = mul12((src->m[1][1] * src->m[2][2] - src->m[1][2] * src->m[2][1]) >> 12, scale);
+    out->m[0][1] = mul12((-src->m[0][1] * src->m[2][2] + src->m[0][2] * src->m[2][1]) >> 12, scale);
+    out->m[0][2] = mul12(c - b, scale);
+    out->m[1][0] = mul12((-src->m[1][0] * src->m[2][2] + src->m[1][2] * src->m[2][0]) >> 12, scale);
+    out->m[1][1] = mul12((src->m[0][0] * src->m[2][2] - src->m[0][2] * src->m[2][0]) >> 12, scale);
+    out->m[1][2] = mul12(e - d, scale);
+    out->m[2][0] = mul12((src->m[1][0] * src->m[2][1] - src->m[1][1] * src->m[2][0]) >> 12, scale);
+    out->m[2][1] = mul12((-src->m[0][0] * src->m[2][1] + src->m[0][1] * src->m[2][0]) >> 12, scale);
+    out->m[2][2] = mul12(a - f, scale);
+    matrixRotateVec(out, (VECTOR *)out->t, negated);
+    return out;
+}
 
 /* Sets m to the rotation of a unit quaternion, without translation. The
  * products are in 8.24 fixed point: >> 11 takes them back to 4.12 doubled. */

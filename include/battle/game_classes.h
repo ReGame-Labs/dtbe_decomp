@@ -933,7 +933,8 @@ struct Imperialdramon *Imperialdramon_init(struct Imperialdramon *imperialdramon
 Entity *WarGreymonSpecial2Effect_init(Entity *entity, Fighter *arg);
 struct WarGreymonSpecial3Hitbox *WarGreymonSpecial3Hitbox_init(struct WarGreymonSpecial3Hitbox *object, Fighter *owner,
                                                                 Vec3 *pos, s32 arg3, s32 arg4);
-Particle *Particle_initById(Particle *particle, s32 anim, VECTOR *pos, VECTOR *vel, s32 size, u32 color, s32 flags);
+Particle *Particle_initById(Particle *particle, s32 anim, VECTOR *pos, const VECTOR *vel, s32 size, u32 color,
+                            s32 flags);
 Entity *Sparkle_init(Entity *entity, Vec3 *position, Vec3 *velocity, s32 size, u32 color, s32 anim);
 /* A point of the model a trail follows (Trail_init's table; Trail_setPoints copies up to 4, all but the pad): a
  * model node and an offset from it (Fighter_getNodePosition), and its color. */
@@ -946,7 +947,7 @@ typedef struct TrailPoint {
 Entity *Trail_init(Entity *entity, Fighter *fighter, const TrailPoint *entries, s32 count, s32 length,
                    s32 recordFrames);
 extern const VtableEntry WARGREYMON_SPECIAL3_HITBOX_HIT_VTABLE[];
-extern EntityVtable WARGREYMON_SPECIAL3_HITBOX_VTABLE;
+extern const struct WarGreymonSpecial3HitboxVtableData WARGREYMON_SPECIAL3_HITBOX_VTABLE;
 extern const EntityVtableData HIT_SPARK_VTABLE;
 extern const EntityVtableData PARTICLE_VTABLE;
 extern const VtableEntry PROJECTILE_HIT_VTABLE[];
@@ -1444,6 +1445,27 @@ typedef struct ItemSpawnPoint {
 
 void createItemSpawner(Fight *fight, const ItemSpawnPoint *spawnPoints, s32 maxItems);
 
+/* ItemSlot.flags: the slot has an item; the item is hidden (HiddenItem). Bit 4 comes from the spawn point. */
+#define ITEM_SLOT_USED 1
+#define ITEM_SLOT_HIDDEN 2
+
+/* A slot of ITEM_SLOTS: where an item of the spawner is. */
+typedef struct ItemSlot {
+    /* 0x0 */ u8 flags; /* ITEM_SLOT_*; cleared by ItemSpawner_init and ItemSpawner_removeItem */
+    /* 0x1 */ u8 kind;  /* the item's (ItemSpawner_addItem) */
+    /* 0x2 */ s16 x;    /* the position of the slot's object (Item_syncSlot) */
+    /* 0x4 */ s16 y;
+    /* 0x6 */ s16 z;
+} ItemSlot;
+
+/* ITEM_SLOTS: the items the spawner has out, and a slot for each of its spawn points. */
+typedef struct ItemSlots {
+    /* 0x00 */ s32 count;
+    /* 0x04 */ ItemSlot slots[16];
+} ItemSlots;
+
+ItemSlots *getItemSlots(void);
+
 extern const EntityVtableData SPIN_PARTICLE_VTABLE;
 
 /* The grey spin particle's constructor as the game inlines it (createParticle, emitTypeEffectPuff; out-of-line copy
@@ -1506,8 +1528,8 @@ typedef struct Imperialdramon {
 } Imperialdramon;
 
 void Imperialdramon_destroy(Entity *entity, s32 flags);
-Particle *Particle_init(Particle *particle, const SpriteAnimRow *anim, VECTOR *pos, VECTOR *vel, s32 size, u32 color,
-                        s32 flags);
+Particle *Particle_init(Particle *particle, const SpriteAnimRow *anim, VECTOR *pos, const VECTOR *vel, s32 size,
+                        u32 color, s32 flags);
 
 void Particle_tick(Particle *particle, s32 arg);
 

@@ -17,6 +17,31 @@
 #include "vtable.h"
 #include "overlay.h"
 
+/* the name of the sound task */
+char D_80010058[16] __attribute__((section(".rodata"))) = "Sound Control";
+/* the sound definitions; the zeros that fill it out include the empty string
+ * that follows it in the game */
+char D_80010068[24] __attribute__((section(".rodata"))) = "/sound/digimon.sdf";
+
+/* The strings below are small data: declared without their sizes first, so
+ * that this file addresses them absolutely, as the original does. */
+
+/* soundFileLoad's path format and the directory of the sound files */
+extern char D_8006416C[];
+char D_8006416C[8] = "%s/%s%s";
+extern char D_80064174[];
+char D_80064174[8] = "/sound";
+/* the extensions of a sequence, and of a VAB's header and samples */
+extern char D_8006417C[];
+char D_8006417C[8] = ".sep";
+extern char D_80064184[];
+char D_80064184[4] = ".vh";
+extern char D_80064188[];
+char D_80064188[4] = ".vb";
+/* the XA tracks' file */
+extern char D_8006418C[];
+char D_8006418C[8] = "/a.xap";
+
 /* Builds a SoundFile with nothing loaded. */
 SoundFile *soundFileInit(SoundFile *this, s32 id) {
     this->link.next = &this->link;
@@ -52,7 +77,7 @@ void soundFileLoad(SoundFile *this, char *name, char *ext) {
     s32 size;
     void *buffer;
 
-    sprintf(path, "%s/%s%s", "/sound", name, ext);
+    sprintf(path, D_8006416C, D_80064174, name, ext);
     size = getFileSize(path);
     buffer = mainHeapAllocLargest(size);
     turnXaOff();
@@ -89,7 +114,7 @@ void finishSoundFileRead(void *data, u32 size, char *name, s32 user) {
 SoundFile *soundFileInitSep(SoundFile *this, s32 id) {
     soundFileInit(this, id);
     this->vtable = &SEP_FILE_VTABLE.entries;
-    soundFileLoad(this, getSepName(id & 0xFFFF), ".sep");
+    soundFileLoad(this, getSepName(id & 0xFFFF), D_8006417C);
     return this;
 }
 
@@ -114,8 +139,8 @@ SoundFile *soundFileInitVab(SoundFile *this, s32 id) {
     soundFileInit(this, id);
     this->vtable = &VAB_FILE_VTABLE.entries;
     name = getVabName(id & 0xFFFF);
-    soundFileLoad(this, name, ".vh");
-    soundFileLoad(this, name, ".vb");
+    soundFileLoad(this, name, D_80064184);
+    soundFileLoad(this, name, D_80064188);
     return this;
 }
 
@@ -215,7 +240,7 @@ void soundFileListUnload(ListNode *this, s32 id) {
 /* Builds the sound task. */
 SoundControl *soundControlInit(SoundControl *this) {
     /* SoundControl starts with a Task (see engine/sound/sound_control.h) */
-    taskInit((Task *)this, SOUND_CONTROL_PRIORITY, "Sound Control");
+    taskInit((Task *)this, SOUND_CONTROL_PRIORITY, D_80010058);
     this->vtable = &SOUND_CONTROL_VTABLE.entries;
     listInit(&this->vabs);
     listInit(&this->seps);
@@ -236,12 +261,12 @@ void soundControlStart(SoundControl *this) {
     SsStart();
     setReverb(SS_REV_TYPE_STUDIO_A, 42, 42);
     SpuReserveReverbWorkArea(SPU_ON);
-    sdf = loadFile("/sound/digimon.sdf");
+    sdf = loadFile(D_80010068);
     this->sdf = sdf;
     setSndDef(sdf);
     this->unk24 = 0;
     initXa();
-    this->trackCount = loadXaTracks(XA_TRACKS, "/a.xap");
+    this->trackCount = loadXaTracks(XA_TRACKS, D_8006418C);
     setXaTracks(XA_TRACKS, this->trackCount);
     soundFileSetResident(soundControlLoadVab(this, getSoundEffectVab(15)));
 }

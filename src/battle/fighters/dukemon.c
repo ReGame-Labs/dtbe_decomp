@@ -7,11 +7,39 @@
 #include "engine/gfx/prim/build_line_g2.h"
 #include "engine/gfx/prim_buffer.h"
 #include "engine/math/sin_cos.h"
-
-#define UV_BYTES(uv) ((u8 *)&(uv))
+#include "engine/math/block_copy.h"
 
 static inline s16 getCosInline(s32 angle) { return COS_SIN_TABLE[angle & 0xFFF].cos; }
 static inline s16 getSinInline(s32 angle) { return COS_SIN_TABLE[angle & 0xFFF].sin; }
+
+/* transformGetWorld of a scene object's transform, inline. The match depends on the parent being read through object
+ * and the rest through transform. */
+static inline MATRIX *getWorldMatrix(SceneObject *object) {
+    Transform *transform = &object->transform;
+    MATRIX *world;
+
+    if (transform->valid) {
+        return &transform->world;
+    }
+    if (object->transform.parent == NULL || object->transform.parent == transform) {
+        world = copyMatrix(&transform->world, &transform->local.m);
+    } else {
+        transform->valid = 1;
+        world = matrixMul(&transform->world, transformGetWorld(object->transform.parent), &transform->local.m);
+    }
+    return world;
+}
+
+/* Copies v into a matrix's translation, the three words read before any is stored. */
+static inline void setTranslation(long *t, Vec3 *v) {
+    s32 x = v->vx;
+    s32 y = v->vy;
+    s32 z = v->vz;
+
+    t[0] = x;
+    t[1] = y;
+    t[2] = z;
+}
 
 Entity *DukemonSpecial1Effect_init(Entity *this, Fighter *arg, Fight *arg2);
 Entity *DukemonSpecial3Beam_init(Entity *this, Fighter *arg, Vec3 *vec);
@@ -498,7 +526,33 @@ void Dukemon_spawnAttack3Trails(Fighter *this) {
     Fighter_playSound(this, 0x7C);
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/dukemon", DukemonSpecial1Effect_init);
+typedef struct DukemonSpecial1Effect {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ Fighter *fighter;
+    /* 0x1C */ Fight *fight;
+    /* 0x20 */ MATRIX matrix;
+    /* 0x40 */ u16 unk40;
+    /* 0x42 */ u16 unk42;
+    /* 0x44 */ u16 vramY;
+} DukemonSpecial1Effect;
+
+void DukemonSpecial1Effect_tick(DukemonSpecial1Effect *this);
+
+/* Builds the special move 1's effect for a fighter: the world matrix of its model's part 18 and sound 0x79. */
+Entity *DukemonSpecial1Effect_init(Entity *entity, Fighter *fighter, Fight *fight) {
+    DukemonSpecial1Effect *this = (DukemonSpecial1Effect *)entity;
+
+    entityInit(entity, 0);
+    this->entity.vtable = &DUKEMON_SPECIAL1_EFFECT_VTABLE.entries;
+    this->vramY = Fighter_getVramY(fighter);
+    this->fighter = fighter;
+    this->fight = fight;
+    this->unk40 = 0x80;
+    this->unk42 = 0;
+    copyMatrix(&this->matrix, getWorldMatrix(&fighter->model->parts[18]->mesh.object));
+    Fighter_playSound(this->fighter, 0x79);
+    return this;
+}
 
 /* The special move 1 effect's destructor. */
 void DukemonSpecial1Effect_destroy(Entity *this, s32 flags) {
@@ -509,19 +563,19 @@ void DukemonSpecial1Effect_destroy(Entity *this, s32 flags) {
     }
 }
 
-INCLUDE_ASM("game/nonmatchings/fighters/dukemon", DukemonSpecial1Effect_tick);
-
-typedef struct DukemonSpecial1Effect {
-    /* 0x00 */ Entity entity;
-    /* 0x18 */ Fighter *fighter;
-    /* 0x1C */ Fight *fight;
-    /* 0x20 */ MATRIX matrix;
-    /* 0x40 */ u16 unk40;
-    /* 0x42 */ s16 unk42;
-    /* 0x44 */ u16 vramY;
-} DukemonSpecial1Effect;
-
-void DukemonSpecial1Effect_tick(DukemonSpecial1Effect *this);
+/* Ticks the special move 1's effect: it follows the fighter's part 18 until its 2nd tick, and its brightness eases
+ * to 0, deleting itself when it goes under 8. */
+void DukemonSpecial1Effect_tick(DukemonSpecial1Effect *this) {
+    if (this->unk42 == 0) {
+        copyMatrix(&this->matrix, getWorldMatrix(&this->fighter->model->parts[18]->mesh.object));
+    }
+    this->unk40 += (-(s16)this->unk40) >> 2;
+    if ((s16)this->unk40 < 8) {
+        entityDelete(&this->entity);
+    } else {
+        this->unk42++;
+    }
+}
 
 /* Draws the special move 1's effect as a 9-quad cone of PolyFT4 primitives around the X axis. */
 void DukemonSpecial1Effect_draw(DukemonSpecial1Effect *this, Camera *camera) {
@@ -638,8 +692,97 @@ void DukemonSpecial2Effect_tick(DukemonSpecial2Effect *this) {
     }
 }
 
-void DukemonSpecial2Effect_draw(DukemonSpecial2Effect *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/dukemon", DukemonSpecial2Effect_draw);
+/* Draws a widening spiral of up to three groups of eight quads. The angle, radius and
+ * height keep advancing across group boundaries. Taking the shape's address separately
+ * keeps the primitive pointer load in the original order. */
+void DukemonSpecial2Effect_draw(DukemonSpecial2Effect *this, Camera *camera) {
+    MatrixWords matrix;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    MATRIX *mp = &matrix.m;
+    PolyFT4Shape *quad;
+    s16 y;
+    s16 angle;
+    s16 segment;
+    s16 x0, y0, z0;
+    s16 x1, y1, z1;
+    s32 radius0;
+    s32 radius1;
+    s32 layers;
+    s32 i;
+    s32 j;
+    u16 vramY;
+
+    angle = 0;
+    segment = 0;
+    y = 0;
+
+    matrix.words[0] = 0x1000;
+    matrix.words[1] = 0;
+    matrix.words[2] = 0x1000;
+    matrix.words[3] = 0;
+    matrix.words[4] = 0x1000;
+    matrix.words[5] = 0;
+    matrix.words[6] = 0;
+    matrix.words[7] = 0;
+    matrixSetRotationY(mp, this->age << 9);
+    setTranslation(matrix.m.t, (Vec3 *)&this->position);
+    setModelMatrix(mp);
+
+    UV_BYTES(shape.uv0)[0] = 0;
+    UV_BYTES(shape.uv0)[1] = 0xDF;
+    UV_BYTES(shape.uv1)[0] = 0x1F;
+    UV_BYTES(shape.uv1)[1] = 0xDF;
+    UV_BYTES(shape.uv2)[0] = 0;
+    UV_BYTES(shape.uv2)[1] = 0xC0;
+    UV_BYTES(shape.uv3)[0] = 0x1F;
+    UV_BYTES(shape.uv3)[1] = 0xC0;
+    shape.flags = 9;
+    vramY = this->vramY;
+    shape.color = this->brightness | ((this->brightness >> 1) << 8) | ((this->brightness >> 2) << 16);
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
+    shape.clut = getClut(0x1C0, vramY + 0xFB);
+
+    layers = this->age >> 1;
+    if (layers >= 4) {
+        layers = 3;
+    }
+    for (i = 0; i < layers; i++) {
+        for (j = 0; j < 8; j++) {
+            radius0 = (segment << 4) + 0x100;
+            radius1 = (segment << 4) + 0x110;
+            x0 = (getSinInline(angle) * radius0) >> 12;
+            z0 = (getCosInline(angle) * radius0) >> 12;
+            y0 = -y;
+            x1 = (getSinInline(angle + 0x249) * radius1) >> 12;
+            y1 = -(y + 0x20);
+            z1 = (getCosInline(angle + 0x249) * radius1) >> 12;
+            y += 0x20;
+            angle += 0x249;
+            segment++;
+
+            corners[0].vx = x0;
+            corners[0].vy = y0;
+            corners[0].vz = z0;
+            corners[1].vx = x1;
+            corners[1].vy = y1;
+            corners[1].vz = z1;
+            corners[2].vx = x0;
+            corners[2].vy = y0 + 0x100;
+            corners[2].vz = z0;
+            corners[3].vx = x1;
+            corners[3].vy = y1 + 0x100;
+            corners[3].vz = z1;
+
+            shape.corners[0] = &corners[0];
+            shape.corners[1] = &corners[1];
+            shape.corners[2] = &corners[2];
+            shape.corners[3] = &corners[3];
+            quad = &shape;
+            PRIM_BUFFER_FREE = buildPolyFT4(quad, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift);
+        }
+    }
+}
 
 const VECTOR D_80068664 = { 0x64, 0, 0, 0x1000 };
 
@@ -762,8 +905,164 @@ void DukemonSpecial3Beam_tick(DukemonSpecial3Beam *this) {
     this->timer++;
 }
 
-void DukemonSpecial3Beam_draw(DukemonSpecial3Beam *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/dukemon", DukemonSpecial3Beam_draw);
+/* Index the two points from the base of the beam, as in DukemonSpecial3Beam_init.
+ * Each load uses the offset of the points array. */
+#define DUKEMON_BEAM_POINT(base) ((const SVECTOR *)((base) + offsetof(DukemonSpecial3Beam, points)))
+#define dukemon_keepBeamCoords(y0, x1, y1) __asm__("" : "=r"(y0) : "0"(y0), "r"(x1), "r"(y1) : "memory")
+
+/* Stretch the beam over fifteen quads. The first fades in from black, the next
+ * thirteen use the animated strip, and the last uses its own tip texture. */
+void DukemonSpecial3Beam_draw(DukemonSpecial3Beam *this, Camera *camera) {
+    MatrixWords matrix;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    PolyGT4Shape gradient;
+    SVECTOR *c0;
+    SVECTOR *c1;
+    SVECTOR *c2;
+    SVECTOR *c3;
+    s32 scaleY;
+    s32 i;
+    s32 u;
+
+    shape.flags = 0;
+    gradient.flags = 0;
+    u = (this->timer << 2) & 0x3C;
+    if (this->state == 0) {
+        return;
+    }
+
+    scaleY = this->unk58;
+    matrix.words[5] = 0;
+    matrix.words[6] = 0;
+    matrix.words[7] = 0;
+    matrix.words[0] = (u16)this->unk54;
+    matrix.words[1] = 0;
+    matrix.words[2] = scaleY & 0xFFFF;
+    matrix.words[3] = 0;
+    matrix.words[4] = 0x1000;
+    setTranslation(matrix.m.t, (Vec3 *)&this->unk44);
+    setModelMatrix(&matrix.m);
+
+    i = 0;
+    c0 = &corners[0];
+    c1 = &corners[1];
+    c2 = &corners[2];
+    c3 = &corners[3];
+    for (; i < 15; i++) {
+        const u8 *curr = (const u8 *)this + i * sizeof(SVECTOR);
+        const u8 *next = (const u8 *)this + (i + 1) * sizeof(SVECTOR);
+        u16 y = DUKEMON_BEAM_POINT(curr)->vy;
+        s32 y0, y1;
+        s16 x0, x1, z;
+
+        /* Both heights are signed halfwords. The game splits the sign extension
+         * of the second height around the loads of z and the next x. */
+        y0 = (s16)(y - 0x100);
+        y1 = (u32)(y + 0x100) << 16;
+        x0 = DUKEMON_BEAM_POINT(curr)->vx;
+        z = DUKEMON_BEAM_POINT(curr)->vz;
+        x1 = DUKEMON_BEAM_POINT(next)->vx;
+        corners[0].vx = x0;
+        dukemon_keepBeamCoords(y0, x1, y1);
+        y1 >>= 16;
+        corners[0].vy = y0;
+        corners[1].vy = y0;
+        corners[2].vx = x0;
+        corners[0].vz = z;
+        corners[2].vy = y1;
+        corners[3].vy = y1;
+        corners[1].vx = x1;
+        corners[1].vz = z;
+        corners[2].vz = z;
+        corners[3].vx = x1;
+        corners[3].vz = z;
+
+        if (i != 0) {
+            shape.corners[0] = c0;
+            shape.corners[1] = c1;
+            shape.corners[2] = c2;
+            shape.corners[3] = c3;
+            shape.color = 0x808080;
+        } else {
+            gradient.corners[0] = c0;
+            gradient.corners[1] = c1;
+            gradient.corners[2] = c2;
+            gradient.corners[3] = c3;
+            gradient.colors[0] = 0;
+            gradient.colors[1] = 0x808080;
+            gradient.colors[2] = 0;
+            gradient.colors[3] = 0x808080;
+        }
+
+        /* Segments 4 through 13 keep the texture coordinates from segment 3. */
+        switch (i) {
+        case 0:
+            gradient.u0 = u;
+            gradient.u1 = u + 0x3F;
+            gradient.u2 = u;
+            gradient.u3 = u + 0x3F;
+            if ((this->timer ^ 1) & 1) {
+                gradient.v0 = 0x80;
+                gradient.v1 = 0x80;
+                gradient.v2 = 0xBF;
+                gradient.v3 = 0xBF;
+            } else {
+                gradient.v0 = 0xBF;
+                gradient.v1 = 0xBF;
+                gradient.v2 = 0x80;
+                gradient.v3 = 0x80;
+            }
+            gradient.tpage = getTPage(0, 1, 0x1C0, (u16)this->vramY);
+            gradient.clut = getClut(0x1C0, (u16)this->vramY + 0xFF);
+            break;
+        case 1:
+        case 2:
+        case 3:
+            UV_BYTES(shape.uv0)[0] = u;
+            UV_BYTES(shape.uv1)[0] = u + 0x3F;
+            UV_BYTES(shape.uv2)[0] = u;
+            UV_BYTES(shape.uv3)[0] = u + 0x3F;
+            if ((this->timer ^ 1) & 1) {
+                UV_BYTES(shape.uv0)[1] = 0x80;
+                UV_BYTES(shape.uv1)[1] = 0x80;
+                UV_BYTES(shape.uv2)[1] = 0xBF;
+                UV_BYTES(shape.uv3)[1] = 0xBF;
+            } else {
+                UV_BYTES(shape.uv0)[1] = 0xBF;
+                UV_BYTES(shape.uv1)[1] = 0xBF;
+                UV_BYTES(shape.uv2)[1] = 0x80;
+                UV_BYTES(shape.uv3)[1] = 0x80;
+            }
+            shape.tpage = getTPage(0, 1, 0x1C0, (u16)this->vramY);
+            shape.clut = getClut(0x1C0, (u16)this->vramY + 0xFF);
+            break;
+        case 14:
+            UV_BYTES(shape.uv0)[0] = 0x80;
+            UV_BYTES(shape.uv0)[1] = 0x80;
+            UV_BYTES(shape.uv1)[0] = 0x9F;
+            UV_BYTES(shape.uv1)[1] = 0x80;
+            shape.tpage = getTPage(0, 1, 0x1C0, (u16)this->vramY);
+            shape.clut = getClut(0x1C0, (u16)this->vramY + 0xFE);
+            UV_BYTES(shape.uv2)[0] = 0x80;
+            UV_BYTES(shape.uv2)[1] = 0xBF;
+            UV_BYTES(shape.uv3)[0] = 0x9F;
+            UV_BYTES(shape.uv3)[1] = 0xBF;
+            break;
+        }
+
+        if (i != 0) {
+            shape.flags = (shape.flags & ~3) | 9;
+            PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift + 1);
+        } else {
+            gradient.flags = (gradient.flags & ~3) | 9;
+            PRIM_BUFFER_FREE = buildPolyGT4(&gradient, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift + 1);
+        }
+    }
+}
+
+#undef dukemon_keepBeamCoords
+#undef DUKEMON_BEAM_POINT
 
 /* The special move 3's effect (0x54 bytes): eight parts with a scale each. */
 typedef struct DukemonSpecial3Effect {
@@ -850,8 +1149,70 @@ void DukemonSpecial3Effect_tick(DukemonSpecial3Effect *this) {
     this->frames++;
 }
 
-void DukemonSpecial3Effect_draw(DukemonSpecial3Effect *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/dukemon", DukemonSpecial3Effect_draw);
+/* Draws the rings around the beam at node 18. The match depends on copying the world matrix from the
+ * return register before scaling each ring. */
+void DukemonSpecial3Effect_draw(DukemonSpecial3Effect *this, Camera *camera) {
+    MATRIX matrix;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    SceneObject *object;
+    u16 vramY;
+    s32 i;
+    s32 j;
+
+    corners[2].vx = -0x96;
+    corners[2].vy = 0;
+    corners[2].vz = 0;
+    corners[3].vx = -0x96;
+    corners[3].vy = 0;
+    corners[3].vz = 0;
+    shape.flags = 9;
+    vramY = this->vramY;
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
+    shape.clut = getClut(0x1C0, vramY + 0xF9);
+    object = &this->fighter->base.model->parts[18]->mesh.object;
+    for (i = 0; i < this->count; i++) {
+        copy32BytesFromResult(&matrix, getWorldMatrix(object));
+        matrixScale(&matrix, this->scales[i], this->scales[i], this->scales[i]);
+        setModelMatrix(&matrix);
+        if (i == 0) {
+            shape.color = this->shade | ((this->shade >> 2) << 8) | ((this->shade >> 2) << 16);
+        } else {
+            shape.color = (this->shade >> 2) | (this->shade << 8) | (this->shade << 16);
+        }
+        for (j = 0; j < 9; j++) {
+            s32 x;
+            s32 c1, s1, c2, s2;
+            s32 nextAngle;
+
+            s1 = getSinInline(j << 9);
+            c1 = getCosInline(j << 9);
+            nextAngle = (j + 1) << 9;
+            s2 = getSinInline(nextAngle);
+            c2 = getCosInline(nextAngle);
+            x = -0x10;
+            corners[0].vy = c1 >> 4;
+            corners[0].vz = s1 >> 4;
+            corners[1].vy = c2 >> 4;
+            corners[1].vz = s2 >> 4;
+            UV_BYTES(shape.uv0)[0] = (s1 >> 7) - 0x71;
+            UV_BYTES(shape.uv0)[1] = (c1 >> 7) - 0x21;
+            UV_BYTES(shape.uv1)[0] = (s2 >> 7) - 0x71;
+            UV_BYTES(shape.uv1)[1] = (c2 >> 7) - 0x21;
+            corners[0].vx = x;
+            corners[1].vx = x;
+            shape.corners[0] = &corners[0];
+            shape.corners[1] = &corners[1];
+            shape.corners[2] = &corners[2];
+            shape.corners[3] = &corners[3];
+            UV_BYTES(shape.uv3)[0] = 0x8F;
+            UV_BYTES(shape.uv2)[0] = 0x8F;
+            UV_BYTES(shape.uv3)[1] = 0xDF;
+            UV_BYTES(shape.uv2)[1] = 0xDF;
+            PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift + 1);
+        }
+    }
+}
 
 /* The special move 3's hitbox (DukemonSpecial3Hitbox_init, 0xB8 bytes): flies from the fighter's node 18 by
  * velocity, fades once it has gone 0x2800 or the move ends. */
@@ -1030,8 +1391,85 @@ void DukemonSpecial3Hitbox_hit(DukemonSpecial3Hitbox *this, CollisionSphere *sum
     this->parts.part.flags.bits.touched = 0;
 }
 
-void DukemonSpecial3Hitbox_draw(DukemonSpecial3Hitbox *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/dukemon", DukemonSpecial3Hitbox_draw);
+/* Draws the special move 3's hitbox: a 9-quad ring of PolyFT4 primitives at the position, turned 0x800 about y
+ * when facing forward, shaded by the shade and a quarter of it. */
+void DukemonSpecial3Hitbox_draw(DukemonSpecial3Hitbox *this, Camera *camera) {
+    MatrixWords matrix;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    MATRIX *mp = &matrix.m;
+    u16 vramY;
+    s32 j;
+    s32 vy;
+    s32 tpage;
+    s16 cv, cz;
+
+    corners[2].vx = -0x96;
+    corners[2].vy = 0;
+    corners[2].vz = 0;
+    corners[3].vx = -0x96;
+    corners[3].vy = 0;
+    corners[3].vz = 0;
+    shape.flags = 9;
+    matrix.words[0] = 0x1000;
+    matrix.words[1] = 0;
+    matrix.words[2] = 0x1000;
+    matrix.words[3] = 0;
+    matrix.words[4] = 0x1000;
+    matrix.words[5] = 0;
+    matrix.words[6] = 0;
+    matrix.words[7] = 0;
+    vy = this->vramY;
+    vramY = vy;
+    tpage = getTPage(0, 1, 0x1C0, vramY);
+    shape.tpage = tpage;
+    shape.clut = getClut(0x1C0, vramY + 0xF9);
+    if (this->facing > 0) {
+        matrixRotateY(mp, 0x800);
+    } else {
+        matrixRotateY(mp, 0);
+    }
+    setTranslation(matrix.m.t, (Vec3 *)&this->position);
+    setModelMatrix(mp);
+    if (this->unkA8 == 0) {
+        shape.color = this->shade | ((this->shade >> 2) << 8) | ((this->shade >> 2) << 16);
+    } else {
+        shape.color = (this->shade >> 2) | (this->shade << 8) | (this->shade << 16);
+    }
+    for (j = 0; j < 9; j++) {
+        s32 x;
+        s32 c1, s1, c2, s2;
+        s32 a2;
+
+        s1 = getSinInline(j << 9);
+        c1 = getCosInline(j << 9);
+        a2 = (j + 1) << 9;
+        s2 = getSinInline(a2);
+        c2 = getCosInline(a2);
+        x = -0x10;
+        cv = c1 >> 3;
+        corners[0].vy = cv;
+        cz = s1 >> 3;
+        corners[0].vz = cz;
+        corners[1].vy = c2 >> 3;
+        corners[1].vz = s2 >> 3;
+        UV_BYTES(shape.uv0)[0] = (s1 >> 7) - 0x71;
+        UV_BYTES(shape.uv0)[1] = (c1 >> 7) - 0x21;
+        UV_BYTES(shape.uv1)[0] = (s2 >> 7) - 0x71;
+        UV_BYTES(shape.uv1)[1] = (c2 >> 7) - 0x21;
+        corners[0].vx = x;
+        corners[1].vx = x;
+        shape.corners[0] = &corners[0];
+        shape.corners[1] = &corners[1];
+        shape.corners[2] = &corners[2];
+        shape.corners[3] = &corners[3];
+        UV_BYTES(shape.uv3)[0] = 0x8F;
+        UV_BYTES(shape.uv2)[0] = 0x8F;
+        UV_BYTES(shape.uv3)[1] = 0xDF;
+        UV_BYTES(shape.uv2)[1] = 0xDF;
+        PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift + 1);
+    }
+}
 
 const VtableEntry DUKEMON_SPECIAL3_HITBOX_HIT_VTABLE[] VTABLE_ALIGN = {
     VTABLE_START(-0x18),

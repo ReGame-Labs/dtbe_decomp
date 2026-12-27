@@ -3,6 +3,7 @@
 #include "engine/cd/file_load.h"
 #include "engine/gfx/animator.h"
 #include "engine/gfx/color.h"
+#include "engine/gfx/color_shift.h"
 #include "engine/gfx/tmd.h"
 #include "engine/lib/list.h"
 #include "engine/system/memory.h"
@@ -44,6 +45,18 @@ FileRef *fileRefSetOwned(FileRef *fileRef, void *file) {
 
 /* the loaded characters */
 List LOADED_CHARAS;
+
+/* The extensions of a character's files. They are small data: declared without
+ * their sizes first, so that this file addresses them absolutely, as the
+ * original does. */
+extern char D_8006435C[];
+char D_8006435C[8] = ".tim";
+extern char D_80064364[];
+char D_80064364[8] = ".mop";
+extern char D_8006436C[];
+char D_8006436C[8] = ".loop";
+extern char D_80064374[];
+char D_80064374[5] = ".tmd";
 
 /* Builds a character with no file loaded, untinted, and adds it to the
  * loaded characters. */
@@ -113,7 +126,7 @@ void charaLoad(Chara *chara) {
     FileRef tims;
     Chara *other;
 
-    fileRefInit(&tims, charaLoadFile(chara, ".tim"));
+    fileRefInit(&tims, charaLoadFile(chara, D_8006435C));
     charaLoadTims(chara, (u32 *)tims.file);
     fileRefDestroy(&tims, DESTROY_BASES);
     other = charaFindSameId(chara);
@@ -121,10 +134,10 @@ void charaLoad(Chara *chara) {
         fileRefSetBorrowed(&chara->mop, &other->mop);
         fileRefSetBorrowed(&chara->loop, &other->loop);
     } else {
-        fileRefSetOwned(&chara->mop, charaLoadRawFile(chara, ".mop"));
-        fileRefSetOwned(&chara->loop, charaLoadFile(chara, ".loop"));
+        fileRefSetOwned(&chara->mop, charaLoadRawFile(chara, D_80064364));
+        fileRefSetOwned(&chara->loop, charaLoadFile(chara, D_8006436C));
     }
-    fileRefSetOwned(&chara->tmd, charaLoadFile(chara, ".tmd"));
+    fileRefSetOwned(&chara->tmd, charaLoadFile(chara, D_80064374));
     tmdHeaderRelocate((TmdHeader *)chara->tmd.file);
     if (chara->lowerHalf) {
         tmdHeaderMoveTexturesDown((TmdHeader *)chara->tmd.file);
@@ -279,12 +292,32 @@ s32 func_80031308(void) {
     return 0;
 }
 
-/*
- * Shifts the colors of a TIM's clut, and of its pixels when they are 16-bit
- * (mode 2), by tint (shiftColors). It runs on a stack in the scratchpad: it
- * saves $fp and $sp at 0x1F8003F8 and points both there, which C cannot
- * express (the original used inline asm for it).
- */
-INCLUDE_ASM("main/nonmatchings/game/character", tintTim);
+/* Save $fp and $sp in the last two words of the scratchpad and point both
+ * at 0x1F8003F8. C cannot switch stacks around the calls to shiftColors. */
+#define scratchStackEnter(top)                                                                              \
+    __asm__ volatile("addiu %0, %0, -8; sw $fp, 0(%0); sw $sp, 4(%0); "                                     \
+                     "addu $sp, %0, $zero; addu $fp, $sp, $zero"                                            \
+                     : "+r"(top)                                                                            \
+                     :                                                                                      \
+                     : "memory")
+#define scratchStackLeave() __asm__ volatile("lw $fp, 0($sp); lw $sp, 4($sp)" : : : "memory")
 
-INCLUDE_RODATA("main/nonmatchings/game/character", CHARA_PATH_FORMAT);
+/* Shifts the colors of a TIM's CLUT and, for 16-bit pixels (mode 2), the
+ * pixels themselves. Both shifts run in place on the scratchpad stack. */
+void tintTim(TIM_IMAGE *tim, HsvColor *tint) {
+    u32 *scratch = (u32 *)0x1F800400;
+
+    scratchStackEnter(scratch);
+    if (tim->caddr != NULL) {
+        shiftColors((u16 *)tim->caddr, (u16 *)tim->caddr, tim->crect->w * tim->crect->h, tint);
+    }
+    if (tim->mode == 2 && tim->paddr != NULL) {
+        shiftColors((u16 *)tim->paddr, (u16 *)tim->paddr, tim->prect->w * tim->prect->h, tint);
+    }
+    scratchStackLeave();
+}
+
+/* a character's file: /chara/<id><extension>. Defined after fileRefInit: g++
+ * names this file's static initializers after its first public symbol, and
+ * system/main lists them by that name. */
+char CHARA_PATH_FORMAT[16] __attribute__((section(".rodata"))) = "/chara/%02d%s";

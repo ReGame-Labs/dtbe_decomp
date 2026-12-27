@@ -12,9 +12,11 @@
 #include "engine/gfx/prim/alloc_poly_f3.h"
 #include "engine/gfx/prim/alloc_sprt.h"
 #include "engine/gfx/prim/build_line_g2.h"
+#include "engine/gfx/prim/build_poly_f4.h"
 #include "engine/gfx/prim_buffer.h"
 #include "engine/gfx/scene_graph.h"
 #include "engine/gfx/sprite.h"
+#include "engine/math/block_copy.h"
 #include "engine/math/matrix.h"
 #include "engine/math/vector.h"
 #include "engine/math/sin_cos.h"
@@ -85,14 +87,19 @@ typedef struct St03LineEnds {
     /* 0x4 */ DVECTOR to;
 } St03LineEnds;
 
-extern St03LineEnds ST03_TERRAIN_LINE_ENDS[2];
 extern TerrainLine ST03_TERRAIN_LINES[2];
 extern const RECT ST03_SPRITE_CLUT_RECT; /* the sprite's CLUT: 256 by 1 at (0, 0x1E0) */
 extern const RECT ST03_SPRITE_IMAGE_RECT; /* its pixels: 0xA0 by 0xAE at (0x240, 0) */
 
 /* The overlay is one object: its .rodata is the functions' data in their order (the C's jump tables among it), then
  * the virtual tables (at the end of the file) */
-INCLUDE_RODATA("st03/nonmatchings/st03", ST03_TERRAIN_LINE_ENDS);
+
+/* The endpoints of the arena's left and right walls. */
+const St03LineEnds ST03_TERRAIN_LINE_ENDS[2] = {
+    { { -0x504, 0x2000 }, { -0x504, 0 } },
+    { { 0x3FC, 0 }, { 0x3FC, 0x2000 } },
+};
+
 const RECT ST03_SPRITE_CLUT_RECT = { 0, 0x1E0, 0x100, 1 };
 const RECT ST03_SPRITE_IMAGE_RECT = { 0x240, 0, 0xA0, 0xAE };
 
@@ -547,18 +554,83 @@ void StageShrine_tickScenery(StageShrine *this) {
 
 /* projected for the scenery's screen height */
 const SVECTOR ST03_SCENERY_POINT = { 0x80, 0x100, 0x1180, 0 };
-INCLUDE_RODATA("st03/nonmatchings/st03", D_800D38DC);
-INCLUDE_RODATA("st03/nonmatchings/st03", D_800D38E4);
-INCLUDE_RODATA("st03/nonmatchings/st03", D_800D38EC);
-INCLUDE_RODATA("st03/nonmatchings/st03", D_800D38F4);
-INCLUDE_RODATA("st03/nonmatchings/st03", D_800D38FC);
-INCLUDE_RODATA("st03/nonmatchings/st03", D_800D3904);
-INCLUDE_RODATA("st03/nonmatchings/st03", D_800D390C);
-INCLUDE_RODATA("st03/nonmatchings/st03", D_800D394C);
-INCLUDE_RODATA("st03/nonmatchings/st03", D_800D3950);
-INCLUDE_RODATA("st03/nonmatchings/st03", D_800D3954);
-INCLUDE_RODATA("st03/nonmatchings/st03", ST03_PALETTE_LOADS);
-INCLUDE_RODATA("st03/nonmatchings/st03", ST03_SCREEN_CORNERS);
+
+/* The CLUT entries for the five cycling colours. */
+const RECT D_800D38DC = { 0x200, 0xFC, 5, 1 };
+
+/* The CLUT entries for the three colours that change hue. */
+const RECT D_800D38E4 = { 0x201, 0xFD, 3, 1 };
+
+/* The first run of pulsing colours in VRAM. */
+const RECT D_800D38EC = { 0x200, 0xFA, 4, 1 };
+
+/* The second run of pulsing colours in VRAM. */
+const RECT D_800D38F4 = { 0x200, 0xFB, 3, 1 };
+
+/* The last run of pulsing colours in VRAM. */
+const RECT D_800D38FC = { 0x300, 0xFE, 5, 1 };
+
+/* The CLUT entries shaded by the stage's brightness. */
+const RECT D_800D3904 = { 0x300, 0xFF, 0x10, 1 };
+
+/* The colours of entries 24-39 at full brightness. */
+const CVECTOR D_800D390C[16] = {
+    { 0xF8, 0xF0, 0xF0, 0 },
+    { 0xE8, 0xD0, 0xD0, 0 },
+    { 0xE0, 0xC0, 0xC0, 0 },
+    { 0xD0, 0xB8, 0xB8, 0 },
+    { 0xF8, 0xE0, 0xE8, 0 },
+    { 0xF8, 0xF8, 0xF8, 0 },
+    { 0xE8, 0xA8, 0xB0, 0 },
+    { 0xC8, 0x98, 0xA0, 0 },
+    { 0xF8, 0xB8, 0xC8, 0 },
+    { 0xB8, 0x88, 0x90, 0 },
+    { 0xF8, 0xB0, 0xB8, 0 },
+    { 0xF8, 0xD8, 0xE0, 0 },
+    { 0xD8, 0xA0, 0xA0, 0 },
+    { 0xF8, 0xC8, 0xD0, 0 },
+    { 0xE0, 0xA0, 0xA8, 0 },
+    { 0xF8, 0xD0, 0xD8, 0 },
+};
+
+/* Brightness (HSV value) of the three colours that change hue. */
+const u8 D_800D394C[4] = { 0xB0, 0xF7, 0xD3, 0 };
+
+/* Bit 15 of each of the three colours that change hue. */
+const u8 D_800D3950[4] = { 1, 0, 1, 0 };
+
+/* Peak brightness (HSV value) of the pulsing colours at entries 10-23. */
+const u8 D_800D3954[16] = {
+    0x38, 0x4F, 0x71, 0x8F, 0x71, 0x9A, 0xB8, 0,
+    0, 0x38, 0x71, 0x9A, 0xB8, 0, 0, 0,
+};
+
+/* One VRAM upload of St03PaletteLoad_draw, starting at a halfword offset
+ * into the entity's colours and copying whole words. */
+typedef struct St03PaletteUpload {
+    /* 0x0 */ const RECT *rect;
+    /* 0x4 */ s32 start;
+    /* 0x8 */ s32 words;
+} St03PaletteUpload;
+
+/* The six uploads that put the animated colours in their CLUTs. */
+const St03PaletteUpload ST03_PALETTE_LOADS[6] = {
+    { &D_800D38DC, 0, 3 },
+    { &D_800D38E4, 6, 2 },
+    { &D_800D38EC, 10, 2 },
+    { &D_800D38F4, 14, 2 },
+    { &D_800D38FC, 18, 3 },
+    { &D_800D3904, 24, 8 },
+};
+
+/* The corners of the quad St03Screen_draw textures with the shown frame. */
+const SVECTOR ST03_SCREEN_CORNERS[4] = {
+    { -0x280, -0x1A0, 0x40, 0 },
+    { 0x280, -0x1A0, 0x40, 0 },
+    { -0x280, 0x1A0, 0x40, 0 },
+    { 0x280, 0x1A0, 0x40, 0 },
+};
+
 const VECTOR ST03_BOLT_POINTS[8] = {
     { -0xB00, -0xB00, 0, 0 },
     { -0xB00, -0x700, 0, 0 },
@@ -575,14 +647,31 @@ const SVECTOR ST03_FAST_SCROLLER_CORNERS[4] = {
     { -0x369, 0x15C, 0, 0 },
     { 0x442, 0x15C, 0, 0 },
 };
-INCLUDE_RODATA("st03/nonmatchings/st03", D_800D3A6C);
+
+/* The left u and bottom v of each 16-pixel jitter line texture column. */
+const u8 D_800D3A6C[7][4] = {
+    { 0, 0, 0x3F, 0 },
+    { 0x10, 0, 0x3F, 0 },
+    { 0x20, 0, 0x3F, 0 },
+    { 0x30, 0, 0x3F, 0 },
+    { 0xC0, 0, 0x1F, 0 },
+    { 0xD0, 0, 0x1F, 0 },
+    { 0xE0, 0, 0x1F, 0 },
+};
+
 const SVECTOR ST03_HIT_EFFECT_CORNERS[4] = {
     { -0x1000, -0x1000, 0, 0 },
     { 0x1000, -0x1000, 0, 0 },
     { -0x1000, 0x1000, 0, 0 },
     { 0x1000, 0x1000, 0, 0 },
 };
-INCLUDE_RODATA("st03/nonmatchings/st03", D_800D3AA8);
+
+/* Initial center for the grid's row visibility tests, padded to the
+ * first virtual table. */
+const struct {
+    /* 0x00 */ VECTOR center;
+    /* 0x10 */ s32 pad;
+} D_800D3AA8 = { { -0x1B00, 0, 0xC00, 0 }, 0 };
 
 /* The base's Fight_drawWorld, then the stage's own part (st03_drawScenery). */
 void StageShrine_drawWorld(void *this) {
@@ -688,28 +777,89 @@ HsvColor ST03_CYCLE_COLORS[6] = {
 /* The arena's two collision lines, built by StageShrine_init from ST03_TERRAIN_LINE_ENDS. */
 TerrainLine ST03_TERRAIN_LINES[2] = { { 0 } };
 
-/* Not matched yet (BLOCKED.md): St03PaletteLoad's tick. Works out the 15-bit colours each frame in the four runs the
- * loads upload (ST03_PALETTE_LOADS): 0-4 cycle five HSV colours, 6-8 turn their hue with frames, 10-23 pulse their
- * value on a sine, 24-39 fade fixed colours by the stage's brightness. */
-void St03PaletteLoad_tick(St03PaletteLoad *this, s32 arg);
-INCLUDE_ASM("st03/nonmatchings/st03", St03PaletteLoad_tick);
+static inline u16 rgbToColor(u8 r, u8 g, u8 b, u8 cd) {
+    u16 color = r >> 3;
+    color |= (g >> 3) << 5;
+    color |= (b >> 3) << 10;
+    color |= (cd & 0xFF) << 15;
+    return color;
+}
 
-/* One VRAM upload of St03PaletteLoad_draw: the rectangle, the first halfword of the entity's colours (0x18) and
- * how many words to copy from there. */
-typedef struct St03PaletteUpload {
-    /* 0x0 */ RECT *rect;
-    /* 0x4 */ s32 start;
-    /* 0x8 */ s32 words;
-} St03PaletteUpload;
+/* St03PaletteLoad's tick. Works out the 15-bit colours each frame in the four runs the loads upload
+ * (ST03_PALETTE_LOADS): 0-4 cycle five HSV colours, 6-8 turn their hue with frames, 10-23 pulse their value on a
+ * sine, 24-39 fade fixed colours by the stage's brightness. The match depends on the last run counting up (the
+ * loop pass reverses it and makes the countdown), the u16 locals making the loop big enough that loop.c leaves the
+ * 255 of 255 - rgb.r inside it, and the output pointer copy keeping the last run's colours in one register. */
+void St03PaletteLoad_tick(St03PaletteLoad *this, s32 arg) {
+    CVECTOR rgb;
+    HsvColor *color;
+    s32 i;
+    s32 dim;
+    s16 sin;
+    u16 *dst;
+    u16 *colors6 = &this->palette.colors[6];
+    u16 *colors10 = &this->palette.colors[10];
+    u16 *colors24 = &this->palette.colors[24];
+    u8 brightness;
+    CVECTOR *rgbPtr;
 
-extern St03PaletteUpload ST03_PALETTE_LOADS[6];
+    i = 0;
+    rgbPtr = &rgb;
+    brightness = ((StageShrine *)arg)->brightness;
+    dst = this->palette.colors;
+    for (; i < 5; i++) {
+        HsvColor *cycle = ST03_CYCLE_COLORS;
+
+        color = &cycle[(u32)((-this->frames >> 1) + i) % 5];
+        color->hue += 8;
+        convertHsvToRgb(rgbPtr, color->hue, color->saturation, color->value);
+        rgb.cd = 1;
+        dst[i] = rgbToColor(rgb.r, rgb.g, rgb.b, rgb.cd);
+    }
+    dst = colors6;
+    for (i = 0; i < 3; i++) {
+        convertHsvToRgb(&rgb, this->frames << 3, 0x80, D_800D394C[i]);
+        rgb.cd = D_800D3950[i];
+        dst[i] = rgbToColor(rgb.r, rgb.g, rgb.b, rgb.cd);
+    }
+    rgb.cd = 1;
+    dst = colors10;
+    for (i = 0; i < 14; i++) {
+        sin = COS_SIN_TABLE[(this->frames << 6) & 0xFC0].sin;
+        convertHsvToRgb(&rgb, 0, 0xBD, ((D_800D3954[i] * (sin + 0x1000)) >> 13) & 0xFF);
+        dst[i] = rgbToColor(rgb.r, rgb.g, rgb.b, rgb.cd);
+    }
+    dim = 0x80 - brightness;
+    dst = colors24;
+    for (i = 0; i < 16; i++) {
+        s32 r, g, b;
+        u16 packed, cd16, r16, g16, b16;
+        u16 *out = dst;
+
+        rgb = D_800D390C[i];
+        r = rgb.r + (255 - rgb.r) * dim / 0x60;
+        g = rgb.g - ((rgb.g >> 1) * dim) / 0x60;
+        b = rgb.b - ((rgb.b >> 1) * dim) / 0x60;
+        cd16 = rgb.cd;
+        r16 = r;
+        g16 = g;
+        b16 = b;
+        packed = (((u32)r16 & 0xFF) >> 3) | ((g16 << 2) & 0x3E0) | ((b16 << 7) & 0x7C00) | ((cd16 & 0xFF) << 15);
+        *out++ = packed;
+        dst = out;
+        rgb.r = r;
+        rgb.g = g;
+        rgb.b = b;
+    }
+    this->frames++;
+}
 
 /* St03PaletteLoad's draw: one DR_LOAD per rectangle of ST03_PALETTE_LOADS, filled with its run of the colours at 0x18
  * and added to the camera's first-drawn slot. */
 void St03PaletteLoad_draw(St03PaletteLoad *this, Camera *camera) {
     u_long *ot = camera->ot.firstDrawn;
     u32 colors = (u32)this->palette.words;
-    St03PaletteUpload *load = ST03_PALETTE_LOADS;
+    const St03PaletteUpload *load = ST03_PALETTE_LOADS;
 
     do {
         DR_LOAD *prim = allocDrLoad(load->rect);
@@ -785,7 +935,8 @@ void St03Hit_apply(St03Hit *this, CollisionSphere *sum) {
  * moves the offset (St03Lift_moveOffset; St03LiftPart's St03LiftPart_moveOffset). */
 typedef struct St03LiftVtable {
     /* 0x00 */ EntityVtable entity;
-    /* 0x20 */ VtableEntry unk20; /* (this, stage) */
+    /* 0x20 */ VtableEntry moveOffset; /* (this, stage) */
+    /* 0x28 */ VtableEntry end;
 } St03LiftVtable;
 
 /* The sound of a lift or a block that stops against something. */
@@ -793,10 +944,10 @@ typedef struct St03LiftVtable {
 /* The sound of a bolt striking (St03BoltSource_tick). */
 #define ST03_SOUND_STRIKE 0x61
 
-extern St03LiftVtable ST03_LIFT_VTABLE;
+extern const St03LiftVtable ST03_LIFT_VTABLE;
 
 extern const VtableEntry ST03_LIFT_PART_HIT_VTABLE[];
-extern St03LiftVtable ST03_LIFT_PART_VTABLE;
+extern const St03LiftVtable ST03_LIFT_PART_VTABLE;
 
 /* Constructs an St03Lift for a node of a mesh scene and where it is, with no offset. */
 St03Lift *St03Lift_init(St03Lift *this, MeshScene *meshScene, s32 node, Vec3 *pos) {
@@ -842,10 +993,10 @@ static inline void meshSetPosition(Mesh *mesh, VECTOR *pos) {
 /* St03Lift's tick: runs the class's own method (0x20) with the stage, then puts the node's mesh at position
  * (no rotation) and translates it by offset. */
 void St03Lift_tick(St03Lift *this, StageShrine *stage) {
-    St03LiftVtable *vtable = (St03LiftVtable *)this->entity.vtable;
+    const St03LiftVtable *vtable = (const St03LiftVtable *)this->entity.vtable;
     Mesh *mesh;
 
-    vtable->unk20.func((u8 *)this + vtable->unk20.delta, stage);
+    vtable->moveOffset.func((u8 *)this + vtable->moveOffset.delta, stage);
     mesh = meshSceneGetMesh(this->meshScene, this->node);
     meshSetPosition(mesh, &this->position);
     matrixTranslate(&mesh->object.transform.local.m, this->offset.vx, this->offset.vy, this->offset.vz);
@@ -1049,11 +1200,75 @@ void St03Screen_tick(St03Screen *this) {
     this->frame++;
 }
 
-/* Not matched yet. St03Screen's draw: at the mesh's world matrix, a quad (ST03_SCREEN_CORNERS) textured with 0xC0 of
- * the shown frame buffer (getShownBufferRect), tinted by convertHsvToRgb of hue, saturation and value, over a black
- * one (buildPolyF4). */
-void St03Screen_draw(St03Screen *this, Camera *camera);
-INCLUDE_ASM("st03/nonmatchings/st03", St03Screen_draw);
+/* transformGetWorld of a scene object's transform, inline. The match depends on the parent being read through object
+ * and the rest through transform. */
+static inline MATRIX *st03_getWorldMatrix(SceneObject *object) {
+    Transform *transform = &object->transform;
+
+    if (transform->valid) {
+        return &transform->world;
+    }
+    if (object->transform.parent == NULL || object->transform.parent == transform) {
+        return copyMatrix(&transform->world, &transform->local.m);
+    }
+    transform->valid = 1;
+    return matrixMul(&transform->world, transformGetWorld(object->transform.parent), &transform->local.m);
+}
+
+/* The shape buildPolyF4 projects: four corners and a color. */
+typedef struct PolyF4Shape {
+    /* 0x00 */ u32 flags;
+    /* 0x04 */ const SVECTOR *corners[4];
+    /* 0x14 */ u32 color;
+} PolyF4Shape;
+
+/* St03Screen's draw: at the mesh's world matrix, a quad (ST03_SCREEN_CORNERS) textured with 0xC0 of the shown frame
+ * buffer (getShownBufferRect), tinted by convertHsvToRgb of hue, saturation and value, over a black one
+ * (buildPolyF4). */
+void St03Screen_draw(St03Screen *this, Camera *camera) {
+    MatrixWords m;
+    CVECTOR rgb;
+    PolyFT4Shape shape;
+    PolyF4Shape black;
+    MATRIX *matrix;
+    RECT *shown;
+    u_long *ot;
+    void *packet;
+    s32 depth;
+    s16 vramY;
+    u8 v;
+
+    matrix = st03_getWorldMatrix(&this->mesh->object);
+    m = *(MatrixWords *)matrix;
+    setModelMatrix(&m.m);
+    ot = camera->ot.slots;
+    depth = camera->zShift;
+    packet = PRIM_BUFFER_FREE;
+    shown = getShownBufferRect();
+    vramY = (shown->y + 0xFF) & ~0xFF;
+    v = (u8)shown->y + 0x3A;
+    convertHsvToRgb(&rgb, this->hue, this->saturation, this->value);
+    rgb.cd = 0;
+    shape.flags = 0;
+    shape.corners[0] = &ST03_SCREEN_CORNERS[0];
+    shape.corners[1] = &ST03_SCREEN_CORNERS[1];
+    shape.corners[2] = &ST03_SCREEN_CORNERS[2];
+    shape.corners[3] = &ST03_SCREEN_CORNERS[3];
+    shape.color = *(u32 *)&rgb;
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0xC0;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = v;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = v + 0x7C;
+    shape.tpage = getTPage(2, 0, 0x40, vramY);
+    packet = buildPolyFT4(&shape, packet, ot, depth);
+    black.flags = 0;
+    black.corners[0] = shape.corners[0];
+    black.corners[1] = shape.corners[1];
+    black.corners[2] = shape.corners[2];
+    black.corners[3] = shape.corners[3];
+    black.color = 0;
+    PRIM_BUFFER_FREE = buildPolyF4(&black, packet, ot, depth);
+}
 
 extern const EntityVtableData ST03_SPINNER_VTABLE;
 
@@ -1453,7 +1668,30 @@ void St03DropBlock_tick(St03DropBlock *this, StageShrine *stage) {
     this->ticks++;
 }
 
-INCLUDE_ASM("st03/nonmatchings/st03", St03DropBlock_checkRiders);
+/* The riders of the block: for each side, the fighter standing on the node's world matrix (Fighter_isStandingOn) gets
+ * its standFrames set to 20 and is kept in riders, else the slot is cleared; riddenFrames counts the ticks with a
+ * rider (returns whether there is one). */
+s32 St03DropBlock_checkRiders(St03DropBlock *this, StageShrine *stage) {
+    MATRIX *matrix = st03_getWorldMatrix(&this->mesh->object);
+    s32 i;
+
+    for (i = 0; i < 2; i++) {
+        Fighter *fighter = Fight_getFighter(&stage->base, i);
+
+        if (Fighter_isStandingOn(fighter, matrix)) {
+            this->standFrames[i] = 20;
+            this->riders[i] = fighter;
+        } else {
+            this->riders[i] = NULL;
+        }
+    }
+    if (this->riders[0] != NULL || this->riders[1] != NULL) {
+        this->riddenFrames++;
+        return 1;
+    }
+    this->riddenFrames = 0;
+    return 0;
+}
 
 void St03DropBlock_push(St03DropBlock *this, s32 speed);
 void St03DropBlock_spawnBurst(St03DropBlock *this);
@@ -1890,9 +2128,68 @@ void St03JitterLine_draw(St03JitterLine *this, Camera *camera) {
     }
 }
 
-/* Not matched yet. Draws the segment from point to the next one: a buildPolyGT4 band across it, as wide as width
- * scales, in the two points' colors. */
-INCLUDE_ASM("st03/nonmatchings/st03", St03JitterLine_drawSegment);
+/* Draws the segment from point to the next one: a buildPolyGT4 band across it, as wide as width scales, in the two
+ * points' colors, textured with the 16-pixel column of D_800D3A6C's entry unk100. The match depends on reading
+ * point[1] whole before subtracting point[0], on z0 and z1, and on the ordering table read between u and v. */
+void St03JitterLine_drawSegment(St03JitterLine *this, Camera *camera, VECTOR *point, u32 *color, s32 unk100) {
+    VECTOR delta;
+    SVECTOR corners[4];
+    PolyGT4Shape shape;
+    s32 length;
+    s32 x, y, z;
+    s16 dx, dy;
+    s16 z0, z1;
+    u_long *ot;
+    u8 u;
+    u8 v;
+
+    x = point[1].vx;
+    y = point[1].vy;
+    z = point[1].vz;
+    x -= point[0].vx;
+    y -= point[0].vy;
+    z -= point[0].vz;
+    delta.vx = x;
+    delta.vy = y;
+    delta.vz = z;
+    length = vecGetLength(&delta);
+    if (length == 0) {
+        return;
+    }
+    dx = (delta.vy * this->width) / length;
+    dy = -(delta.vx * this->width) / length;
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    shape.v0 = shape.v1 = 0;
+    corners[0].vx = point[0].vx - dx;
+    corners[0].vy = point[0].vy - dy;
+    z0 = point[0].vz;
+    corners[0].vz = z0;
+    corners[1].vx = point[0].vx + dx;
+    corners[1].vy = point[0].vy + dy;
+    corners[1].vz = z0;
+    corners[2].vx = point[1].vx - dx;
+    corners[2].vy = point[1].vy - dy;
+    z1 = point[1].vz;
+    corners[2].vz = z1;
+    corners[3].vx = point[1].vx + dx;
+    corners[3].vy = point[1].vy + dy;
+    corners[3].vz = z1;
+    u = D_800D3A6C[unk100][0];
+    ot = camera->ot.slots;
+    v = D_800D3A6C[unk100][2];
+    shape.u0 = shape.u2 = u;
+    shape.u1 = shape.u3 = u + 0xF;
+    shape.v2 = shape.v3 = v;
+    shape.colors[0] = shape.colors[1] = color[0];
+    shape.clut = 0x3FE0;
+    shape.colors[2] = shape.colors[3] = color[1];
+    shape.tpage = getTPage(0, 1, 512, 0);
+    shape.flags = SPRITE_SEMI_TRANS | 1;
+    PRIM_BUFFER_FREE = buildPolyGT4(&shape, PRIM_BUFFER_FREE, ot, camera->zShift);
+}
 
 /* Lays the targets out evenly from from to to, one per 128 units of length (3 to 8 of them); when their count
  * changes, the points jump straight to their targets. */
@@ -2190,13 +2487,19 @@ void St03Strike_tick(St03Strike *this, StageShrine *stage) {
     this->level = level;
 }
 
-/* Not matched yet. Loads the scratchpad's view matrix (SCRATCH_VIEW_MATRIX) into the GTE (gte_setMatrix) and draws
- * the four St03JitterLines of the entity from 0x18, 0x14C apart. A draft is 11 differences off, all in the
- * registers of the eight loads: the game has the matrix address in $a3 and the temporaries in $a2, $a1, $v1 and
- * $v0, GCC puts it in $v0. It matches with the address in a register variable pinned to $a3, which the project
- * does not allow (tools/hacks.py); the temporaries' declaration order does not give it. */
-void St03Strike_draw(St03Strike *this, Camera *camera);
-INCLUDE_ASM("st03/nonmatchings/st03", St03Strike_draw);
+/* St03Strike's draw: loads the scratchpad's view matrix (SCRATCH_VIEW_MATRIX) into the GTE and draws the four
+ * St03JitterLines. */
+void St03Strike_draw(St03Strike *this, Camera *camera) {
+    St03JitterLine *line;
+    s32 i;
+
+    gte_loadRotTransTempA1(SCRATCH_VIEW_MATRIX);
+    line = this->lines;
+    for (i = 3; i >= 0; i--) {
+        St03JitterLine_draw(line, camera);
+        line++;
+    }
+}
 
 extern const EntityVtableData ST03_PILLAR_VTABLE;
 
@@ -2322,8 +2625,70 @@ void St03Pillar_tick(St03Pillar *this, StageShrine *stage) {
     }
 }
 
-void St03Pillar_draw(St03Pillar *this, Camera *camera);
-INCLUDE_ASM("st03/nonmatchings/st03", St03Pillar_draw);
+/* An empty asm with no operands: GCC 2.95 moves no instruction across it, so the camera's two loads stay before the
+ * position's. */
+#define cseBarrier() __asm__ volatile("" : :)
+
+/* St03Pillar's draw: at the position, a semi-transparent quad 0x2C0 high and twice life wide, with frame's 16-pixel
+ * column of the picture (CLUT 0x3FE0); its color flickers between two tints as the timer runs out. The match depends
+ * on cseBarrier, on x read through this and y and z through position, and on the shape's fields in this order. */
+void St03Pillar_draw(St03Pillar *this, Camera *camera) {
+    MatrixWords m;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    MATRIX *matrix;
+    VECTOR *position;
+    u_long *ot;
+    s32 zShift;
+    s32 x, y, z;
+    u32 level;
+    u32 color;
+    u8 u;
+
+    gte_loadRotTransTempA2(SCRATCH_VIEW_MATRIX);
+    matrix = &m.m;
+    position = &this->position;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    cseBarrier();
+    x = this->position.vx;
+    y = position->vy;
+    z = position->vz;
+    m.words[0] = ONE;
+    m.words[1] = 0;
+    m.words[2] = ONE;
+    m.words[3] = 0;
+    m.words[4] = ONE;
+    m.m.t[0] = x;
+    m.m.t[1] = y;
+    m.m.t[2] = z;
+    setModelMatrix(matrix);
+    corners[0].vy = corners[1].vy = -0x2C0;
+    corners[2].vy = corners[3].vy = 0;
+    corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = 0;
+    corners[0].vx = corners[2].vx = -this->life;
+    corners[1].vx = corners[3].vx = this->life;
+    level = this->timer * 2;
+    if (level & 2) {
+        color = (level + 0x7F) | ((level >> 1) << 8) | (level << 16);
+    } else {
+        color = (level >> 1) | (level << 8) | ((level + 0x7F) << 16);
+    }
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    shape.color = color;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0x3F;
+    shape.clut = 0x3FE0;
+    shape.tpage = getTPage(0, 1, 512, 0);
+    shape.flags = SPRITE_SEMI_TRANS | 1;
+    u = this->frame << 4;
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = u;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = u + 0xF;
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, ot, zShift);
+}
 
 extern const EntityVtableData ST03_HIT_EFFECT_VTABLE;
 
@@ -2432,12 +2797,12 @@ typedef struct Unk800D8374 {
     /* 0x118 */ Vec3 unk118;
 } Unk800D8374;
 
-extern EntityVtable D_800D3ABC;
+extern const EntityVtableData D_800D3ABC;
 
 /* Constructs an entity of the class of virtual table D_800D3ABC: 0x114 0x200, the vector at 0x118 zero. */
 Unk800D8374 *func_800D8374(Unk800D8374 *this) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_800D3ABC;
+    this->entity.vtable = &D_800D3ABC.entries;
     this->unk114 = 0x200;
     this->unk118.vx = 0;
     this->unk118.vy = 0;
@@ -2465,7 +2830,74 @@ void func_800D83C0(Unk800D8374 *this, StageShrine *stage) {
     this->unk118.vz++;
 }
 
-INCLUDE_ASM("st03/nonmatchings/st03", func_800D849C);
+/* Unk800D8374's draw: an 8 by 6 grid of grey quads, each cell coloured by the four colours around it in colors,
+ * a row at a time at x -0x1800 stepping 0x600 and z -0xC00 stepping 0x400, while its center (D_800D3AA8 moved
+ * 0x600 in x a row) is visible; the 0x3F square picture at (u, v) of the 4-bit texture page at x 512 and the
+ * CLUT at (0x3FE1). The match depends on z stepped in the inner loop's increment with column. */
+void func_800D849C(Unk800D8374 *this, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    MatrixWords m;
+    SVECTOR corners[4];
+    PolyGT4Shape shape;
+    VECTOR center;
+    u_long *ot;
+    s32 zShift;
+    s32 row;
+    s32 column;
+    s32 x;
+    s32 z;
+    void *packet;
+    u8 u;
+    u8 v;
+
+    packet = PRIM_BUFFER_FREE;
+    m.words[0] = 0x1000;
+    m.words[1] = 0;
+    m.words[2] = 0x1000;
+    m.words[3] = 0;
+    m.words[4] = 0x1000;
+    m.m.t[0] = 0x80;
+    m.m.t[1] = 0x100;
+    m.m.t[2] = 0x580;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    setModelMatrix(&m.m);
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    corners[0].vy = corners[1].vy = corners[2].vy = corners[3].vy = 0;
+    shape.flags = 0;
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    shape.clut = 0x3FE1;
+    shape.tpage = 0x28;
+    u = 0x80 | ((this->unk118.vx >> 11) & 0x3F);
+    v = 0x80 | ((this->unk118.vy >> 10) & 0x3F);
+    shape.u0 = shape.u2 = u;
+    shape.u1 = shape.u3 = u + 0x3F;
+    shape.v0 = shape.v1 = v;
+    shape.v2 = shape.v3 = v + 0x3F;
+    center = D_800D3AA8.center;
+    x = -0x1800;
+    for (row = 0; row < 8; row++) {
+        center.vx += 0x600;
+        if (cameraIsSphereVisible(camera, &center, 0x600)) {
+            z = -0xC00;
+            for (column = 0; column < 6; column++, z += 0x400) {
+                corners[0].vx = corners[2].vx = x;
+                corners[1].vx = corners[3].vx = x + 0x600;
+                corners[0].vz = corners[1].vz = z;
+                corners[2].vz = corners[3].vz = z + 0x400;
+                shape.colors[0] = this->colors[row][column];
+                shape.colors[1] = this->colors[row + 1][column];
+                shape.colors[2] = this->colors[row][column + 1];
+                shape.colors[3] = this->colors[row + 1][column + 1];
+                packet = buildPolyGT4(&shape, packet, ot, zShift);
+            }
+        }
+        x += 0x600;
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* The stage's destructor: the group, the sprite, unlinks its collision link, then Fight's destructor. */
 void StageShrine_destroy(StageShrine *this, s32 flags) {
@@ -2692,7 +3124,18 @@ void func_800D8DF4(Entity *this, s32 flags) {
 }
 
 /* the virtual tables, then the item spawner's points */
-INCLUDE_RODATA("st03/nonmatchings/st03", D_800D3ABC);
+
+/* The grid entity's virtual table, installed by func_800D8374. */
+const EntityVtableData D_800D3ABC VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, func_800D83C0),
+        VTABLE_ENTRY(0, func_800D849C),
+        VTABLE_ENTRY(0, func_800D8DF4),
+    },
+    VTABLE_END,
+};
+
 const EntityVtableData ST03_HIT_EFFECT_VTABLE VTABLE_ALIGN = {
     {
         VTABLE_START(0),
@@ -2799,8 +3242,31 @@ const VtableEntry ST03_LIFT_PART_HIT_VTABLE[] VTABLE_ALIGN = {
     VTABLE_ENTRY(-0x40, St03LiftPart_destroy),
     VTABLE_END,
 };
-INCLUDE_RODATA("st03/nonmatchings/st03", ST03_LIFT_PART_VTABLE);
-INCLUDE_RODATA("st03/nonmatchings/st03", ST03_LIFT_VTABLE);
+
+/* The lift part's virtual table with its own destructor and offset motion. */
+const St03LiftVtable ST03_LIFT_PART_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St03Lift_tick),
+        VTABLE_ENTRY(0, entityDraw),
+        VTABLE_ENTRY(0, St03LiftPart_destroy),
+    },
+    VTABLE_ENTRY(0, St03LiftPart_moveOffset),
+    VTABLE_END,
+};
+
+/* The base lift's virtual table, including its offset motion. */
+const St03LiftVtable ST03_LIFT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St03Lift_tick),
+        VTABLE_ENTRY(0, entityDraw),
+        VTABLE_ENTRY(0, St03Lift_destroy),
+    },
+    VTABLE_ENTRY(0, St03Lift_moveOffset),
+    VTABLE_END,
+};
+
 const VtableEntry ST03_HIT_VTABLE[] VTABLE_ALIGN = {
     VTABLE_START(0),
     VTABLE_ENTRY(0, St03Hit_apply),

@@ -69,17 +69,26 @@ s32 vecGetLengthSquared16(VECTOR *v) {
     return xx + yy + zz;
 }
 
-/*
- * Sets out to the point t (4.12 fixed point) of the way from a to b, from
- * 64-bit products. Compiled C, not handwritten: GCC's split 64-bit shifts are
- * there, dead high words included. The C computing the six products in
- * locals before storing comes out in other registers: the original moves t
- * from a3 to v0 first and needs only s0. GCC 2.95.2 keeps t in a3, the
- * register local-alloc suggests for its copy, so the a.x product can't use
- * a2/a3 and an s1 is saved (64 lines differ at best). No source found that
- * drops the suggestion.
- */
-INCLUDE_ASM("main/nonmatchings/math/vector", vecLerp);
+/* Sets out to the point t (4.12 fixed point) of the way from a to b, and
+ * returns out. The match depends on x, y, z and t being changed in place. */
+VECTOR *vecLerp(VECTOR *out, VECTOR *a, VECTOR *b, s32 t) {
+    s32 x, y, z;
+    s32 bx = mul12(b->vx, t);
+    s32 by = mul12(b->vy, t);
+    s32 bz = mul12(b->vz, t);
+
+    t = ONE - t;
+    x = a->vx;
+    y = a->vy;
+    z = a->vz;
+    x = mul12(x, t) + bx;
+    y = mul12(y, t) + by;
+    z = mul12(z, t) + bz;
+    out->vx = x;
+    out->vy = y;
+    out->vz = z;
+    return out;
+}
 
 /* Returns the dot product of a and b. */
 s32 vecDot(VECTOR *a, VECTOR *b) {

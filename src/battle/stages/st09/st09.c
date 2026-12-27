@@ -2,12 +2,16 @@
 #include <abs.h>
 #include "engine/task/entity.h"
 #include "battle/game.h"
+#include "gte.h"
 #include "battle/game_classes.h"
 #include "battle/stage_objects.h"
 #include "engine/gfx/camera.h"
+#include "engine/math/block_copy.h"
 #include "engine/gfx/look_at.h"
 #include "engine/gfx/mesh_scene.h"
 #include "engine/gfx/ordering_table.h"
+#include "engine/gfx/prim/build_line_g2.h"
+#include "engine/gfx/prim_buffer.h"
 #include "engine/gfx/scene_graph.h"
 #include "engine/lib/list.h"
 #include "engine/pad/pad.h"
@@ -33,6 +37,7 @@ enum { JEWEL_HUNT_CHARGE, JEWEL_HUNT_RIGHT, JEWEL_HUNT_LEFT, JEWEL_HUNT_WAIT };
 BonusThrower *BonusThrower_init(BonusThrower *this, Fight *owner, s32 side);
 void BonusThrower_place(BonusThrower *this);
 void BonusThrower_throw(BonusThrower *this);
+BonusLandingMark *BonusLandingMark_init(BonusLandingMark *this, Fight *owner, Vec3 *pos);
 
 /* the virtual tables the functions below install, and the data they read */
 extern const EntityVtableData BONUS_LANDING_MARK_VTABLE;
@@ -495,7 +500,6 @@ void st09_createThrowers(Fight *this) {
     }
 }
 
-
 /* vector_ops.c's vecClear, inlined: the match depends on clearing through a pointer. */
 static inline VECTOR *clearVector(VECTOR *v) {
     v->vx = 0;
@@ -690,11 +694,106 @@ void St09Throw_destroy(Entity *this, s32 flags) {
     }
 }
 
-void St09Throw_tick(St09Throw *this);
-INCLUDE_ASM("st09/nonmatchings/st09", St09Throw_tick);
+/* Copies a position into a matrix's translation t, the three words read before any is stored. */
+static inline void setTranslation(long *t, Vec3 *position) {
+    s32 x = position->vx;
+    s32 y = position->vy;
+    s32 z = position->vz;
 
-void St09Throw_draw(St09Throw *this, Camera *camera);
-INCLUDE_ASM("st09/nonmatchings/st09", St09Throw_draw);
+    t[0] = x;
+    t[1] = y;
+    t[2] = z;
+}
+
+/* St09Throw's tick: the force gains gravity, the velocity moves it, the position follows and is recorded in the
+ * stage's throwPositions; once it has landed, a BonusLandingMark is left there and it deletes itself. */
+static inline void storeThrowPosition(VECTOR *dst, s32 vx, s32 vy, s32 vz) {
+    dst->vx = vx;
+    dst->vy = vy;
+    dst->vz = vz;
+}
+
+void St09Throw_tick(St09Throw *this) {
+    Vec3 move;
+    Vec3 *position;
+
+    this->force.vy += 0x71C;
+    integrateForce(&move, &this->velocity, &this->force, 0x10000);
+    this->force.vx = 0;
+    this->force.vy = 0;
+    this->force.vz = 0;
+    this->unk50 = 0;
+    {
+        s32 vx = this->position.vx + (move.vx >> 8);
+        s32 vy = this->position.vy + (move.vy >> 8);
+        s32 vz = this->position.vz + (move.vz >> 8);
+
+        this->position.vx = vx;
+        this->position.vy = vy;
+        this->position.vz = vz;
+        storeThrowPosition(&this->stage->throwPositions[this->side][this->slot], vx, vy, vz);
+    }
+    position = &this->position;
+    if (this->position.vy > 0) {
+        clearVector(&this->stage->throwPositions[this->side][this->slot]);
+        entityAddSibling(&this->entity, NEW_ENTITY(0x50, BonusLandingMark_init, (Fight *)this->stage, position));
+        if (this != NULL) {
+            (&this->entity)->vtable->destroy.func((u8 *)&this->entity + (&this->entity)->vtable->destroy.delta,
+                                                  DESTROY_DELETE);
+        }
+    } else {
+        this->force.vx = 0;
+        this->force.vy = 0;
+        this->force.vz = 0;
+        this->unk50 = 0;
+        this->ticks++;
+    }
+}
+
+/* St09Throw's draw: its square, scaled by the thrower's charge, in the camera's view, the brighter of two
+ * semi-transparent passes first. */
+void St09Throw_draw(St09Throw *this, Camera *camera) {
+    MatrixWords m;
+    PolyFT4Shape shape;
+    u32 shade;
+    s32 scale;
+
+    UV_BYTES(shape.uv1)[0] = 0x3F;
+    UV_BYTES(shape.uv2)[1] = 0x3F;
+    UV_BYTES(shape.uv3)[0] = 0x3F;
+    UV_BYTES(shape.uv3)[1] = 0x3F;
+    shape.corners[0] = &this->corners[0];
+    shape.corners[1] = &this->corners[1];
+    shape.corners[2] = &this->corners[2];
+    shape.flags = 0;
+    UV_BYTES(shape.uv0)[0] = 0;
+    UV_BYTES(shape.uv0)[1] = 0;
+    UV_BYTES(shape.uv1)[1] = 0;
+    UV_BYTES(shape.uv2)[0] = 0;
+    shape.corners[3] = &this->corners[3];
+    scale = this->scale;
+    shade = (scale * 0x800 / 0x17E8) >> 4;
+    m.words[5] = 0;
+    m.words[6] = 0;
+    m.words[7] = 0;
+    m.words[1] = 0;
+    m.words[3] = 0;
+    m.words[0] = (u16)scale;
+    m.words[2] = (u16)scale;
+    m.words[4] = (u16)scale;
+    setTranslation(m.m.t, &this->position);
+    setModelMatrix(&m.m);
+    shape.color = shade | ((0x40 - (shade >> 1)) << 8) | ((0x80 - shade) << 16);
+    shape.tpage = 0x2A;
+    shape.clut = 0x3E28;
+    shape.flags = (shape.flags & ~3) | 9;
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift);
+    shape.color = 0x606060;
+    shape.tpage = 0x4A;
+    shape.clut = 0x3E68;
+    shape.flags = (shape.flags & ~3) | 0xA;
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift);
+}
 
 /* Constructs the BonusThrower of side for owner: the corners of a 128 by 128 square, then BonusThrower_place. */
 BonusThrower *BonusThrower_init(BonusThrower *this, Fight *owner, s32 side) {
@@ -778,9 +877,63 @@ void BonusThrower_throw(BonusThrower *this) {
 /* read by BonusThrower_place (fourth word 0x1000) */
 const VECTOR D_800D38F0 = { 0, -0x40, 0xC8, 0x1000 };
 
-INCLUDE_ASM("st09/nonmatchings/st09", BonusThrower_place);
+/* transformGetWorld of a scene object's transform, inline. The match depends on the parent being read through object
+ * and the rest through transform. */
+static inline MATRIX *getWorldMatrix(SceneObject *object) {
+    Transform *transform = &object->transform;
 
-INCLUDE_ASM("st09/nonmatchings/st09", BonusThrower_draw);
+    if (transform->valid) {
+        return &transform->world;
+    }
+    if (object->transform.parent == NULL || object->transform.parent == transform) {
+        return copyMatrix(&transform->world, &transform->local.m);
+    }
+    transform->valid = 1;
+    return matrixMul(&transform->world, transformGetWorld(object->transform.parent), &transform->local.m);
+}
+
+/* BonusThrower's place: at the world position of its side's fighter's model, by D_800D38F0. */
+void BonusThrower_place(BonusThrower *this) {
+    Fighter *fighter = Fight_getFighter(this->owner, this->side);
+    MATRIX m = *getWorldMatrix((SceneObject *)fighter->model);
+
+    matrixTransformVec(&m, (VECTOR *)&this->position, &D_800D38F0);
+}
+
+/* BonusThrower's draw: its square, scaled, in the camera's view, in two semi-transparent passes. */
+void BonusThrower_draw(BonusThrower *this, Camera *camera) {
+    MatrixWords m;
+    PolyFT4Shape shape;
+    u32 shade;
+
+    copy32BytesLocalDstFirst(&m.m, &camera->view->rotation);
+    matrixScale(&m.m, this->scale, this->scale, this->scale);
+    setTranslation(m.m.t, &this->position);
+    setModelMatrix(&m.m);
+    UV_BYTES(shape.uv0)[0] = 0;
+    UV_BYTES(shape.uv0)[1] = 0;
+    UV_BYTES(shape.uv1)[0] = 0x3F;
+    UV_BYTES(shape.uv1)[1] = 0;
+    UV_BYTES(shape.uv2)[0] = 0;
+    UV_BYTES(shape.uv2)[1] = 0x3F;
+    UV_BYTES(shape.uv3)[0] = 0x3F;
+    UV_BYTES(shape.uv3)[1] = 0x3F;
+    shape.corners[0] = &this->corners[0];
+    shade = (this->scale * 0x800 / 0x17E8) >> 4;
+    shape.corners[1] = &this->corners[1];
+    shape.corners[2] = &this->corners[2];
+    shape.corners[3] = &this->corners[3];
+    shape.color = shade | ((0x40 - (shade >> 1)) << 8) | ((0x80 - shade) << 16);
+    shape.tpage = 0x2A;
+    shape.clut = 0x3E28;
+    shape.flags = 9;
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift + 1);
+    shape.color = 0x606060;
+    shape.tpage = 0x4A;
+    shape.clut = 0x3E68;
+    shape.flags = (shape.flags & ~3) | 0xA;
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift + 1);
+}
 
 /* 24 octagonal rings (St09Rings_init, virtual table ST09_RINGS_VTABLE) that slide along y, even ones from -0x4C4
  * to -0x2C3 and odd ones from -0x40 to -0x240, fading as they go; each is drawn as eight quads between
@@ -831,7 +984,6 @@ void St09Rings_destroy(Entity *this, s32 flags) {
         entityOperatorDelete(this);
     }
 }
-
 
 /* St09Rings's tick: every 4 frames two more rings move; each speeds up, its brightness falling
  * with the distance from its start, and starts again from there at the end of its way. */
@@ -903,12 +1055,61 @@ SVECTOR ST09_RING_BOTTOM_POINTS[8] = {
 /* The arena's two collision lines, built by StageJewelHunt_init from ST09_TERRAIN_LINE_ENDS. */
 TerrainLine ST09_TERRAIN_LINES[2] = { { 0 } };
 
-/* Not matched yet. Draws each moving ring at its position, grey at its brightness: eight textured quads
- * (buildPolyFT4) between the octagons of ST09_RING_TOP_POINTS and ST09_RING_BOTTOM_POINTS. */
-void St09Rings_draw(St09Rings *this, Camera *camera);
-INCLUDE_ASM("st09/nonmatchings/st09", St09Rings_draw);
+/* Draws each moving ring at its position, grey at its brightness: eight textured quads (buildPolyFT4) between the
+ * octagons of ST09_RING_TOP_POINTS and ST09_RING_BOTTOM_POINTS. The match depends on the camera argument being
+ * cast from s32 (alias set 0 gives the init its order) and on ot/zs being scalar locals spilled to the stack. */
+void St09Rings_draw(St09Rings *this, s32 arg) {
+    Camera *camera = (Camera *)arg;
+    MatrixWords m;
+    PolyFT4Shape shape;
+    s32 i;
+    s32 j;
+    u_long *ot;
+    s32 zs;
+    u8 *packet;
 
-INCLUDE_ASM("st09/nonmatchings/st09", St09Jewel_init);
+    {
+        MATRIX *viewMatrix = SCRATCH_VIEW_MATRIX;
+
+        gte_loadRotTransKeepA1A3(viewMatrix);
+    }
+    ot = camera->ot.slots;
+    zs = camera->zShift;
+    UV_BYTES(shape.uv0)[0] = 0x18;
+    UV_BYTES(shape.uv1)[0] = 0x27;
+    UV_BYTES(shape.uv2)[1] = 0x8B;
+    UV_BYTES(shape.uv0)[1] = 0x80;
+    UV_BYTES(shape.uv3)[1] = 0x8B;
+    UV_BYTES(shape.uv1)[1] = 0x80;
+    UV_BYTES(shape.uv3)[0] = 0x27;
+    UV_BYTES(shape.uv2)[0] = 0x18;
+    shape.tpage = 0x6C;
+    shape.clut = 0x3CB0;
+    shape.flags = 0xB;
+    packet = PRIM_BUFFER_FREE;
+    for (i = 0; i < this->count; i++) {
+        u8 brightness = this->brightness[i];
+        m.words[0] = 0x1000;
+        m.words[1] = 0;
+        m.words[2] = 0x1000;
+        m.words[3] = 0;
+        m.words[4] = 0x1000;
+        m.words[5] = 0;
+        m.words[6] = 0;
+        m.words[7] = 0;
+        shape.color = brightness | (brightness << 8) | (brightness << 16);
+        setTranslation(m.m.t, (Vec3 *)&this->position[i]);
+        setModelMatrix(&m.m);
+        for (j = 0; j < 8; j++) {
+            shape.corners[0] = &ST09_RING_TOP_POINTS[j];
+            shape.corners[1] = &ST09_RING_TOP_POINTS[(j + 1) & 7];
+            shape.corners[2] = &ST09_RING_TOP_POINTS[j + 8];
+            shape.corners[3] = &ST09_RING_BOTTOM_POINTS[(j + 1) & 7];
+            packet = buildPolyFT4(&shape, packet, ot, zs);
+        }
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* A jewel of the hunt (St09Jewel_init, virtual table ST09_JEWEL_VTABLE, 0x4C bytes), which st09_spawnJewel adds
  * every 16 frames: a mesh of its kind's node of the scene that grows in turning about y; kind 1 crosses the arena,
@@ -927,7 +1128,7 @@ typedef struct St09Jewel {
     /* 0x3C */ s16 speed; /* kind 1: x step / 8, from the left 1 to 8, from the right 1 - (0 to 7); else 0 */
     /* 0x3E */ u8 unk3E[0x40 - 0x3E];
     /* 0x40 */ s32 scale; /* eased up to 0x1000 while it comes, down while it goes */
-    /* 0x44 */ s16 state; /* St09JewelState */
+    /* 0x44 */ u16 state; /* St09JewelState */
     /* 0x46 */ s16 unk46;
     /* 0x48 */ u8 unk48[0x4C - 0x48];
 } St09Jewel;
@@ -940,6 +1141,68 @@ typedef enum St09JewelState {
 } St09JewelState;
 
 extern const EntityVtableData ST09_JEWEL_VTABLE;
+
+MATRIX *St09Jewel_getLocalMatrix(St09Jewel *this);
+void St09Jewel_setLocalMatrix(St09Jewel *this, MATRIX *local);
+s32 St09Jewel_testHit(St09Jewel *this);
+
+/* St09Jewel's constructor: the jewel of kind at vec, its cell of the stage's jewelCounts counted in (kinds other
+ * than 1), and its mesh the kind's node of the scene, added to the stage's group of the kind. */
+St09Jewel *St09Jewel_init(St09Jewel *this, StageJewelHunt *stage, MeshScene *scene, Vec3 *vec, u16 kind) {
+    entityInit(&this->entity, 0);
+    this->entity.vtable = &ST09_JEWEL_VTABLE.entries;
+    this->scene = scene;
+    this->stage = stage;
+    this->kind = kind;
+    {
+        s32 x = vec->vx;
+        s32 y = vec->vy;
+        s32 z = vec->vz;
+
+        this->position.vx = x;
+        this->position.vy = y;
+        this->position.vz = z;
+    }
+    if (kind == 1) {
+        s32 speed;
+
+        if (vec->vx < 0) {
+            speed = Fight_random(&stage->base.base) & 7;
+        } else {
+            speed = -(Fight_random(&stage->base.base) & 7);
+        }
+        this->speed = speed + 1;
+    } else {
+        this->speed = 0;
+    }
+    this->scale = 0;
+    this->state = JEWEL_SHOWN;
+    this->unk46 = 0;
+    this->angle = 0;
+    if (this->kind != 1) {
+        this->column = (vec->vx + 0x480) >> 8;
+        this->row = (vec->vy + 0x480) >> 8;
+        this->stage->jewelCounts[this->column][this->row]++;
+    }
+    this->mesh = meshInit(operatorNew(0xB8), meshSceneRelocateNodeTmd(this->scene, ST09_KIND_NODES[this->kind]), 0);
+    groupAddChild(&this->stage->groups[(s16)kind], &this->mesh->object);
+    {
+        MatrixWords m;
+
+        copy32BytesFixedBarrier(&m.m, St09Jewel_getLocalMatrix(this));
+        m.words[5] = 0;
+        m.words[6] = 0;
+        m.words[7] = 0;
+        m.words[0] = 0;
+        m.words[1] = 0;
+        m.words[2] = 0;
+        m.words[3] = 0;
+        m.words[4] = 0;
+        setTranslation(m.m.t, &this->position);
+        St09Jewel_setLocalMatrix(this, &m.m);
+    }
+    return this;
+}
 
 /* Deletes a scene object through its virtual destructor (engine scene_graph.c's inline). */
 static inline void sceneObjectDelete(SceneObject *object) {
@@ -963,26 +1226,166 @@ void St09Jewel_destroy(St09Jewel *this, s32 flags) {
     }
 }
 
-/* Not matched yet. St09Jewel's tick: kind 1 moves by its speed; JEWEL_SHOWN eases scale to 0x1000 and goes once
- * hit (St09Jewel_testHit) or, kind 1, past x 0x500; JEWEL_GOING shrinks it; JEWEL_GONE takes it out of liveJewels and
+/* St09Jewel's tick: kind 1 moves by its speed; JEWEL_SHOWN eases scale to 0x1000 and goes once hit
+ * (St09Jewel_testHit) or, kind 1, past x 0x500; JEWEL_GOING shrinks it; JEWEL_GONE takes it out of liveJewels and
  * deletes it; then its mesh's matrix is scale and angle about y (matrixRotateY, St09Jewel_setLocalMatrix). */
-void St09Jewel_tick(St09Jewel *this);
-INCLUDE_ASM("st09/nonmatchings/st09", St09Jewel_tick);
+void St09Jewel_tick(St09Jewel *this) {
+    s32 hit;
 
-/* Not matched yet. Once grown (scale 0xD00), whether a throw of either side (throwPositions) is within 0x80: then a
+    if (this->kind == 1 && this->state == JEWEL_SHOWN) {
+        this->position.vx += this->speed << 3;
+    }
+    switch (this->state) {
+    case JEWEL_SHOWN:
+        this->scale += (0x1004 - this->scale) >> 2;
+        if (this->scale >= 0x1001) {
+            this->scale = 0x1000;
+        }
+        hit = 0;
+        if (this->kind == 1) {
+            if (this->speed < 0) {
+                hit = this->position.vx < -0x500;
+            } else if (this->position.vx >= 0x501) {
+                hit = 1;
+            }
+        }
+        if (St09Jewel_testHit(this)) {
+            hit = 1;
+        }
+        if (hit == 0) {
+            break;
+        }
+        this->state++;
+    case JEWEL_GOING:
+        this->scale += (0 - this->scale) >> 2;
+        if (this->scale < 5) {
+            this->scale = 0;
+            this->state++;
+        } else {
+            break;
+        }
+    case JEWEL_GONE:
+        this->stage->liveJewels--;
+        if (this != NULL) {
+            (&this->entity)->vtable->destroy.func((u8 *)&this->entity + (&this->entity)->vtable->destroy.delta,
+                                                  DESTROY_DELETE);
+        }
+        return;
+    }
+    {
+        MatrixWords m;
+        MATRIX *matrix;
+        u16 angle;
+        u16 scale;
+
+        copy32BytesFixedBarrier(&m.m, St09Jewel_getLocalMatrix(this));
+        m.words[5] = 0;
+        m.words[6] = 0;
+        m.words[7] = 0;
+        m.words[1] = 0;
+        m.words[3] = 0;
+        angle = this->angle;
+        scale = this->scale;
+        m.words[0] = scale;
+        m.words[2] = scale;
+        m.words[4] = scale;
+        matrix = &m.m;
+        matrixRotateY(matrix, angle << 6);
+        m.m.t[0] = this->position.vx;
+        m.m.t[1] = this->position.vy;
+        m.m.t[2] = this->position.vz;
+        St09Jewel_setLocalMatrix(this, matrix);
+        this->angle++;
+    }
+}
+
+/* Once grown (scale 0xD00), whether a throw of either side (throwPositions) is within 0x80: then a
  * BonusLandingMark at the jewel, the side's score up by the kind (0: 100, 1: 500, 2: 200), throwHits set and sounds
- * 0x800C and 0x72; returns 1, else 0. */
-INCLUDE_ASM("st09/nonmatchings/st09", St09Jewel_testHit);
+ * 0x800C and 0x72; returns 1, else 0. The match depends on the two copies reading their three words before storing
+ * any (as vecCopy and vecSub) and on the slot's offset added after the side's. */
+s32 St09Jewel_testHit(St09Jewel *this) {
+    s32 side;
+    s32 slot;
+
+    if (this->scale < 0xD00) {
+        return 0;
+    }
+    for (side = 0; side < 2; side++) {
+        for (slot = 0; slot < 30; slot++) {
+            Vec3 position;
+            Vec3 diff;
+            VECTOR *throwPos = (VECTOR *)(slot * 0x10 + (side * 0x1E0 + (u32)this->stage));
+
+            throwPos = (VECTOR *)((u8 *)throwPos + 0x1044);
+            {
+                s32 x = throwPos->vx;
+                s32 y = throwPos->vy;
+                s32 z = throwPos->vz;
+
+                position.vx = x;
+                position.vy = y;
+                position.vz = z;
+            }
+            if (position.vx == 0 && position.vy == 0) {
+                continue;
+            }
+            {
+                Vec3 *pos = &this->position;
+                s32 x = this->position.vx;
+                s32 y = this->position.vy;
+                s32 z = this->position.vz;
+
+                x -= position.vx;
+                y -= position.vy;
+                z -= position.vz;
+                diff.vx = x;
+                diff.vy = y;
+                diff.vz = z;
+                if (vecGetLength((VECTOR *)&diff) < 0x80) {
+                    entityAddSibling(&this->entity,
+                                     NEW_ENTITY(0x50, BonusLandingMark_init, (Fight *)this->stage, pos));
+                    switch (this->kind) {
+                    case 0:
+                        this->stage->base.scores[side] += 0x64;
+                        break;
+                    case 1:
+                        this->stage->base.scores[side] += 0x1F4;
+                        break;
+                    case 2:
+                        this->stage->base.scores[side] += 0xC8;
+                        break;
+                    }
+                    if (this->stage->throwHits[side][slot] == 0) {
+                        this->stage->throwHits[side][slot] = 1;
+                    }
+                    soundControlPlaySound(&SOUND_CONTROL, 0x800C, 0);
+                    soundControlPlaySound(&SOUND_CONTROL, 0x72, 0);
+                    return 1;
+                }
+            }
+        }
+    }
+    return 0;
+}
 
 /* Returns its mesh's local matrix. */
 MATRIX *St09Jewel_getLocalMatrix(St09Jewel *this) {
     return &this->mesh->object.transform.local.m;
 }
 
-/* Not matched yet. Sets its mesh's local matrix: clears the transform's valid word (when it has a mesh) and copies
- * the MATRIX (32 bytes) as two block moves of four loads then four stores, which GCC 2.95.2 does not emit (see
+/* Sets its mesh's local matrix: clears the transform's valid word (when it has a mesh) and copies the MATRIX
+ * (32 bytes) as two block moves of four loads then four stores, which GCC 2.95.2 does not emit (see
  * engine/gfx/camera.c). func_800D6CA0 of st01 has the same body. */
-INCLUDE_ASM("st09/nonmatchings/st09", St09Jewel_setLocalMatrix);
+void St09Jewel_setLocalMatrix(St09Jewel *this, MATRIX *local) {
+    Mesh *mesh = this->mesh;
+    Transform *transform = NULL;
+
+    if (mesh != NULL) {
+        transform = &mesh->object.transform;
+    }
+    transform->valid = 0;
+    copy32BytesFixedLow(&transform->local, local);
+}
 
 /* Constructs a BonusLandingMark of owner at pos: a 512 by 512 square. */
 BonusLandingMark *BonusLandingMark_init(BonusLandingMark *this, Fight *owner, Vec3 *pos) {
@@ -1024,7 +1427,53 @@ void BonusLandingMark_tick(BonusLandingMark *this, s32 arg) {
     }
 }
 
-INCLUDE_ASM("st09/nonmatchings/st09", BonusLandingMark_draw);
+/* BonusLandingMark's draw: its 512 by 512 square, flat in the world, its texture cell chosen by its frame, in two
+ * semi-transparent passes. */
+void BonusLandingMark_draw(BonusLandingMark *this, Camera *camera) {
+    MatrixWords m;
+    PolyFT4Shape shape;
+    u16 frame;
+    u8 u;
+    u8 v;
+
+    shape.flags = 0;
+    shape.clut = 0x3FE8;
+    shape.corners[0] = &this->corners[0];
+    shape.corners[1] = &this->corners[1];
+    shape.corners[2] = &this->corners[2];
+    shape.corners[3] = &this->corners[3];
+    frame = this->frame;
+    m.words[0] = 0x1000;
+    m.words[1] = 0;
+    m.words[2] = 0x1000;
+    m.words[3] = 0;
+    m.words[4] = 0x1000;
+    m.words[5] = 0;
+    m.words[6] = 0;
+    m.words[7] = 0;
+    u = (frame & 3) << 6;
+    v = ((frame >> 2) & 3) << 6;
+    UV_BYTES(shape.uv0)[0] = u;
+    UV_BYTES(shape.uv0)[1] = v;
+    UV_BYTES(shape.uv1)[0] = u + 0x3F;
+    UV_BYTES(shape.uv1)[1] = v;
+    UV_BYTES(shape.uv2)[0] = u;
+    UV_BYTES(shape.uv2)[1] = v + 0x3F;
+    UV_BYTES(shape.uv3)[0] = u + 0x3F;
+    UV_BYTES(shape.uv3)[1] = v + 0x3F;
+    setTranslation(m.m.t, &this->position);
+    setModelMatrix(&m.m);
+    shape.clut = 0x3FA8;
+    shape.tpage = 0x29;
+    shape.color = 0x808080;
+    shape.flags = (shape.flags & ~3) | 9;
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift + 1);
+    shape.clut = 0x3FE8;
+    shape.tpage = 0x49;
+    shape.color = 0x404040;
+    shape.flags = (shape.flags & ~3) | 0xA;
+    PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift + 1);
+}
 
 /* Adds child to the stage's group index. Nothing calls it. */
 void StageJewelHunt_addToGroup(StageJewelHunt *this, SceneObject *child, s16 index) {

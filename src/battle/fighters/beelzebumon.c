@@ -25,14 +25,13 @@ void func_800986C0(BeelzebumonSpecial3Hitbox *this);
 struct Unk80098720 *func_80098720(struct Unk80098720 *this, Fighter *fighter, Vec3 *position);
 struct BeelzebumonSpecial3Blast *BeelzebumonSpecial3Blast_init(struct BeelzebumonSpecial3Blast *this, Fighter *fighter,
                                                                Fight *fight, Vec3 *position, VECTOR *velocity);
-extern VECTOR BEELZEBUMON_SPECIAL1_PROJECTILE_OFFSET;
 extern const EntityVtableData BEELZEBUMON_SPECIAL3_EFFECT_VTABLE;
-extern EntityVtable D_80069A04;
+extern const EntityVtableData D_80069A04;
 extern const EntityVtableData BEELZEBUMON_SPECIAL3_BLAST_VTABLE;
-extern EntityVtable D_80069A54;
+extern const EntityVtableData D_80069A54;
 extern const EntityVtableData BEELZEBUMON_SPECIAL3_HITBOX_VTABLE;
 extern const EntityVtableData BEELZEBUMON_SPECIAL2_HITBOX_VTABLE;
-extern EntityVtable D_80069AF4;
+extern const EntityVtableData D_80069AF4;
 extern const EntityVtableData BEELZEBUMON_SPECIAL1_HIT_FLASH_VTABLE;
 extern const EntityVtableData BEELZEBUMON_THROW_EFFECT_VTABLE;
 extern const FighterVtableData BEELZEBUMON_VTABLE;
@@ -251,7 +250,8 @@ void func_800955D4(Fighter *this, s32 duration) {
     Fighter_addEntity(this, child);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_SPECIAL1_PROJECTILE_OFFSET);
+/* where the special move 1's projectile starts from the fighter's point 6 (Beelzebumon_spawnSpecial1Projectile) */
+const VECTOR BEELZEBUMON_SPECIAL1_PROJECTILE_OFFSET = { 0, 0x4C, 0, 0 };
 
 /* Fires the special move 1's projectile from the fighter's point 6 moved by BEELZEBUMON_SPECIAL1_PROJECTILE_OFFSET, 192
  * a frame forward, with its sound. */
@@ -274,10 +274,10 @@ void Beelzebumon_spawnSpecial1Projectile(Fighter *this) {
     Fighter_playSound(this, 0xAE);
 }
 
-extern VECTOR BEELZEBUMON_SPECIAL1_PARTICLE_OFFSET;
 Entity *BeelzebumonSpecial1Particle_init(void *this, Fighter *fighter, VECTOR *pos, s32 angle);
 
-INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_SPECIAL1_PARTICLE_OFFSET);
+/* where the special move 1's particles start from the fighter's point 6 (Beelzebumon_spawnSpecial1Particles) */
+const VECTOR BEELZEBUMON_SPECIAL1_PARTICLE_OFFSET = { 0, 0xE6, 0x80, 0 };
 
 /* Spawns six special move 1 particles (0x58 bytes) at the owner's point 6 moved by
  * BEELZEBUMON_SPECIAL1_PARTICLE_OFFSET, with angles (4096ths: the particle masks it with 0xFFF) 0x100 apart from 0x100,
@@ -1060,12 +1060,12 @@ typedef struct BeelzebumonSpecial1Flash {
     /* 0x58 */ s32 facing; /* Fighter_getFacing of the character */
 } BeelzebumonSpecial1Flash;
 
-extern SpriteAnimRow BEELZEBUMON_SPECIAL1_FLASH_ANIM;
 extern const EntityVtableData BEELZEBUMON_SPECIAL1_FLASH_VTABLE;
-extern VECTOR BEELZEBUMON_SPECIAL1_FLASH_OFFSET;
 
-INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_SPECIAL1_FLASH_ANIM);
-INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", BEELZEBUMON_SPECIAL1_FLASH_OFFSET);
+/* the flash's sprite strip: one 32 by 32 cell at (0x80, 0x20) */
+const SpriteAnimRow BEELZEBUMON_SPECIAL1_FLASH_ANIM = { 0x80, 0x20, 32, 32, 32, 1, 0xF, 0x1E9C, 0x27 };
+/* where the flash appears from the fighter's point 6 */
+const VECTOR BEELZEBUMON_SPECIAL1_FLASH_OFFSET = { 0, 0x100, 0x19, 0 };
 
 /* Constructs the flash for a character: Particle_init with frame BEELZEBUMON_SPECIAL1_FLASH_ANIM, no motion, size
  * 0x33, color 0x646464 and the character's 0x440 (Fighter_getVramY) as flags. */
@@ -1139,7 +1139,7 @@ typedef struct Unk800971E0 {
  * not read). */
 Unk800971E0 *func_800971E0(Unk800971E0 *this, Fighter *fighter, s32 duration, Fight *fight) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_80069AF4;
+    this->entity.vtable = &D_80069AF4.entries;
     this->fighter = fighter;
     this->cell = 0;
     this->angle = 0;
@@ -1152,7 +1152,7 @@ Unk800971E0 *func_800971E0(Unk800971E0 *this, Fighter *fighter, s32 duration, Fi
 
 /* The destructor of the entity class of vtable D_80069AF4, which func_800971E0 installs. */
 void func_80097250(Entity *this, s32 flags) {
-    this->vtable = &D_80069AF4;
+    this->vtable = &D_80069AF4.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1173,10 +1173,17 @@ void func_800972A4(Unk800971E0 *this) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", D_800699A8);
+/* func_8009733C's node point offsets, then a sprite animation row that no code reads */
+typedef struct Unk800971E0Data {
+    VECTOR offsets[2];
+    SpriteAnimRow unk20;
+} Unk800971E0Data;
 
 /* The offsets of func_8009733C's node points: none, and 0x80 along y. */
-extern VECTOR D_800699A8[2];
+const Unk800971E0Data D_800699A8 = {
+    { { 0, 0, 0, 0 }, { 0, 0x80, 0, 0 } },
+    { 0xC0, 0xC0, 32, 16, 32, 1, 0, 0x3BDC, 0x27 },
+};
 
 void func_800975D0(Unk800971E0 *this, SVECTOR *out, VECTOR *from, VECTOR *to, s32 t);
 
@@ -1210,10 +1217,10 @@ void func_8009733C(Unk800971E0 *this, Camera *camera) {
     ot = camera->ot.slots;
     zShift = camera->zShift;
     vramY = this->vramY;
-    Fighter_getNodePosition(this->fighter, &node4, 4, &D_800699A8[0]);
-    Fighter_getNodePosition(this->fighter, &node4Up, 4, &D_800699A8[1]);
-    Fighter_getNodePosition(this->fighter, &node5, 5, &D_800699A8[0]);
-    Fighter_getNodePosition(this->fighter, &node5Up, 5, &D_800699A8[1]);
+    Fighter_getNodePosition(this->fighter, &node4, 4, &D_800699A8.offsets[0]);
+    Fighter_getNodePosition(this->fighter, &node4Up, 4, &D_800699A8.offsets[1]);
+    Fighter_getNodePosition(this->fighter, &node5, 5, &D_800699A8.offsets[0]);
+    Fighter_getNodePosition(this->fighter, &node5Up, 5, &D_800699A8.offsets[1]);
     gte_loadRotTransSplitFirst(SCRATCH_VIEW_MATRIX);
     shape.corners[0] = &corners[0];
     shape.corners[1] = &corners[1];
@@ -1382,8 +1389,99 @@ void BeelzebumonSpecial2Hitbox_tick(BeelzebumonSpecial2Hitbox *this, void *arg) 
     this->ticks++;
 }
 
-void BeelzebumonSpecial2Hitbox_draw(BeelzebumonSpecial2Hitbox *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/beelzebumon", BeelzebumonSpecial2Hitbox_draw);
+/* Draws the special move 2: the arc it sweeps around the point 0x140 above the fighter, one edge every sixteenth of a
+ * turn (4 on tick 1, 7 on tick 2, then 10) and a quad with the 32 by 32 picture at (0, 0x80) between each two. From edge
+ * to edge its outer and inner radius shrink and its shade grows; the last edge is black. The match depends on setting
+ * the shape's flags after its tpage and on computing step before gray. */
+void BeelzebumonSpecial2Hitbox_draw(BeelzebumonSpecial2Hitbox *this, Camera *camera) {
+    Vec3 position;
+    SVECTOR corners[4];
+    PolyGT4Shape shape;
+    u8 *packet;
+    u_long *ot;
+    s32 zShift;
+    s32 angle;
+    s32 angleStep;
+    s32 layers;
+    s32 outer;
+    s32 inner;
+    s32 shade;
+    s32 step;
+    s32 gray;
+    s32 i;
+    u16 vramY;
+
+    gte_loadRotTrans(SCRATCH_VIEW_MATRIX);
+    packet = PRIM_BUFFER_FREE;
+    ot = camera->ot.slots;
+    zShift = camera->zShift;
+    vramY = this->vramY;
+    Fighter_getPosition(this->fighter, &position);
+    outer = this->unk94;
+    inner = this->unk98;
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    shape.u2 = shape.u3 = 0;
+    shape.u0 = shape.u1 = 0x1F;
+    shape.v0 = shape.v2 = 0x80;
+    shape.v1 = shape.v3 = 0x9F;
+    shape.clut = getClut(0x1C0, vramY + 0xFF);
+    shape.tpage = getTPage(0, 1, 0x1C0, vramY);
+    shape.flags = 8;
+    position.vy -= 0x140;
+    corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = position.vz;
+    shade = this->unk90;
+    if (this->facing > 0) {
+        angle = 0x600;
+        angleStep = -0x100;
+    } else {
+        angle = 0xA00;
+        angleStep = 0x100;
+    }
+    switch (this->ticks) {
+    case 1:
+        layers = 4;
+        break;
+    case 2:
+        layers = 7;
+        break;
+    default:
+        layers = 10;
+        break;
+    }
+    for (i = 0; i < layers; i++) {
+        s32 sin = COS_SIN_TABLE[angle].sin;
+        s32 cos = COS_SIN_TABLE[angle].cos;
+
+        angle = (angle + angleStep) & 0xFFF;
+        corners[0].vx = corners[1].vx;
+        corners[0].vy = corners[1].vy;
+        corners[2].vx = corners[3].vx;
+        corners[2].vy = corners[3].vy;
+        shape.colors[0] = shape.colors[1];
+        shape.colors[2] = shape.colors[3];
+        corners[1].vx = position.vx + ((outer * sin) >> 12);
+        corners[1].vy = position.vy - ((outer * cos) >> 12);
+        corners[3].vx = position.vx + ((inner * sin) >> 12);
+        corners[3].vy = position.vy - ((inner * cos) >> 12);
+        step = shade * 20;
+        gray = (i * step) >> 7;
+        if (i == layers - 1) {
+            gray = 0;
+        }
+        shape.colors[1] = gray | (gray << 8) | (gray << 16);
+        gray >>= 1;
+        shape.colors[3] = gray | (gray << 8) | (gray << 16);
+        outer -= outer >> 3;
+        inner -= inner >> 5;
+        if (i != 0) {
+            packet = buildPolyGT4(&shape, packet, ot, zShift);
+        }
+    }
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* The special move 2's particle (Beelzebumon_spawnSpecial2Particle spawns 20): a Particle with an angle. */
 typedef struct BeelzebumonSpecial2Particle {
@@ -1656,7 +1754,7 @@ Unk80098720 *func_80098720(Unk80098720 *this, Fighter *fighter, Vec3 *position) 
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_80069A54;
+    this->entity.vtable = &D_80069A54.entries;
     this->fighter = fighter;
     x = position->vx;
     y = position->vy;
@@ -1675,7 +1773,7 @@ Unk80098720 *func_80098720(Unk80098720 *this, Fighter *fighter, Vec3 *position) 
 
 /* The destructor of the entity class of vtable D_80069A54, which func_80098720 installs. */
 void func_800987B8(Entity *this, s32 flags) {
-    this->vtable = &D_80069A54;
+    this->vtable = &D_80069A54.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1912,8 +2010,79 @@ void BeelzebumonSpecial3Blast_tick(BeelzebumonSpecial3Blast *this, void *arg) {
     this->ticks++;
 }
 
-void BeelzebumonSpecial3Blast_draw(BeelzebumonSpecial3Blast *this, Camera *camera);
-INCLUDE_ASM("game/nonmatchings/fighters/beelzebumon", BeelzebumonSpecial3Blast_draw);
+void BeelzebumonSpecial3Blast_draw(BeelzebumonSpecial3Blast *this, Camera *camera) {
+    VECTOR position;
+    u16 *new_var2;
+    SVECTOR corners[4];
+    PolyFT4Shape shape;
+    void *packet;
+    u_long *ot;
+    s32 zShift;
+    s32 size;
+    s32 big;
+    s32 direction;
+    s32 shade;
+    s32 bx;
+    s32 y;
+    u16 vramY;
+    int new_var3;
+    s16 unkB6;
+    Camera **new_var;
+
+    gte_loadRotTransKeepA1A3(SCRATCH_VIEW_MATRIX);
+    new_var = &camera;
+    ot = (*new_var)->ot.slots;
+    zShift = camera->zShift;
+    packet = PRIM_BUFFER_FREE;
+    shape.corners[0] = &corners[0];
+    shape.corners[1] = &corners[1];
+    shape.corners[2] = &corners[2];
+    shape.corners[3] = &corners[3];
+    shape.flags = 8;
+    size = this->size;
+    direction = this->direction;
+    vramY = this->vramY;
+    unkB6 = this->unkB6;
+    shade = this->shade;
+    new_var3 = unkB6 ^ 1;
+    position = *(VECTOR *)&this->position;
+    big = size + (size >> 1);
+    bx = direction * big * 2;
+    new_var2 = &shape.uv1;
+    corners[0].vz = corners[1].vz = corners[2].vz = corners[3].vz = position.vz;
+    corners[0].vx = corners[2].vx = position.vx - bx;
+    corners[1].vx = corners[3].vx = position.vx + bx;
+    corners[0].vy = corners[1].vy = position.vy - big;
+    corners[2].vy = corners[3].vy = position.vy + big;
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0x80;
+    UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = 0xBF;
+    {
+        s32 uv0 = (unkB6 << 5) + 0xA0;
+        s32 uv1 = (unkB6 << 5) + 0xBF;
+
+        UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = uv0;
+        UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = uv1;
+    }
+    shape.color = (shade >> 1) | ((shade >> 1) << 8) | ((shade >> 1) << 16);
+    y = (s16)vramY + 0xF7;
+    shape.clut = ((new_var3 + y) << 6) | 0x1C;
+    shape.tpage = (((vramY & 0x100) >> 4) | 0x27) | ((vramY & 0x200) << 2);
+    packet = buildPolyFT4(&shape, packet, ot, zShift);
+    UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = 0xC0;
+    UV_BYTES(*new_var2)[0] = UV_BYTES(shape.uv3)[0] = 0xFF;
+    UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = 0xA0;
+    UV_BYTES(shape.uv2)[1] = UV_BYTES(shape.uv3)[1] = 0xBF;
+    shape.color = shade | (shade << 8) | (shade << 16);
+    shape.clut = ((vramY + 0xF9) << 6) | 0x1C;
+    shape.tpage = (((vramY & 0x100) >> 4) | 0x27) | ((vramY & 0x200) << 2);
+    bx = direction * size * 2;
+    corners[0].vy = corners[1].vy = position.vy - size;
+    corners[2].vy = corners[3].vy = position.vy + size;
+    corners[0].vx = corners[2].vx = position.vx - bx;
+    corners[1].vx = corners[3].vx = position.vx + bx;
+    packet = buildPolyFT4(&shape, packet, ot, zShift);
+    PRIM_BUFFER_FREE = packet;
+}
 
 /* The entity class of vtable D_80069A04 (0x54 bytes, func_8009918C spawns it, constructor func_8009921C). */
 typedef struct Unk8009921C {
@@ -1959,7 +2128,7 @@ Unk8009921C *func_8009921C(Unk8009921C *this, Fighter *fighter, Fight *fight, Ve
     s32 step;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_80069A04;
+    this->entity.vtable = &D_80069A04.entries;
     this->fighter = fighter;
     this->fight = fight;
     x = position->vx;
@@ -1989,7 +2158,7 @@ Unk8009921C *func_8009921C(Unk8009921C *this, Fighter *fighter, Fight *fight, Ve
 
 /* The destructor of the entity class of vtable D_80069A04, which func_8009921C installs. */
 void func_800992F4(Entity *this, s32 flags) {
-    this->vtable = &D_80069A04;
+    this->vtable = &D_80069A04.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -2272,7 +2441,17 @@ const EntityVtableData BEELZEBUMON_SPECIAL3_EFFECT_VTABLE VTABLE_ALIGN = {
     },
     VTABLE_END,
 };
-INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", D_80069A04);
+
+/* the virtual table of the entity func_8009921C constructs */
+const EntityVtableData D_80069A04 VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, func_80099348),
+        VTABLE_ENTRY(0, func_80099410),
+        VTABLE_ENTRY(0, func_800992F4),
+    },
+    VTABLE_END,
+};
 const EntityVtableData BEELZEBUMON_SPECIAL3_BLAST_VTABLE VTABLE_ALIGN = {
     {
         VTABLE_START(0),
@@ -2282,7 +2461,17 @@ const EntityVtableData BEELZEBUMON_SPECIAL3_BLAST_VTABLE VTABLE_ALIGN = {
     },
     VTABLE_END,
 };
-INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", D_80069A54);
+
+/* the virtual table of the entity func_80098720 constructs */
+const EntityVtableData D_80069A54 VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, func_8009880C),
+        VTABLE_ENTRY(0, func_800988A4),
+        VTABLE_ENTRY(0, func_800987B8),
+    },
+    VTABLE_END,
+};
 const EntityVtableData BEELZEBUMON_SPECIAL3_HITBOX_VTABLE VTABLE_ALIGN = {
     {
         VTABLE_START(0),
@@ -2312,7 +2501,17 @@ const EntityVtableData BEELZEBUMON_SPECIAL2_HITBOX_VTABLE VTABLE_ALIGN = {
     },
     VTABLE_END,
 };
-INCLUDE_RODATA("game/nonmatchings/fighters/beelzebumon", D_80069AF4);
+
+/* the virtual table of the entity func_800971E0 constructs */
+const EntityVtableData D_80069AF4 VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, func_800972A4),
+        VTABLE_ENTRY(0, func_8009733C),
+        VTABLE_ENTRY(0, func_80097250),
+    },
+    VTABLE_END,
+};
 const EntityVtableData BEELZEBUMON_SPECIAL1_FLASH_VTABLE VTABLE_ALIGN = {
     {
         VTABLE_START(0),
