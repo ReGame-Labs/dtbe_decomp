@@ -16,15 +16,15 @@
 #include "engine/task/entity.h"
 #include "engine/system/memory.h"
 
-/* the virtual tables the functions below install, and the data they read */
+/* the virtual tables the functions below install */
 extern const VtableEntry STAGE_HIT_VTABLE[];
-extern EntityVtable ST04_GLOW_VTABLE;
-extern EntityVtable ST04_FALL_SPLASH_VTABLE;
-extern EntityVtable ST04_PLUNGE_VTABLE;
-extern EntityVtable ST04_SIDE_SQUARE_VTABLE;
-extern EntityVtable ST04_PART_IMPACT_VTABLE;
-extern EntityVtable ST04_SNOWFALL_VTABLE;
-extern EntityVtable ST04_PART_DUST_VTABLE;
+extern const EntityVtableData ST04_GLOW_VTABLE;
+extern const EntityVtableData ST04_FALL_SPLASH_VTABLE;
+extern const EntityVtableData ST04_PLUNGE_VTABLE;
+extern const EntityVtableData ST04_SIDE_SQUARE_VTABLE;
+extern const EntityVtableData ST04_PART_IMPACT_VTABLE;
+extern const EntityVtableData ST04_SNOWFALL_VTABLE;
+extern const EntityVtableData ST04_PART_DUST_VTABLE;
 
 /* Arena 4's stage, "Iceberg" in STAGE_NAMES (StageIceberg_init, virtual table STAGE_ICEBERG_VTABLE): a Fight whose
  * scenery scrolls and cycles textures, swings mesh nodes and throws objects; a fighter who goes below the water
@@ -102,7 +102,7 @@ typedef struct St04PartImpact {
     /* 0x38 */ SVECTOR corners[4]; /* top left, top right, bottom left, bottom right */
 } St04PartImpact;
 
-extern VtableEntry STAGE_ICEBERG_VTABLE[];
+extern const VtableEntry STAGE_ICEBERG_VTABLE[];
 
 /* Constructs the stage: Fight, with virtual table STAGE_ICEBERG_VTABLE. */
 StageIceberg *StageIceberg_init(StageIceberg *this) {
@@ -651,9 +651,16 @@ void st04_tickLiftBack(StageIceberg *this) {
     }
 }
 
-INCLUDE_RODATA("st04/nonmatchings/st04", ST04_PART_HOMES);
+/* Home positions of the six falling parts, in ST04_PART_NODES order. */
+const VECTOR ST04_PART_HOMES[6] = {
+    { -0x777, -0xA8F, 0x140, 0x1000 },
+    { -0x2C6, -0xA8F, -0x9B, 0x1000 },
+    { 0x684, -0xA8F, -0x9B, 0x1000 },
+    { 0x762, -0xA8F, 0x14C, 0x1000 },
+    { -0x636, -0x60A, -0x9B, 0x1000 },
+    { 0x9E, -8, -0xA7, 0x1000 },
+};
 
-extern const VECTOR ST04_PART_HOMES[6];
 struct St04PartHit;
 struct St04PartHit *St04PartHit_init(struct St04PartHit *this, StageIceberg *stage, Vec3 *position, s32 index);
 
@@ -1161,7 +1168,7 @@ St04PartDust *St04PartDust_init(St04PartDust *this, StageIceberg *stage, VECTOR 
     s32 i;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST04_PART_DUST_VTABLE;
+    this->entity.vtable = &ST04_PART_DUST_VTABLE.entries;
     this->frames = 0;
     this->position.vx = (s16)position.vx;
     this->position.vy = (s16)position.vy;
@@ -1184,7 +1191,7 @@ St04PartDust *St04PartDust_init(St04PartDust *this, StageIceberg *stage, VECTOR 
 
 /* St04PartDust's destructor. */
 void St04PartDust_destroy(Entity *this, s32 flags) {
-    this->vtable = &ST04_PART_DUST_VTABLE;
+    this->vtable = &ST04_PART_DUST_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1317,7 +1324,7 @@ Entity *St04Snowfall_init(Entity *entity, StageIceberg *stage, s32 layer) {
     s32 i;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST04_SNOWFALL_VTABLE;
+    this->entity.vtable = &ST04_SNOWFALL_VTABLE.entries;
     this->stage = stage;
     for (i = 0; i < 32; i++) {
         s32 grey;
@@ -1350,7 +1357,7 @@ Entity *St04Snowfall_init(Entity *entity, StageIceberg *stage, s32 layer) {
 
 /* St04Snowfall's destructor. */
 void St04Snowfall_destroy(Entity *this, s32 flags) {
-    this->vtable = &ST04_SNOWFALL_VTABLE;
+    this->vtable = &ST04_SNOWFALL_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1420,8 +1427,13 @@ void St04Snowfall_tick(St04Snowfall *this, Fight *fight) {
     }
 }
 
-extern SVECTOR ST04_SNOWFLAKE_CORNERS[4];
-INCLUDE_RODATA("st04/nonmatchings/st04", ST04_SNOWFLAKE_CORNERS);
+/* Corners of a snowflake's quad relative to its center, in texture order. */
+const SVECTOR ST04_SNOWFLAKE_CORNERS[4] = {
+    { -0x20, -0x20, 0, 0x1000 },
+    { 0x20, -0x20, 0, 0x1000 },
+    { -0x20, 0x20, 0, 0x1000 },
+    { 0x20, 0x20, 0, 0x1000 },
+};
 
 /* St04Snowfall's draw: unless the continue prompt is shown, each of the 32 flakes as a square with the 32 by 32
  * picture at (0, 0) of the texture page at x 0x200 and the CLUT at (0x230, 0xFF), added in the point's grey.
@@ -1479,7 +1491,7 @@ void St04Snowfall_draw(St04Snowfall *this, Camera *camera) {
  * is 0x180 below the position. The position is cut to 16 bits, as the quad's SVECTORs hold it. */
 St04PartImpact *St04PartImpact_init(St04PartImpact *this, StageIceberg *stage, VECTOR position) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST04_PART_IMPACT_VTABLE;
+    this->entity.vtable = &ST04_PART_IMPACT_VTABLE.entries;
     this->state = this->timer = 0;
     this->picture = 0;
     this->position.vx = (s16)position.vx;
@@ -1500,7 +1512,7 @@ St04PartImpact *St04PartImpact_init(St04PartImpact *this, StageIceberg *stage, V
 
 /* St04PartImpact's destructor. */
 void St04PartImpact_destroy(Entity *this, s32 flags) {
-    this->vtable = &ST04_PART_IMPACT_VTABLE;
+    this->vtable = &ST04_PART_IMPACT_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1629,7 +1641,7 @@ St04SideSquare *St04SideSquare_init(St04SideSquare *this, StageIceberg *stage, u
     s32 size;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST04_SIDE_SQUARE_VTABLE;
+    this->entity.vtable = &ST04_SIDE_SQUARE_VTABLE.entries;
     this->stage = stage;
     this->side = side;
     this->color = 0xF08080;
@@ -1645,7 +1657,7 @@ St04SideSquare *St04SideSquare_init(St04SideSquare *this, StageIceberg *stage, u
 
 /* St04SideSquare's destructor. */
 void St04SideSquare_destroy(Entity *this, s32 flags) {
-    this->vtable = &ST04_SIDE_SQUARE_VTABLE;
+    this->vtable = &ST04_SIDE_SQUARE_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1734,7 +1746,7 @@ St04Plunge *St04Plunge_init(St04Plunge *this, StageIceberg *stage, u16 side) {
     s32 i;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST04_PLUNGE_VTABLE;
+    this->entity.vtable = &ST04_PLUNGE_VTABLE.entries;
     this->side = side;
     this->stage = stage;
     this->origin.vx = stage->fighterPositions[this->side].vx;
@@ -1763,7 +1775,7 @@ St04Plunge *St04Plunge_init(St04Plunge *this, StageIceberg *stage, u16 side) {
 
 /* St04Plunge's destructor. */
 void St04Plunge_destroy(Entity *this, s32 flags) {
-    this->vtable = &ST04_PLUNGE_VTABLE;
+    this->vtable = &ST04_PLUNGE_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1901,7 +1913,7 @@ St04FallSplash *St04FallSplash_init(St04FallSplash *this, StageIceberg *stage, V
     s32 i;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST04_FALL_SPLASH_VTABLE;
+    this->entity.vtable = &ST04_FALL_SPLASH_VTABLE.entries;
     this->stage = stage;
     this->origin.vx = position.vx;
     this->origin.vy = 0;
@@ -1931,7 +1943,7 @@ St04FallSplash *St04FallSplash_init(St04FallSplash *this, StageIceberg *stage, V
 
 /* St04FallSplash's destructor. */
 void St04FallSplash_destroy(Entity *this, s32 flags) {
-    this->vtable = &ST04_FALL_SPLASH_VTABLE;
+    this->vtable = &ST04_FALL_SPLASH_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -2107,7 +2119,7 @@ Entity *St04Glow_init(Entity *entity, StageIceberg *stage) {
     s32 yTerm;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST04_GLOW_VTABLE;
+    this->entity.vtable = &ST04_GLOW_VTABLE.entries;
     this->phase = 0;
     this->unk1C = 0;
     for (grid = 0; grid < 3; grid++) {
@@ -2133,7 +2145,7 @@ Entity *St04Glow_init(Entity *entity, StageIceberg *stage) {
 
 /* St04Glow's destructor. */
 void St04Glow_destroy(Entity *this, s32 flags) {
-    this->vtable = &ST04_GLOW_VTABLE;
+    this->vtable = &ST04_GLOW_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -2255,7 +2267,7 @@ typedef struct St04PartHit {
     /* 0x9C */ u8 unk9C[0xA0 - 0x9C];
 } St04PartHit;
 
-extern EntityVtable ST04_PART_HIT_VTABLE;
+extern const EntityVtableData ST04_PART_HIT_VTABLE;
 
 /* Constructs part index of the stage at position: a StageHit of damage 0x2D8 (and flag 0x2000000) whose knockback is
  * cleared and kept apart in knockback, the sphere of radius 0x80 owned by it, added to the stage's shapes disabled. */
@@ -2265,7 +2277,7 @@ St04PartHit *St04PartHit_init(St04PartHit *this, StageIceberg *stage, Vec3 *posi
     s32 x, y, z;
 
     entityInit(&this->entity, 0x40000);
-    this->entity.vtable = &ST04_PART_HIT_VTABLE;
+    this->entity.vtable = &ST04_PART_HIT_VTABLE.entries;
     StageHit_init(&this->hit, 0x20002D8);
     CollisionSphere_init(&this->sphere, position, 0x80, &this->hit);
     /* The match depends on both vectors built on the stack before either is copied: the game keeps their stores,
@@ -2296,7 +2308,7 @@ St04PartHit *St04PartHit_init(St04PartHit *this, StageIceberg *stage, Vec3 *posi
 void St04PartHit_destroy(St04PartHit *this, s32 flags) {
     ListNode *link;
 
-    this->entity.vtable = &ST04_PART_HIT_VTABLE;
+    this->entity.vtable = &ST04_PART_HIT_VTABLE.entries;
     this->sphere.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->sphere.link) written out: the match depends on this
      * access order (soundControlDestroy's); the inline gives 12 diffs */
@@ -2428,14 +2440,117 @@ void StageHit_setKnockback(StageHit *this, Vec3 *knockback) {
     this->knockback.vz = z;
 }
 
-/* the virtual tables, after the functions' rodata (the first 8-aligned: g++ aligns them, see INCLUDE_RODATA_ALIGN8) */
-INCLUDE_RODATA_ALIGN8("st04/nonmatchings/st04", ST04_PART_HIT_VTABLE);
-INCLUDE_RODATA("st04/nonmatchings/st04", STAGE_HIT_VTABLE);
-INCLUDE_RODATA("st04/nonmatchings/st04", ST04_GLOW_VTABLE);
-INCLUDE_RODATA("st04/nonmatchings/st04", ST04_FALL_SPLASH_VTABLE);
-INCLUDE_RODATA("st04/nonmatchings/st04", ST04_PLUNGE_VTABLE);
-INCLUDE_RODATA("st04/nonmatchings/st04", ST04_SIDE_SQUARE_VTABLE);
-INCLUDE_RODATA("st04/nonmatchings/st04", ST04_PART_IMPACT_VTABLE);
-INCLUDE_RODATA("st04/nonmatchings/st04", ST04_SNOWFALL_VTABLE);
-INCLUDE_RODATA("st04/nonmatchings/st04", ST04_PART_DUST_VTABLE);
-INCLUDE_RODATA("st04/nonmatchings/st04", STAGE_ICEBERG_VTABLE);
+/* Virtual table for a falling part's hit sphere. */
+const EntityVtableData ST04_PART_HIT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St04PartHit_tick),
+        VTABLE_ENTRY(0, entityDraw),
+        VTABLE_ENTRY(0, St04PartHit_destroy),
+    },
+    VTABLE_END,
+};
+
+/* Virtual table for the collision owner of a stage hit. */
+const VtableEntry STAGE_HIT_VTABLE[4] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, StageHit_apply),
+    VTABLE_ENTRY(0, StageHit_destroy),
+    VTABLE_END,
+};
+
+/* Virtual table for the pulsing Gouraud quads. */
+const EntityVtableData ST04_GLOW_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St04Glow_tick),
+        VTABLE_ENTRY(0, St04Glow_draw),
+        VTABLE_ENTRY(0, St04Glow_destroy),
+    },
+    VTABLE_END,
+};
+
+/* Virtual table for a splash made by a stage object hitting the water. */
+const EntityVtableData ST04_FALL_SPLASH_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St04FallSplash_tick),
+        VTABLE_ENTRY(0, St04FallSplash_draw),
+        VTABLE_ENTRY(0, St04FallSplash_destroy),
+    },
+    VTABLE_END,
+};
+
+/* Virtual table for a fighter's splash on entering the water. */
+const EntityVtableData ST04_PLUNGE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St04Plunge_tick),
+        VTABLE_ENTRY(0, St04Plunge_draw),
+        VTABLE_ENTRY(0, St04Plunge_destroy),
+    },
+    VTABLE_END,
+};
+
+/* Virtual table for the square that follows a fighter. */
+const EntityVtableData ST04_SIDE_SQUARE_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St04SideSquare_tick),
+        VTABLE_ENTRY(0, St04SideSquare_draw),
+        VTABLE_ENTRY(0, St04SideSquare_destroy),
+    },
+    VTABLE_END,
+};
+
+/* Virtual table for a falling part's impact. */
+const EntityVtableData ST04_PART_IMPACT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St04PartImpact_tick),
+        VTABLE_ENTRY(0, St04PartImpact_draw),
+        VTABLE_ENTRY(0, St04PartImpact_destroy),
+    },
+    VTABLE_END,
+};
+
+/* Virtual table for one layer of falling snow. */
+const EntityVtableData ST04_SNOWFALL_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St04Snowfall_tick),
+        VTABLE_ENTRY(0, St04Snowfall_draw),
+        VTABLE_ENTRY(0, St04Snowfall_destroy),
+    },
+    VTABLE_END,
+};
+
+/* Virtual table for the dust around a falling part. */
+const EntityVtableData ST04_PART_DUST_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St04PartDust_tick),
+        VTABLE_ENTRY(0, St04PartDust_draw),
+        VTABLE_ENTRY(0, St04PartDust_destroy),
+    },
+    VTABLE_END,
+};
+
+/* Virtual table for the Iceberg stage. */
+const VtableEntry STAGE_ICEBERG_VTABLE[15] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, StageIceberg_startRound),
+    VTABLE_ENTRY(0, Fight_tick),
+    VTABLE_ENTRY(0, Fight_createController),
+    VTABLE_ENTRY(0, StageIceberg_tickScenery),
+    VTABLE_ENTRY(0, Fight_lightFighter),
+    VTABLE_ENTRY(0, Fight_endRound),
+    VTABLE_ENTRY(0, Fight_prepareNextRound),
+    VTABLE_ENTRY(0, Fight_drawWorld),
+    VTABLE_ENTRY(0, Fight_drawPauseMenu),
+    VTABLE_ENTRY(0, Fight_createNodeEntity),
+    VTABLE_ENTRY(0, Fight_isFallen),
+    VTABLE_ENTRY(0, Fight_updateCamera),
+    VTABLE_ENTRY(0, StageIceberg_destroy),
+    VTABLE_END,
+};

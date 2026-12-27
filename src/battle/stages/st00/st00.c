@@ -97,18 +97,18 @@ void St00FallingObjectHitbox_track(void *this);
 St00GroupDrawer *St00GroupDrawer_init(St00GroupDrawer *this, Fight *owner, MeshScene *meshScene, s32 arg3);
 void st00_tickAnimations(StageMachine *this);
 
-/* the virtual tables the functions below install, and the data they read */
-extern EntityVtable ST00_SLIDING_SPRITES_VTABLE;
-extern EntityVtable ST00_CROSSING_SPRITES_VTABLE;
-extern EntityVtable ST00_COLOR_QUAD_VTABLE;
-extern EntityVtable ST00_SIGNAL_QUADS_VTABLE;
-extern EntityVtable ST00_LANDING_BURST_VTABLE;
-extern EntityVtable ST00_GLOW_QUAD_VTABLE;
-extern EntityVtable ST00_PULSE_STRIP_VTABLE;
-extern EntityVtable ST00_BACKDROP_GRID_VTABLE;
-extern EntityVtable ST00_GROUP_DRAWER_VTABLE;
+/* the virtual tables the functions below install */
+extern const EntityVtableData ST00_SLIDING_SPRITES_VTABLE;
+extern const EntityVtableData ST00_CROSSING_SPRITES_VTABLE;
+extern const EntityVtableData ST00_COLOR_QUAD_VTABLE;
+extern const EntityVtableData ST00_SIGNAL_QUADS_VTABLE;
+extern const EntityVtableData ST00_LANDING_BURST_VTABLE;
+extern const EntityVtableData ST00_GLOW_QUAD_VTABLE;
+extern const EntityVtableData ST00_PULSE_STRIP_VTABLE;
+extern const EntityVtableData ST00_BACKDROP_GRID_VTABLE;
+extern const EntityVtableData ST00_GROUP_DRAWER_VTABLE;
 extern const VtableEntry STAGE_HIT_VTABLE[];
-extern VtableEntry STAGE_MACHINE_VTABLE[];
+extern const VtableEntry STAGE_MACHINE_VTABLE[];
 
 /* Copies a MATRIX (copy32BytesFixed). The match depends on the empty asm after it: GCC 2.95's CSE forgets every value
  * at a volatile asm with no operands (as in gte_loadRotTransSplit), so the game works out the address of dst again
@@ -138,12 +138,20 @@ typedef struct St00LineEnds {
     /* 0x08 */ u8 unk8[0x18 - 0x8];
 } St00LineEnds;
 
-extern St00LineEnds ST00_TERRAIN_LINE_ENDS[6];
 extern TerrainLine ST00_TERRAIN_LINES[6];
 
-INCLUDE_RODATA("st00/nonmatchings/st00", D_800D3824);
-extern s32 D_800D3824[];
-INCLUDE_RODATA("st00/nonmatchings/st00", ST00_TERRAIN_LINE_ENDS);
+/* Mesh nodes for the falling objects. func_800D76FC moves only the first four. */
+const s32 D_800D3824[5] = { 21, 22, 23, 24, 27 };
+
+/* The directed endpoints of the six collision lines built by StageMachine_init. */
+const St00LineEnds ST00_TERRAIN_LINE_ENDS[6] = {
+    { { -0x600, 0x1400 }, { -0x600, 0x100 } },
+    { { 0x600, 0x100 }, { 0x600, 0x1400 } },
+    { { -0x480, 0x100 }, { -0x480, 0x1400 } },
+    { { 0x480, 0x1400 }, { 0x480, 0x100 } },
+    { { -0xA80, -0x870 }, { -0xA80, -0x7E6 } },
+    { { 0xA80, -0x7E6 }, { 0xA80, -0x870 } },
+};
 
 /* Constructs the stage: Fight, with virtual table STAGE_MACHINE_VTABLE, its group, and its six collision lines,
  * built from ST00_TERRAIN_LINE_ENDS and linked into COLLISION_LINKS. */
@@ -1093,8 +1101,6 @@ void func_800D5E30(StageMachine *this) {
     }
 }
 
-INCLUDE_RODATA("st00/nonmatchings/st00", D_800D38E4);
-
 /* The four CLUT rows func_800D6534 copies in turn (by frame) to (0x300, 0xFA). */
 VramPoint ST00_CYCLE_CLUTS[4] = { { 0x300, 0xE4 }, { 0x300, 0xE3 }, { 0x300, 0xE2 }, { 0x300, 0xE1 } };
 
@@ -1103,7 +1109,7 @@ VramPoint ST00_CYCLE_CLUTS[4] = { { 0x300, 0xE4 }, { 0x300, 0xE3 }, { 0x300, 0xE
 s32 ST00_PUSH_NODES[4] = { 8, 9, 10, 11 };
 
 /* A push of 10 toward +x: func_800D6534 sets its x by node. */
-extern const VECTOR D_800D38E4;
+const VECTOR D_800D38E4 = { 10, 0, 0, 0 };
 
 /* The stage's slope, by allReleased: 1 waits 0x96 frames; 2 sounds 0x53 every 0x40 frames until the angle has turned
  * for 0x96, then starts the slope's sound; 3 tilts the push nodes (ST00_PUSH_NODES) up to 0x200, when unk1048 is set,
@@ -1540,7 +1546,7 @@ void func_800D76FC(StageMachine *this) {
  * (st00_createGroupDrawer, which also passes 0x1C, unused). */
 St00GroupDrawer *St00GroupDrawer_init(St00GroupDrawer *this, Fight *owner, MeshScene *meshScene, s32 arg3) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST00_GROUP_DRAWER_VTABLE;
+    this->entity.vtable = &ST00_GROUP_DRAWER_VTABLE.entries;
     this->owner = owner;
     this->meshScene = meshScene;
     return this;
@@ -1548,7 +1554,7 @@ St00GroupDrawer *St00GroupDrawer_init(St00GroupDrawer *this, Fight *owner, MeshS
 
 /* St00GroupDrawer's destructor. */
 void St00GroupDrawer_destroy(Entity *this, s32 flags) {
-    this->vtable = &ST00_GROUP_DRAWER_VTABLE;
+    this->vtable = &ST00_GROUP_DRAWER_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1580,7 +1586,7 @@ St00BackdropGrid *St00BackdropGrid_init(St00BackdropGrid *this, Fight *owner) {
     s32 column;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST00_BACKDROP_GRID_VTABLE;
+    this->entity.vtable = &ST00_BACKDROP_GRID_VTABLE.entries;
     for (row = 0; row < 8; row++) {
         for (column = 0; column < 6; column++) {
             this->back[row][column].vx = column * 0x466 - 0xB00;
@@ -1601,7 +1607,7 @@ St00BackdropGrid *St00BackdropGrid_init(St00BackdropGrid *this, Fight *owner) {
 
 /* The destructor of the entity class of vtable ST00_BACKDROP_GRID_VTABLE, which St00BackdropGrid_init installs. */
 void St00BackdropGrid_destroy(Entity *this, s32 flags) {
-    this->vtable = &ST00_BACKDROP_GRID_VTABLE;
+    this->vtable = &ST00_BACKDROP_GRID_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1695,7 +1701,7 @@ St00PulseStrip *St00PulseStrip_init(St00PulseStrip *this, Fight *owner) {
     s32 column;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST00_PULSE_STRIP_VTABLE;
+    this->entity.vtable = &ST00_PULSE_STRIP_VTABLE.entries;
     this->owner = owner;
     for (row = 0; row < 2; row++) {
         for (column = 0; column < 5; column++) {
@@ -1711,7 +1717,7 @@ St00PulseStrip *St00PulseStrip_init(St00PulseStrip *this, Fight *owner) {
 
 /* St00PulseStrip's destructor. */
 void St00PulseStrip_destroy(Entity *this, s32 flags) {
-    this->vtable = &ST00_PULSE_STRIP_VTABLE;
+    this->vtable = &ST00_PULSE_STRIP_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1794,7 +1800,7 @@ typedef struct St00GlowQuad {
 /* Constructs the stage's quad entity of owner: corners from (-0x200, -0xA8E) to (0x200, -0x68E). */
 St00GlowQuad *St00GlowQuad_init(St00GlowQuad *this, Fight *owner) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST00_GLOW_QUAD_VTABLE;
+    this->entity.vtable = &ST00_GLOW_QUAD_VTABLE.entries;
     this->owner = owner;
     /* The match depends on these chained assignments, as in st07's BonusThrower_init. */
     this->corners[0].vx = this->corners[2].vx = -0x200;
@@ -1808,7 +1814,7 @@ St00GlowQuad *St00GlowQuad_init(St00GlowQuad *this, Fight *owner) {
 
 /* St00GlowQuad's destructor. */
 void St00GlowQuad_destroy(Entity *this, s32 flags) {
-    this->vtable = &ST00_GLOW_QUAD_VTABLE;
+    this->vtable = &ST00_GLOW_QUAD_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -1889,7 +1895,7 @@ St00LandingBurst *St00LandingBurst_init(St00LandingBurst *this, Fight *owner, VE
     s32 i;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST00_LANDING_BURST_VTABLE;
+    this->entity.vtable = &ST00_LANDING_BURST_VTABLE.entries;
     this->frames = 0;
     this->size = 0x40;
     this->frame = (s32)(Fight_random(owner) & 0xFF) % 3;
@@ -1911,7 +1917,7 @@ St00LandingBurst *St00LandingBurst_init(St00LandingBurst *this, Fight *owner, VE
 
 /* St00LandingBurst's destructor. */
 void St00LandingBurst_destroy(Entity *this, s32 flags) {
-    this->vtable = &ST00_LANDING_BURST_VTABLE;
+    this->vtable = &ST00_LANDING_BURST_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -2000,7 +2006,7 @@ typedef struct St00SignalQuads {
  * 0x360, z -0x400. */
 St00SignalQuads *St00SignalQuads_init(St00SignalQuads *this, StageMachine *stage) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST00_SIGNAL_QUADS_VTABLE;
+    this->entity.vtable = &ST00_SIGNAL_QUADS_VTABLE.entries;
     this->stage = stage;
     this->red = 0;
     this->corners[0][0].vx = this->corners[0][2].vx = -0x540;
@@ -2019,7 +2025,7 @@ St00SignalQuads *St00SignalQuads_init(St00SignalQuads *this, StageMachine *stage
 
 /* St00SignalQuads's destructor. */
 void St00SignalQuads_destroy(Entity *this, s32 flags) {
-    this->vtable = &ST00_SIGNAL_QUADS_VTABLE;
+    this->vtable = &ST00_SIGNAL_QUADS_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -2083,7 +2089,7 @@ typedef struct St00ColorQuad {
 /* Constructs the St00ColorQuad: corners from (-0x100, -0x100) to (0x100, 0x100) at z -0x200. */
 St00ColorQuad *St00ColorQuad_init(St00ColorQuad *this, void *arg) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST00_COLOR_QUAD_VTABLE;
+    this->entity.vtable = &ST00_COLOR_QUAD_VTABLE.entries;
     this->unk18 = arg;
     this->phase = 0;
     /* The match depends on these chained assignments, as in st07's BonusThrower_init. */
@@ -2098,7 +2104,7 @@ St00ColorQuad *St00ColorQuad_init(St00ColorQuad *this, void *arg) {
 
 /* St00ColorQuad's destructor. */
 void St00ColorQuad_destroy(Entity *this, s32 flags) {
-    this->vtable = &ST00_COLOR_QUAD_VTABLE;
+    this->vtable = &ST00_COLOR_QUAD_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -2173,7 +2179,7 @@ St00CrossingSprites *St00CrossingSprites_init(St00CrossingSprites *this, Fight *
     s32 i;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST00_CROSSING_SPRITES_VTABLE;
+    this->entity.vtable = &ST00_CROSSING_SPRITES_VTABLE.entries;
     this->owner = owner;
     this->frames = 0;
     this->count = 0;
@@ -2192,7 +2198,7 @@ St00CrossingSprites *St00CrossingSprites_init(St00CrossingSprites *this, Fight *
 
 /* St00CrossingSprites's destructor. */
 void St00CrossingSprites_destroy(Entity *this, s32 flags) {
-    this->vtable = &ST00_CROSSING_SPRITES_VTABLE;
+    this->vtable = &ST00_CROSSING_SPRITES_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -2371,7 +2377,7 @@ St00SlidingSprites *St00SlidingSprites_init(St00SlidingSprites *this, Fight *own
     s32 i;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST00_SLIDING_SPRITES_VTABLE;
+    this->entity.vtable = &ST00_SLIDING_SPRITES_VTABLE.entries;
     this->owner = owner;
     for (i = 0; i < 16; i++) {
         /* The match depends on a whole setVector in each arm (the stores before the join). */
@@ -2391,7 +2397,7 @@ St00SlidingSprites *St00SlidingSprites_init(St00SlidingSprites *this, Fight *own
 
 /* St00SlidingSprites's destructor. */
 void St00SlidingSprites_destroy(Entity *this, s32 flags) {
-    this->vtable = &ST00_SLIDING_SPRITES_VTABLE;
+    this->vtable = &ST00_SLIDING_SPRITES_VTABLE.entries;
     entityDestroy(this, 0);
     if (flags & DESTROY_FREE) {
         entityOperatorDelete(this);
@@ -2573,7 +2579,7 @@ typedef struct St00FallingObjectHitbox {
     /* 0x5C */ CollisionSphere part;
 } St00FallingObjectHitbox;
 
-extern EntityVtable ST00_FALLING_OBJECT_HITBOX_VTABLE;
+extern const EntityVtableData ST00_FALLING_OBJECT_HITBOX_VTABLE;
 
 
 /* Constructs the hit sphere of falling object index at its position (radius 0x80, disabled) and adds it to the
@@ -2586,7 +2592,7 @@ St00FallingObjectHitbox *St00FallingObjectHitbox_init(St00FallingObjectHitbox *t
     s32 x, y, z;
 
     entityInit(&this->entity, 0x40000);
-    this->entity.vtable = &ST00_FALLING_OBJECT_HITBOX_VTABLE;
+    this->entity.vtable = &ST00_FALLING_OBJECT_HITBOX_VTABLE.entries;
     StageHit_init(&this->hit, 0x80002800);
     CollisionSphere_init(&this->part, position, 0x80, &this->hit);
     this->owner = owner;
@@ -2622,7 +2628,7 @@ St00FallingObjectHitbox *St00FallingObjectHitbox_init(St00FallingObjectHitbox *t
 void St00FallingObjectHitbox_destroy(St00FallingObjectHitbox *this, s32 flags) {
     ListNode *link;
 
-    this->entity.vtable = &ST00_FALLING_OBJECT_HITBOX_VTABLE;
+    this->entity.vtable = &ST00_FALLING_OBJECT_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node) written out: the match depends on this
      * access order (soundControlDestroy's) */
@@ -2743,7 +2749,7 @@ typedef struct St00MoverHitbox {
     /* 0x54 */ CollisionSphere part;
 } St00MoverHitbox;
 
-extern EntityVtable ST00_MOVER_HITBOX_VTABLE;
+extern const EntityVtableData ST00_MOVER_HITBOX_VTABLE;
 
 /* Constructs the mover's hit sphere at position and adds it to the owner's stage shapes: the twin of
  * St00FallingObjectHitbox_init, with its hit's knockback at four times the velocity. */
@@ -2753,7 +2759,7 @@ St00MoverHitbox *St00MoverHitbox_init(St00MoverHitbox *this, Fight *owner, Vec3 
     s32 x, y, z;
 
     entityInit(&this->entity, 0x40000);
-    this->entity.vtable = &ST00_MOVER_HITBOX_VTABLE;
+    this->entity.vtable = &ST00_MOVER_HITBOX_VTABLE.entries;
     StageHit_init(&this->hit, 0x80002800);
     CollisionSphere_init(&this->part, position, 0x80, &this->hit);
     this->owner = owner;
@@ -2786,7 +2792,7 @@ St00MoverHitbox *St00MoverHitbox_init(St00MoverHitbox *this, Fight *owner, Vec3 
 void St00MoverHitbox_destroy(St00MoverHitbox *this, s32 flags) {
     ListNode *link;
 
-    this->entity.vtable = &ST00_MOVER_HITBOX_VTABLE;
+    this->entity.vtable = &ST00_MOVER_HITBOX_VTABLE.entries;
     this->part.vtable = COLLISION_SHAPE_VTABLE;
     /* listRemove(&this->part.node) written out: the match depends on this
      * access order (soundControlDestroy's) */
@@ -2910,17 +2916,150 @@ void StageHit_setDamage(StageHit *this, s32 damage) {
     this->damage = damage;
 }
 
-/* the virtual tables and the data after them, in the object's order */
-INCLUDE_RODATA_ALIGN8("st00/nonmatchings/st00", ST00_SLIDING_SPRITES_VTABLE);
-INCLUDE_RODATA("st00/nonmatchings/st00", ST00_CROSSING_SPRITES_VTABLE);
-INCLUDE_RODATA("st00/nonmatchings/st00", ST00_COLOR_QUAD_VTABLE);
-INCLUDE_RODATA("st00/nonmatchings/st00", ST00_SIGNAL_QUADS_VTABLE);
-INCLUDE_RODATA("st00/nonmatchings/st00", ST00_LANDING_BURST_VTABLE);
-INCLUDE_RODATA("st00/nonmatchings/st00", ST00_GLOW_QUAD_VTABLE);
-INCLUDE_RODATA("st00/nonmatchings/st00", ST00_PULSE_STRIP_VTABLE);
-INCLUDE_RODATA("st00/nonmatchings/st00", ST00_BACKDROP_GRID_VTABLE);
-INCLUDE_RODATA("st00/nonmatchings/st00", ST00_MOVER_HITBOX_VTABLE);
-INCLUDE_RODATA("st00/nonmatchings/st00", ST00_FALLING_OBJECT_HITBOX_VTABLE);
-INCLUDE_RODATA("st00/nonmatchings/st00", ST00_GROUP_DRAWER_VTABLE);
-INCLUDE_RODATA("st00/nonmatchings/st00", STAGE_HIT_VTABLE);
-INCLUDE_RODATA("st00/nonmatchings/st00", STAGE_MACHINE_VTABLE);
+/* Virtual table for the sprites sliding out on either side of the arena. */
+const EntityVtableData ST00_SLIDING_SPRITES_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St00SlidingSprites_tick),
+        VTABLE_ENTRY(0, St00SlidingSprites_draw),
+        VTABLE_ENTRY(0, St00SlidingSprites_destroy),
+    },
+    VTABLE_END,
+};
+
+/* Virtual table for the sprites crossing the arena. */
+const EntityVtableData ST00_CROSSING_SPRITES_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St00CrossingSprites_tick),
+        VTABLE_ENTRY(0, St00CrossingSprites_draw),
+        VTABLE_ENTRY(0, St00CrossingSprites_destroy),
+    },
+    VTABLE_END,
+};
+
+/* Virtual table for the fixed colour quad. */
+const EntityVtableData ST00_COLOR_QUAD_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St00ColorQuad_tick),
+        VTABLE_ENTRY(0, St00ColorQuad_draw),
+        VTABLE_ENTRY(0, St00ColorQuad_destroy),
+    },
+    VTABLE_END,
+};
+
+/* Virtual table for the two signal quads. */
+const EntityVtableData ST00_SIGNAL_QUADS_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St00SignalQuads_tick),
+        VTABLE_ENTRY(0, St00SignalQuads_draw),
+        VTABLE_ENTRY(0, St00SignalQuads_destroy),
+    },
+    VTABLE_END,
+};
+
+/* Virtual table for a falling object's landing burst. */
+const EntityVtableData ST00_LANDING_BURST_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St00LandingBurst_tick),
+        VTABLE_ENTRY(0, St00LandingBurst_draw),
+        VTABLE_ENTRY(0, St00LandingBurst_destroy),
+    },
+    VTABLE_END,
+};
+
+/* Virtual table for the glow that follows the stage's angle. */
+const EntityVtableData ST00_GLOW_QUAD_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St00GlowQuad_tick),
+        VTABLE_ENTRY(0, St00GlowQuad_draw),
+        VTABLE_ENTRY(0, St00GlowQuad_destroy),
+    },
+    VTABLE_END,
+};
+
+/* Virtual table for the strip of four pulsing quads. */
+const EntityVtableData ST00_PULSE_STRIP_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St00PulseStrip_tick),
+        VTABLE_ENTRY(0, St00PulseStrip_draw),
+        VTABLE_ENTRY(0, St00PulseStrip_destroy),
+    },
+    VTABLE_END,
+};
+
+/* Virtual table for the two backdrop grids. */
+const EntityVtableData ST00_BACKDROP_GRID_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St00BackdropGrid_tick),
+        VTABLE_ENTRY(0, St00BackdropGrid_draw),
+        VTABLE_ENTRY(0, St00BackdropGrid_destroy),
+    },
+    VTABLE_END,
+};
+
+/* Virtual table for the mover's hit sphere. */
+const EntityVtableData ST00_MOVER_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St00MoverHitbox_tick),
+        VTABLE_ENTRY(0, entityDraw),
+        VTABLE_ENTRY(0, St00MoverHitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+/* Virtual table for a falling object's hit sphere. */
+const EntityVtableData ST00_FALLING_OBJECT_HITBOX_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St00FallingObjectHitbox_tick),
+        VTABLE_ENTRY(0, entityDraw),
+        VTABLE_ENTRY(0, St00FallingObjectHitbox_destroy),
+    },
+    VTABLE_END,
+};
+
+/* Virtual table for the entity that draws the stage's mesh group. */
+const EntityVtableData ST00_GROUP_DRAWER_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, entityTick),
+        VTABLE_ENTRY(0, St00GroupDrawer_draw),
+        VTABLE_ENTRY(0, St00GroupDrawer_destroy),
+    },
+    VTABLE_END,
+};
+
+/* Virtual table for the collision owner of a stage hit. */
+const VtableEntry STAGE_HIT_VTABLE[4] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, StageHit_apply),
+    VTABLE_ENTRY(0, StageHit_destroy),
+    VTABLE_END,
+};
+
+/* Virtual table for the Machine stage. */
+const VtableEntry STAGE_MACHINE_VTABLE[15] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, StageMachine_startRound),
+    VTABLE_ENTRY(0, Fight_tick),
+    VTABLE_ENTRY(0, Fight_createController),
+    VTABLE_ENTRY(0, StageMachine_tickScenery),
+    VTABLE_ENTRY(0, Fight_lightFighter),
+    VTABLE_ENTRY(0, Fight_endRound),
+    VTABLE_ENTRY(0, StageMachine_prepareNextRound),
+    VTABLE_ENTRY(0, Fight_drawWorld),
+    VTABLE_ENTRY(0, Fight_drawPauseMenu),
+    VTABLE_ENTRY(0, Fight_createNodeEntity),
+    VTABLE_ENTRY(0, Fight_isFallen),
+    VTABLE_ENTRY(0, Fight_updateCamera),
+    VTABLE_ENTRY(0, StageMachine_destroy),
+    VTABLE_END,
+};
