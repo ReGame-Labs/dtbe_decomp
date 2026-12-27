@@ -9,14 +9,15 @@
 #include "engine/gfx/prim/alloc_poly_ft4.h"
 #include "engine/gfx/prim/alloc_sprt.h"
 #include "engine/gfx/prim/build_line_f3.h"
+#include "engine/gfx/prim/build_line_g2.h"
 #include "engine/gfx/prim/build_poly_f3.h"
 #include "engine/gfx/prim_buffer.h"
 #include "engine/math/block_copy.h"
 #include "engine/math/sin_cos.h"
-#include "gte.h"
 #include "engine/sound/sound_control.h"
 #include "engine/text/font.h"
 #include "stdio.h"
+#include "gte.h"
 
 extern const EntityVtableData D_8006E014;
 extern const EntityVtableData CONFETTI_VTABLE;
@@ -449,24 +450,16 @@ typedef struct BonusFightNodes {
     /* 0xEAC */ BonusFightNodeTurn turns[8];
 } BonusFightNodes;
 
-/* Sets up the round's 8 nodes: keeps each one's place from its mesh scene matrix (meshSceneGetLocalMatrix), gives
- * some a random turn (Fight_random, by node), and adds the ring entity of D_8006E014 as a stage entity. */
-/* copy32BytesLocal into a local, the destination's pointer declared before the source's: the declaration order
- * gives BonusFight_initNodes the game's destination in $t0 and the offset in $a3. */
-#define copyMatrixLocal(dst, src) \
-    ({ \
-        long w0_, w1_, w2_, w3_; \
-        long *dst_ = (long *)(dst); \
-        long *src_ = (long *)(src); \
-        __asm__ volatile("lw %0, 0(%4); lw %1, 4(%4); lw %2, 8(%4); lw %3, 12(%4)" \
-                         : "=&r"(w0_), "=&r"(w1_), "=&r"(w2_), "=&r"(w3_) \
-                         : "r"(src_)); \
-        __asm__ volatile("sw %0, 0(%5); sw %1, 4(%5); sw %2, 8(%5); sw %3, 12(%5); " \
-                         "lw %0, 16(%4); lw %1, 20(%4); lw %2, 24(%4); lw %3, 28(%4); " \
-                         "sw %0, 16(%5); sw %1, 20(%5); sw %2, 24(%5); sw %3, 28(%5)" \
-                         : \
-                         : "r"(w0_), "r"(w1_), "r"(w2_), "r"(w3_), "r"(src_), "r"(dst_)); \
-    })
+/* The entity class of virtual table D_8006E014 (func_800D2E98, 0xE0 bytes, made by BonusFight_initNodes): a ring of
+ * 12 points around the origin that its draw (func_800D2FE8) turns into quads. */
+typedef struct Unk800D2E98 {
+    /* 0x00 */ Entity entity;
+    /* 0x18 */ Fight *scene;
+    /* 0x1C */ VECTOR points[12]; /* radius 608 (19/128 of the unit), z -64 */
+    /* 0xDC */ s16 unkDC;         /* BonusFight_initNodes passes 2 */
+} Unk800D2E98;
+
+Unk800D2E98 *func_800D2E98(Unk800D2E98 *this, Fight *scene, s32 arg2);
 
 static inline void clearTurn(BonusFightNodeTurn *turn) {
     turn->angleX = 0;
@@ -475,6 +468,8 @@ static inline void clearTurn(BonusFightNodeTurn *turn) {
     turn->unkC = 0;
 }
 
+/* Sets up the round's 8 nodes: keeps each one's place from its mesh scene matrix (meshSceneGetLocalMatrix), gives
+ * some a random turn (Fight_random, by node), and adds the ring entity of D_8006E014 as a stage entity. */
 void BonusFight_initNodes(BonusFight *this) {
     BonusFightNodes *nodes = (BonusFightNodes *)this;
     Entity *entity;
@@ -485,7 +480,7 @@ void BonusFight_initNodes(BonusFight *this) {
         s32 x, y, z;
         s32 offset;
 
-        copyMatrixLocal(&m, meshSceneGetLocalMatrix(this->meshScene, this->nodes[i]));
+        copy32BytesLocalDstFirst(&m, meshSceneGetLocalMatrix(this->meshScene, this->nodes[i]));
         offset = i * 16;
         x = m.t[0];
         y = m.t[1];
@@ -503,21 +498,21 @@ void BonusFight_initNodes(BonusFight *this) {
             case 0:
             case 1:
             case 7:
-                nodes->turns[i].angleZ = Fight_random(this);
+                nodes->turns[i].angleZ = Fight_random(&this->base);
                 break;
             case 3:
             case 4:
             case 5:
             case 6:
-                nodes->turns[i].angleZ = Fight_random(this);
-                nodes->turns[i].angleX = Fight_random(this);
+                nodes->turns[i].angleZ = Fight_random(&this->base);
+                nodes->turns[i].angleX = Fight_random(&this->base);
                 break;
             }
         }
     }
-    entity = NEW_ENTITY(0xE0, func_800D2E98, this, 2);
+    entity = NEW_ENTITY(0xE0, func_800D2E98, &this->base, 2);
     if (entity != NULL) {
-        Fight_addStageEntity(this, entity);
+        Fight_addStageEntity(&this->base, entity);
     }
 }
 
@@ -887,17 +882,17 @@ void BonusScoreBoard_draw(BonusBoard *this, Camera *camera) {
     TEXT_SET_COLOR(printer, 0x606080);
     printer.printer.x = 77;
     printer.printer.y = 20;
-    printerPrint(&printer.printer, STR_FORMAT_6D, paletteOwner(this)->scores[0]);
+    printerPrint(&printer.printer, (u8 *)STR_FORMAT_6D, paletteOwner(this)->scores[0]);
     printer.printer.x = 236;
     printer.printer.y = 20;
-    printerPrint(&printer.printer, STR_FORMAT_6D, paletteOwner(this)->scores[1]);
+    printerPrint(&printer.printer, (u8 *)STR_FORMAT_6D, paletteOwner(this)->scores[1]);
     TEXT_SET_COLOR(printer, 0x80);
     printer.printer.x = 78;
     printer.printer.y = 20;
-    printerPrint(&printer.printer, STR_FORMAT_6D, paletteOwner(this)->scores[0]);
+    printerPrint(&printer.printer, (u8 *)STR_FORMAT_6D, paletteOwner(this)->scores[0]);
     printer.printer.x = 237;
     printer.printer.y = 20;
-    printerPrint(&printer.printer, STR_FORMAT_6D, paletteOwner(this)->scores[1]);
+    printerPrint(&printer.printer, (u8 *)STR_FORMAT_6D, paletteOwner(this)->scores[1]);
 
     level = (u8)((COS_SIN_TABLE[((u16)this->frame << 7) & 0xFFF].sin >> 9) + 23);
     green = level >> 1;
@@ -1005,17 +1000,17 @@ void RaceCountBoard_draw(BonusBoard *this, Camera *camera) {
     TEXT_SET_COLOR(printer, 0x606080);
     printer.printer.x = 90;
     printer.printer.y = 20;
-    printerPrint(&printer.printer, STR_FORMAT_3D, paletteOwner(this)->counts[0]);
+    printerPrint(&printer.printer, (u8 *)STR_FORMAT_3D, paletteOwner(this)->counts[0]);
     printer.printer.x = 250;
     printer.printer.y = 20;
-    printerPrint(&printer.printer, STR_FORMAT_3D, paletteOwner(this)->counts[1]);
+    printerPrint(&printer.printer, (u8 *)STR_FORMAT_3D, paletteOwner(this)->counts[1]);
     TEXT_SET_COLOR(printer, 0x80);
     printer.printer.x = 89;
     printer.printer.y = 20;
-    printerPrint(&printer.printer, STR_FORMAT_3D, paletteOwner(this)->counts[0]);
+    printerPrint(&printer.printer, (u8 *)STR_FORMAT_3D, paletteOwner(this)->counts[0]);
     printer.printer.x = 249;
     printer.printer.y = 20;
-    printerPrint(&printer.printer, STR_FORMAT_3D, paletteOwner(this)->counts[1]);
+    printerPrint(&printer.printer, (u8 *)STR_FORMAT_3D, paletteOwner(this)->counts[1]);
 
     /* The match depends on green and blue in their own variables (the bright color adds 4 to each). */
     level = (u8)((COS_SIN_TABLE[((u16)this->frame << 7) & 0xFFF].sin >> 9) + 23);
@@ -1304,15 +1299,6 @@ void Confetti_draw(Confetti *this, Camera *camera) {
 static inline s16 getSinInline(s32 angle) {
     return COS_SIN_TABLE[angle & 0xFFF].sin;
 }
-
-/* The entity class of virtual table D_8006E014 (func_800D2E98, 0xE0 bytes, made by BonusFight_initNodes): a ring of
- * 12 points around the origin that its draw (func_800D2FE8) turns into quads. */
-typedef struct Unk800D2E98 {
-    /* 0x00 */ Entity entity;
-    /* 0x18 */ Fight *scene;
-    /* 0x1C */ VECTOR points[12]; /* radius 608 (19/128 of the unit), z -64 */
-    /* 0xDC */ s16 unkDC;         /* BonusFight_initNodes passes 2 */
-} Unk800D2E98;
 
 /* Constructs the ring: its 12 points at every twelfth of a turn.
  * The match depends on the sine read through getSinInline and the cosine read in place: that makes the loop 46

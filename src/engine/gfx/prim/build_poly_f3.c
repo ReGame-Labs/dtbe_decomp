@@ -1,5 +1,6 @@
 #include "common.h"
 #include "engine/gfx/prim/build_poly_f3.h"
+#include "engine/gfx/prim/alloc_sprt.h"
 #include <libgpu.h>
 #include <libgte.h>
 #include "gte.h"
@@ -11,21 +12,6 @@ typedef struct PolyF3Shape {
 } PolyF3Shape;
 
 #define POLY_F3_CODE 0x20
-#define PRIM_RAW 1
-#define PRIM_SEMI 2
-
-#define gte_loadV3Array(c) __asm__ volatile(                             \
-    "lw $8, 0(%0)\n\tlw $9, 4(%0)\n\tlw $10, 8(%0)\n\t"                  \
-    "lwc2 $0, 0($8)\n\tlwc2 $1, 4($8)\n\t"                               \
-    "lwc2 $2, 0($9)\n\tlwc2 $3, 4($9)\n\t"                               \
-    "lwc2 $4, 0($10)\n\tlwc2 $5, 4($10)"                                 \
-    : : "r"(c) : "$8", "$9", "$10")
-#define gte_avsz3() __asm__ volatile("nop\n\tnop\n\tcop2 0x158002D")
-#define gte_getFlag(r) __asm__ volatile("cfc2 %0, $31" : "=r"(r))
-#define gte_getOtz(r) __asm__ volatile("mfc2 %0, $7" : "=r"(r))
-#define gte_stsxy3_f3(p) __asm__ volatile(                               \
-    "swc2 $12, 8(%0)\n\tswc2 $13, 12(%0)\n\tswc2 $14, 16(%0)"            \
-    : : "r"(p) : "memory")
 
 static inline u_char inline_fn(int arg0) {
     return (u_char)arg0;
@@ -55,11 +41,11 @@ void *buildPolyF3(void *shape, void *packet, u_long *ot, s32 shift) {
     color = s->color & 0xFFFFFF;
     if (color == 0x808080) {
         do {
-            color |= (POLY_F3_CODE | PRIM_RAW | ((s->flags >> 2) & PRIM_SEMI)) << 24;
+            color |= (POLY_F3_CODE | PRIM_RAW_TEXTURE | ((s->flags >> 2) & PRIM_SEMI_TRANS)) << 24;
         } while (0);
     } else {
         do {
-            color |= (POLY_F3_CODE | ((s->flags >> 2) & (PRIM_RAW | PRIM_SEMI))) << 24;
+            color |= (POLY_F3_CODE | ((s->flags >> 2) & (PRIM_RAW_TEXTURE | PRIM_SEMI_TRANS))) << 24;
         } while (0);
     }
     do { *(u32 *)&((POLY_F3 *)packet)->r0 = color; } while (0);

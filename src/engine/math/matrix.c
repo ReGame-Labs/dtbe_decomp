@@ -310,9 +310,9 @@ MATRIX *matrixInvertRigid(MATRIX *out, MATRIX *m) {
     return out;
 }
 
-/* matrixInvert copies a MATRIX as a block move (see "Block moves" in
- * TODO.md): the copy from the local is copy32BytesScratch, whose source
- * pointer is taken before it so GCC allocates it as the game does. */
+/* matrixInvert copies a MATRIX as a block move (see engine/math/block_copy.h):
+ * the copy from the local is copy32BytesScratch, whose source pointer is
+ * taken before it so GCC allocates it as the game does. */
 MATRIX *matrixInvert(MATRIX *out, MATRIX *m) {
     VECTOR translation;
     MATRIX copy;

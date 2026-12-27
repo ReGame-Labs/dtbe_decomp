@@ -20,23 +20,6 @@ s32 Fighter_getPartMask(Fighter *this, s32 parts);
 FighterState *Fighter_getAttackState(Fighter *this);
 FighterState *FighterStateIntro_init(FighterState *this);
 
-/* copy32BytesLocal into a local, the destination's pointer declared before the source's: the declaration order
- * gives Fighter_prepare the game's two pointer increments in order. */
-#define copyMatrixLocal(dst, src) \
-    ({ \
-        long w0_, w1_, w2_, w3_; \
-        long *dst_ = (long *)(dst); \
-        long *src_ = (long *)(src); \
-        __asm__ volatile("lw %0, 0(%4); lw %1, 4(%4); lw %2, 8(%4); lw %3, 12(%4)" \
-                         : "=&r"(w0_), "=&r"(w1_), "=&r"(w2_), "=&r"(w3_) \
-                         : "r"(src_)); \
-        __asm__ volatile("sw %0, 0(%5); sw %1, 4(%5); sw %2, 8(%5); sw %3, 12(%5); " \
-                         "lw %0, 16(%4); lw %1, 20(%4); lw %2, 24(%4); lw %3, 28(%4); " \
-                         "sw %0, 16(%5); sw %1, 20(%5); sw %2, 24(%5); sw %3, 28(%5)" \
-                         : \
-                         : "r"(w0_), "r"(w1_), "r"(w2_), "r"(w3_), "r"(src_), "r"(dst_)); \
-    })
-
 /* the constructors of the 24 fighters (src/battle/fighters/fighter_NN.c) */
 Fighter *Agumon_init(Fighter *this);
 struct Dukemon *Dukemon_init(struct Dukemon *this);
@@ -268,8 +251,8 @@ s32 ARENA_GRIP;
 
 /* Readies the fighter for a round: the arena's friction and grip, its intro body state and idle attack state, its
  * clips, hits and flags cleared, and the camera's lights copied to it for its model. It copies the 0x40 bytes of
- * the lights as a block move (four loads then four stores, twice), which GCC 2.95.2 does not emit (see "Block
- * moves" in TODO.md). */
+ * the lights as a block move (four loads then four stores, twice), which GCC 2.95.2 does not emit (see
+ * engine/math/block_copy.h). */
 void Fighter_prepare(Fighter *this) {
     FighterState *body = (FighterState *)this->bodyStateStorage;
     FighterState *attack = (FighterState *)this->attackStateStorage;
@@ -304,8 +287,8 @@ void Fighter_prepare(Fighter *this) {
     this->unk3C8.pad = 0;
     src = (MATRIX *)cameraGetLights(&this->fight->camera);
     dst = (MATRIX *)&this->lights;
-    copyMatrixLocal(dst, src);
-    copyMatrixLocal(dst + 1, src + 1);
+    copy32BytesLocalDstFirst(dst, src);
+    copy32BytesLocalDstFirst(dst + 1, src + 1);
     modelSetLights(this->model, &this->lights);
     Fighter_poseAtClipStart(this, FIGHTER_CLIP_INTRO);
     this->attackParts = 0;
@@ -1980,7 +1963,6 @@ void integrateForce(Vec3 *move, Vec3 *velocity, Vec3 *force, s32 mass) {
 /* distances added by Fighter_getOpponentInReach, by its index */
 const s16 REACH_DISTANCES[] = { 0x28, 0x60, 0x80 };
 
-
 /* NULL unless the other character (Fight_getOpponent) passes Fighter_isThrowable; else Fighter_findOpponentInCone with
  * AXIS_Z, the square of both characters' Fighter_getRadius plus REACH_DISTANCES[index], and 0x155. */
 Fighter *Fighter_getOpponentInReach(Fighter *this, s32 index) {
@@ -2038,7 +2020,6 @@ static inline MATRIX *transformGetWorldInline(SceneObject *object) {
     transform->valid = 1;
     return matrixMul(&transform->world, transformGetWorld(object->transform.parent), &transform->local.m);
 }
-
 
 /* The other fighter, if it is in the cone of half-angle angle around axis (the fighter's model matrix turns it) and
  * no further than range (squared), else NULL. The match depends on the opponent worked out before the locals and on
@@ -2494,7 +2475,6 @@ void Fighter_attachToPart(Fighter *this, MeshPart *part, u32 handle) {
     }
 }
 
-
 /* Undoes Fighter_attachToPart: detaches the model and takes its local translation (x, y, in 1/256ths, z 0) as the
  * position, then calls Fighter_keepOutOfWalls. */
 void Fighter_detach(Fighter *this) {
@@ -2701,7 +2681,6 @@ const s16 FIGHTER_ATTACK_VOICES[] = {
     0xB1, 0xB9, 0xC1, 0xC7, 0xCD, 0xD6, 0xDD, 0xE5,
     0xED, 0xF3, 0xF9, 0xFD, 0x103, 0x10B, 0x114, 0x11D,
 };
-
 
 /* Runs attack's frame: at frame 0 one of the character's two attack voices, the hit the attack lands, the lunge (scaled
  * by the mass, x by the facing) added to the force, the knockback (x by the facing) and, on the ground, dust for a

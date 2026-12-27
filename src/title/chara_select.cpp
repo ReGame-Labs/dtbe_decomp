@@ -3,7 +3,6 @@
  * through one stack copy per call, g++'s argument temporary (C passes the variable itself). */
 
 #include "common.h"
-#include "gte.h"
 #include <stdio.h>
 #include <libetc.h>
 #include "engine/cd/file_load.h"
@@ -30,6 +29,7 @@
 #include "title/chara_select.h"
 #include "title/title_classes.h"
 #include "psyq.h"
+#include "gte.h"
 
 /* CharacterSelectTask.step */
 #define CHARACTER_SELECT_STEP_ENTER 0

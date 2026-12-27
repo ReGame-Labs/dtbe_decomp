@@ -85,7 +85,7 @@ void lookAtTurn(LookAt *this, s32 yaw, s32 pitch) {
 
 /* Gives the view matrix, rebuilding it first if the view moved. It copies
  * it as a block move (four loads then four stores), which GCC 2.95.2 does not
- * emit for 32 bytes (see "Block moves" in TODO.md). */
+ * emit for 32 bytes (see engine/math/block_copy.h). */
 void lookAtGetView(LookAt *this, MATRIX *view) {
     if (this->dirty) {
         matrixInitLookAt(&this->view, &this->eye, &this->target, &this->up);

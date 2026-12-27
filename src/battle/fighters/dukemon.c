@@ -9,8 +9,6 @@
 #include "engine/math/sin_cos.h"
 #include "engine/math/block_copy.h"
 
-#define UV_BYTES(uv) ((u8 *)&(uv))
-
 static inline s16 getCosInline(s32 angle) { return COS_SIN_TABLE[angle & 0xFFF].cos; }
 static inline s16 getSinInline(s32 angle) { return COS_SIN_TABLE[angle & 0xFFF].sin; }
 

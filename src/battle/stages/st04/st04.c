@@ -2388,7 +2388,8 @@ void St04PartHit_tick(St04PartHit *this) {
             offset.vz = z0;
             if (vecGetLength(&offset) < 0x100) {
                 this->stage->partStates[this->index] = 5;
-                entity = NEW_ENTITY(0x48, HitSpark_init, (Vec3 *)&this->stage->fighterPositions[i], zeroPtr, 0x80, 0x808080);
+                entity = NEW_ENTITY(0x48, HitSpark_init, (Vec3 *)&this->stage->fighterPositions[i], zeroPtr, 0x80,
+                                    0x808080);
                 if (entity != NULL) {
                     Fight_addEntity(&this->stage->base, entity);
                 }

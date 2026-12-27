@@ -189,8 +189,9 @@
             : "$2", "$3", "$4", "$5", "memory"); \
     })
 
-/* copy32BytesFixed followed by an empty asm: GCC 2.95's CSE forgets every value at a volatile asm with no
- * operands, so the game works out the address of dst again after each copy (st00, st09). */
+/* copy32BytesFixed followed by an empty asm. The match depends on the empty asm: GCC 2.95's CSE forgets every
+ * value at a volatile asm with no operands, so the game works out the address of dst again after each copy
+ * (st00, st09). */
 #define copy32BytesFixedBarrier(dst, src) \
     { \
         copy32BytesFixed(dst, src); \

@@ -931,8 +931,6 @@ const SVECTOR STINGMON_SPECIAL2_EFFECT_CORNERS[4] = {
     { 0xC0, 0x100, 0, 0x1000 },
 };
 
-#define UV_BYTES(uv) ((u8 *)&(uv))
-
 void StingmonSpecial2Effect_draw(StingmonSpecial2Effect *this, Camera *camera) {
     MatrixWords m;
     MATRIX *matrix;

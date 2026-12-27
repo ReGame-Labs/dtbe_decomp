@@ -554,4 +554,123 @@
                      : "memory")
 #define scratchStackRestore() __asm__ volatile("lw $fp, 0($sp); lw $sp, 4($sp)" : : : "memory")
 
+/* The primitive builders (engine/gfx/prim/build_*.c) project a shape's
+ * corners with the GTE and write the projected screen coordinates into the
+ * packet. The corners come as an array of SVECTOR pointers. */
+
+/* Loads the two ends of a line into V0 and V1 (buildLineF2, buildLineG2);
+ * the mtc2s clear V1 first. */
+#define gte_loadV2Array(c) __asm__ volatile(                                 \
+    "lw $8, 0(%0)\n\tlw $9, 4(%0)\n\t"                                       \
+    "mtc2 $0, $4\n\tmtc2 $0, $5\n\t"                                         \
+    "lwc2 $0, 0($8)\n\tlwc2 $1, 4($8)\n\t"                                   \
+    "lwc2 $2, 0($9)\n\tlwc2 $3, 4($9)"                                       \
+    : : "r"(c) : "$8", "$9")
+
+/* Loads the three corners of a triangle into V0-V2 (buildLineF3,
+ * buildLineG3, buildPolyF3, buildPolyGT3). */
+#define gte_loadV3Array(c) __asm__ volatile(                                 \
+    "lw $8, 0(%0)\n\tlw $9, 4(%0)\n\tlw $10, 8(%0)\n\t"                      \
+    "lwc2 $0, 0($8)\n\tlwc2 $1, 4($8)\n\t"                                   \
+    "lwc2 $2, 0($9)\n\tlwc2 $3, 4($9)\n\t"                                   \
+    "lwc2 $4, 0($10)\n\tlwc2 $5, 4($10)"                                     \
+    : : "r"(c) : "$8", "$9", "$10")
+
+/* Loads the first three corners of a quad into V0-V2, keeping the fourth
+ * corner's pointer in $11 for gte_loadV4Last (buildLineF3's quads, buildLineF4,
+ * buildLineG2, buildLineG4, buildPolyF4). */
+#define gte_loadV4Array(c) __asm__ volatile(                                 \
+    "lw $8, 0(%0)\n\tlw $9, 4(%0)\n\tlw $10, 8(%0)\n\tlw $11, 12(%0)\n\t"     \
+    "lwc2 $0, 0($8)\n\tlwc2 $1, 4($8)\n\t"                                   \
+    "lwc2 $2, 0($9)\n\tlwc2 $3, 4($9)\n\t"                                   \
+    "lwc2 $4, 0($10)\n\tlwc2 $5, 4($10)"                                     \
+    : : "r"(c) : "$8", "$9", "$10", "$11")
+
+/* Loads the fourth corner of a quad, which gte_loadV4Array left in $11, into
+ * V0 for its own RTPS. */
+#define gte_loadV4Last() __asm__ volatile(                                   \
+    "lwc2 $0, 0($11)\n\tlwc2 $1, 4($11)")
+
+/* Loads one SVECTOR p into V0 (buildTile). */
+#define gte_loadV0(p) __asm__ volatile(                                      \
+    "lwc2 $0, 0(%0)\n\tlwc2 $1, 4(%0)"                                       \
+    : : "r"(p))
+
+/* RTPS: rotates, translates and projects V0 (sf 1), the fourth corner or a
+ * tile's. The two nops let the last lwc2 reach the GTE. */
+#define gte_rotTransPers() __asm__ volatile("nop\n\tnop\n\tcop2 0x180001")
+
+/* AVSZ3: MAC0 = the average Z of the three projected points SXY0-SXY2, in the
+ * GTE's OTZ. */
+#define gte_avsz3() __asm__ volatile("nop\n\tnop\n\tcop2 0x158002D")
+
+/* out = the GTE's flag register; its sign bit is set when a projected point
+ * was behind the camera. */
+#define gte_getFlag(out) __asm__ volatile("cfc2 %0, $31" : "=r"(out))
+
+/* out = OTZ, the average Z gte_avsz3 left. */
+#define gte_getOtz(out) __asm__ volatile("mfc2 %0, $7" : "=r"(out))
+
+/* sz2 and sz1 = SZ2 and SZ1, the projected depths of the first two corners
+ * (buildLineF2, buildLineG2). */
+#define gte_getSz12(sz2, sz1) __asm__ volatile("mfc2 %1, $17\n\tmfc2 %0, $18" : "=r"(sz2), "=r"(sz1))
+
+/* out = SZ3, the projected depth of the third corner (buildTile). */
+#define gte_getSz3(out) __asm__ volatile("mfc2 %0, $19" : "=r"(out))
+
+/* The projected screen coordinates, from SXY0-SXY2, stored into the packet
+ * p. The SXY words are two s16 each; the offsets are those of each packet's
+ * x and y fields. */
+#define gte_stsxy2_f2(p) __asm__ volatile(                                   \
+    "swc2 $12, 8(%0)\n\tswc2 $13, 12(%0)"                                    \
+    : : "r"(p) : "memory")
+#define gte_stsxy2_g2(p) __asm__ volatile(                                   \
+    "swc2 $12, 8(%0)\n\tswc2 $13, 16(%0)"                                    \
+    : : "r"(p) : "memory")
+#define gte_stsxy3_f3(p) __asm__ volatile(                                   \
+    "swc2 $12, 8(%0)\n\tswc2 $13, 12(%0)\n\tswc2 $14, 16(%0)"                \
+    : : "r"(p) : "memory")
+#define gte_stsxy3_g3(p) __asm__ volatile(                                   \
+    "swc2 $12, 8(%0)\n\tswc2 $13, 16(%0)\n\tswc2 $14, 24(%0)"                \
+    : : "r"(p) : "memory")
+#define gte_stsxy3_ft3(p) __asm__ volatile(                                  \
+    "swc2 $12, 8(%0)\n\tswc2 $13, 16(%0)\n\tswc2 $14, 24(%0)"                \
+    : : "r"(p) : "memory")
+#define gte_stsxy3_g4a(p) __asm__ volatile(                                  \
+    "swc2 $12, 8(%0)\n\tswc2 $13, 16(%0)\n\tswc2 $14, 24(%0)"                \
+    : : "r"(p) : "memory")
+#define gte_stsxy1_g4b(p) __asm__ volatile(                                  \
+    "swc2 $14, 32(%0)"                                                       \
+    : : "r"(p) : "memory")
+#define gte_stsxy3_f4a(p) __asm__ volatile(                                  \
+    "swc2 $12, 8(%0)\n\tswc2 $13, 12(%0)\n\tswc2 $14, 16(%0)"                \
+    : : "r"(p) : "memory")
+#define gte_stsxy1_f4b(p) __asm__ volatile(                                  \
+    "swc2 $14, 20(%0)"                                                       \
+    : : "r"(p) : "memory")
+#define gte_stsxy3_ft4a(p) __asm__ volatile(                                 \
+    "swc2 $12, 8(%0)\n\tswc2 $13, 16(%0)\n\tswc2 $14, 24(%0)"                \
+    : : "r"(p) : "memory")
+#define gte_stsxy1_ft4b(p) __asm__ volatile(                                 \
+    "swc2 $14, 32(%0)"                                                       \
+    : : "r"(p) : "memory")
+#define gte_stsxy3_gt4a(p) __asm__ volatile(                                 \
+    "swc2 $12, 8(%0)\n\tswc2 $13, 0x14(%0)\n\tswc2 $14, 0x20(%0)"            \
+    : : "r"(p) : "memory")
+#define gte_stsxy1_gt4b(p) __asm__ volatile(                                 \
+    "swc2 $14, 0x2C(%0)"                                                     \
+    : : "r"(p) : "memory")
+#define gte_stsxy3_gt3(p) __asm__ volatile(                                  \
+    "swc2 $12, 8(%0)\n\tswc2 $13, 20(%0)\n\tswc2 $14, 32(%0)"                \
+    : : "r"(p) : "memory")
+#define gte_stsxy4_f4a(p) __asm__ volatile(                                  \
+    "swc2 $12, 8(%0)\n\tswc2 $13, 12(%0)\n\tswc2 $14, 16(%0)"                \
+    : : "r"(p) : "memory")
+#define gte_stsxy4_f4b(p) __asm__ volatile(                                  \
+    "swc2 $14, 20(%0)"                                                       \
+    : : "r"(p) : "memory")
+#define gte_stsxy1_tile(p) __asm__ volatile(                                 \
+    "swc2 $14, 8(%0)"                                                        \
+    : : "r"(p) : "memory")
+
 #endif /* GTE_H */

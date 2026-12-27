@@ -1445,6 +1445,27 @@ typedef struct ItemSpawnPoint {
 
 void createItemSpawner(Fight *fight, const ItemSpawnPoint *spawnPoints, s32 maxItems);
 
+/* ItemSlot.flags: the slot has an item; the item is hidden (HiddenItem). Bit 4 comes from the spawn point. */
+#define ITEM_SLOT_USED 1
+#define ITEM_SLOT_HIDDEN 2
+
+/* A slot of ITEM_SLOTS: where an item of the spawner is. */
+typedef struct ItemSlot {
+    /* 0x0 */ u8 flags; /* ITEM_SLOT_*; cleared by ItemSpawner_init and ItemSpawner_removeItem */
+    /* 0x1 */ u8 kind;  /* the item's (ItemSpawner_addItem) */
+    /* 0x2 */ s16 x;    /* the position of the slot's object (Item_syncSlot) */
+    /* 0x4 */ s16 y;
+    /* 0x6 */ s16 z;
+} ItemSlot;
+
+/* ITEM_SLOTS: the items the spawner has out, and a slot for each of its spawn points. */
+typedef struct ItemSlots {
+    /* 0x00 */ s32 count;
+    /* 0x04 */ ItemSlot slots[16];
+} ItemSlots;
+
+ItemSlots *getItemSlots(void);
+
 extern const EntityVtableData SPIN_PARTICLE_VTABLE;
 
 /* The grey spin particle's constructor as the game inlines it (createParticle, emitTypeEffectPuff; out-of-line copy

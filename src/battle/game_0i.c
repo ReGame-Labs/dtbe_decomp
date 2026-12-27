@@ -3,6 +3,7 @@
 
 #include "common.h"
 #include "battle/game_classes.h"
+#include "battle/stage_objects.h"
 #include "engine/gfx/prim/alloc_poly_ft4.h"
 #include "engine/gfx/prim/build_line_g2.h"
 #include "engine/gfx/prim_buffer.h"
@@ -97,25 +98,6 @@ void Item_callTouch(ItemView *object, s32 arg);
 void Item_tick(Item *this, s32 arg);
 void Item_move(Item *this);
 void Item_syncSlot(Item *this);
-
-/* ItemSlot.flags: the slot has an item; the item is hidden (HiddenItem). Bit 4 comes from the spawn point. */
-#define ITEM_SLOT_USED 1
-#define ITEM_SLOT_HIDDEN 2
-
-/* A slot of ITEM_SLOTS: where an item of the spawner is. */
-typedef struct ItemSlot {
-    /* 0x0 */ u8 flags; /* ITEM_SLOT_*; cleared by ItemSpawner_init and ItemSpawner_removeItem */
-    /* 0x1 */ u8 kind;  /* the item's (ItemSpawner_addItem) */
-    /* 0x2 */ s16 x;    /* the position of the slot's object (Item_syncSlot) */
-    /* 0x4 */ s16 y;
-    /* 0x6 */ s16 z;
-} ItemSlot;
-
-/* ITEM_SLOTS: the items the spawner has out, and a slot for each of its spawn points. */
-typedef struct ItemSlots {
-    /* 0x00 */ s32 count;
-    /* 0x04 */ ItemSlot slots[16];
-} ItemSlots;
 
 ItemSlots ITEM_SLOTS;
 
@@ -591,17 +573,6 @@ void ItemSpawner_countSpawnPoints(ItemSpawner *this) {
         }
     }
 }
-
-/* The two stage fields the spawn points wait on (the whole stages are in st00.c and st01.cpp). */
-typedef struct St00SignalView {
-    /* 0x0000 */ u8 unk0[0x1050];
-    /* 0x1050 */ s32 signalRed; /* while set, St00SignalQuads turn red */
-} St00SignalView;
-
-typedef struct St01FallingView {
-    /* 0x000 */ u8 unk0[0xF7C];
-    /* 0xF7C */ s16 fallingCount; /* the St01FallingObjects alive */
-} St01FallingView;
 
 /* Whether the spawn point index may spawn an item: its slot must be free; in arena 0 a point with flag 8 waits
  * for the red signal, in arena 1 a point with flag 0x10 for two falling objects. The match depends on the point

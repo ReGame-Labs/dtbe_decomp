@@ -170,8 +170,9 @@ void StageTurn_startRound(StageTurn *this) {
         z = 0x400;
         position.vy = COS_SIN_TABLE[angle & 0xFFF].cos;
         position.vz = z;
-        Fight_addStageEntity(&this->base, (Entity *)St02SpinningSprite_init(sprite, pos,
-                                                                          Fight_random(&this->base) & 0xFFF, look ^= 1));
+        Fight_addStageEntity(&this->base,
+                             (Entity *)St02SpinningSprite_init(sprite, pos, Fight_random(&this->base) & 0xFFF,
+                                                               look ^= 1));
     }
     Fight_addStageEntity(&this->base, &St02Grid_init(entityOperatorNew(sizeof(St02Grid)))->entity);
     createItemSpawner(&this->base, ST02_ITEM_SPAWN_POINTS, 3);

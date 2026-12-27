@@ -13,8 +13,8 @@
 #include "engine/math/matrix.h"
 #include "engine/math/sin_cos.h"
 #include "engine/text/console.h"
-#include "gte.h"
 #include <memory.h>
+#include "gte.h"
 
 /* A gauge of the side HUD (its life and its evolution gauge), each set up by sideGaugeInit with 0x10000 at 0xC. */
 typedef struct SideGauge {

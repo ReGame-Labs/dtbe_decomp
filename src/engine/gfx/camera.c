@@ -74,7 +74,7 @@ void cameraDestroy(Camera *this, s32 flags) {
 /* cameraReset, cameraSetLightColor2, cameraSetLightDirection0,
  * cameraSetLightDirection1, cameraSetLightDirection2 and cameraApplyLights
  * copy a MATRIX as a block move (four loads then four stores), which GCC
- * 2.95.2 does not emit for 32 bytes (see "Block moves" in TODO.md). */
+ * 2.95.2 does not emit for 32 bytes (see engine/math/block_copy.h). */
 
 /* Puts the camera back to its defaults: a 320x240 screen in 4:3, the
  * nearest near plane, the far plane at 0x3200, a view from the eye at

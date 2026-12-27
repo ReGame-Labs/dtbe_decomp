@@ -1183,8 +1183,6 @@ void GokumonSpecial3Hitbox_spawnParticles(GokumonSpecial3Hitbox *this) {
     entityAddSibling(&this->parts.entity, child2);
 }
 
-#define UV_BYTES(uv) ((u8 *)&(uv))
-
 /* Draws Gokumon's special move 3 cyclone as up to 7 stacked rings of 7 PolyFT4 quads around the Y axis. */
 void GokumonSpecial3Hitbox_draw(GokumonSpecial3Hitbox *this, Camera *camera) {
     MatrixWords m;

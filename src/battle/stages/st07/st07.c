@@ -362,7 +362,6 @@ void st07_createBoard(StageBallShoot *this) {
     }
 }
 
-
 /* Sets a side's gauge: BonusFight's setter, out of line in game.bin as BonusFight_setGauge. The match
  * depends on its s16 value parameter: promoted to int, it loads the u16 count with lh before the store. */
 static inline void setGauge(StageBallShoot *this, s32 index, s16 value) {
@@ -949,24 +948,9 @@ void BonusThrower_throw(BonusThrower *this) {
 
 /* read by BonusThrower_place (fourth word 0x1000) */
 const VECTOR D_800D3844 = { 0, -0x40, 0xC8, 0x1000 };
-
-/* The game's world <- local copy with the destination in a3 and the source in a2: copy32BytesFixedLow with its
- * two addresses the other way round, which is what this function's allocation needs. */
-#define copyWorldFromLocal(dst, src) \
-    ({ \
-        __asm__ volatile( \
-            "lw $a1, 0(%1); lw $a0, 4(%1); lw $v1, 8(%1); lw $v0, 12(%1); " \
-            "sw $a1, 0(%0); sw $a0, 4(%0); sw $v1, 8(%0); sw $v0, 12(%0); " \
-            "lw $a1, 16(%1); lw $a0, 20(%1); lw $v1, 24(%1); lw $v0, 28(%1); " \
-            "sw $a1, 16(%0); sw $a0, 20(%0); sw $v1, 24(%0); sw $v0, 28(%0)" \
-            : \
-            : "r"(dst), "r"(src) \
-            : "$2", "$3", "$4", "$5", "memory"); \
-    })
-
 /* transformGetWorld, inlined: the world matrix, from the parent's world and the local matrix when the transform
  * changed; the local matrix at the root. The match depends on the parent read through the model pointer and on
- * copyWorldFromLocal. */
+ * copy32BytesFixedLowDstFirst. */
 static inline MATRIX *modelGetWorld(Model *model) {
     Transform *transform = &model->group.object.transform;
     Transform *parent;
@@ -976,7 +960,7 @@ static inline MATRIX *modelGetWorld(Model *model) {
     }
     parent = model->group.object.transform.parent;
     if (parent == NULL || parent == transform) {
-        copyWorldFromLocal(&transform->world, &transform->local);
+        copy32BytesFixedLowDstFirst(&transform->world, &transform->local);
         return &transform->world;
     }
     transform->valid = 1;
@@ -990,24 +974,6 @@ void BonusThrower_place(BonusThrower *this) {
 
     matrixTransformVec(&m, (VECTOR *)&this->position, &D_800D3844);
 }
-
-/* copy32BytesLocal into a local, the destination's pointer declared before the source's: the declaration order
- * gives BonusThrower_draw the game's saved registers. */
-#define drawCopyLocal(dst, src) \
-    ({ \
-        long w0_, w1_, w2_, w3_; \
-        long *dst_ = (long *)(dst); \
-        long *src_ = (long *)(src); \
-        __asm__ volatile("lw %0, 0(%4); lw %1, 4(%4); lw %2, 8(%4); lw %3, 12(%4)" \
-                         : "=&r"(w0_), "=&r"(w1_), "=&r"(w2_), "=&r"(w3_) \
-                         : "r"(src_)); \
-        __asm__ volatile("sw %0, 0(%5); sw %1, 4(%5); sw %2, 8(%5); sw %3, 12(%5); " \
-                         "lw %0, 16(%4); lw %1, 20(%4); lw %2, 24(%4); lw %3, 28(%4); " \
-                         "sw %0, 16(%5); sw %1, 20(%5); sw %2, 24(%5); sw %3, 28(%5)" \
-                         : \
-                         : "r"(w0_), "r"(w1_), "r"(w2_), "r"(w3_), "r"(src_), "r"(dst_)); \
-    })
-
 /* Copies a position into a matrix's translation t, the three words read before any is stored. */
 static inline void setTranslation(long *t, Vec3 *position) {
     s32 x = position->vx;
@@ -1025,7 +991,7 @@ void BonusThrower_draw(BonusThrower *this, Camera *camera) {
     MatrixWords m;
     PolyFT4Shape shape;
 
-    drawCopyLocal(&m.m, &camera->view->rotation);
+    copy32BytesLocalDstFirst(&m.m, &camera->view->rotation);
     matrixScale(&m.m, this->scale, this->scale, this->scale);
     setTranslation(m.m.t, &this->position);
     setModelMatrix(&m.m);

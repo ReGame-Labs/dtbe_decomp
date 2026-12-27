@@ -110,15 +110,6 @@ extern const EntityVtableData ST00_GROUP_DRAWER_VTABLE;
 extern const VtableEntry STAGE_HIT_VTABLE[];
 extern const VtableEntry STAGE_MACHINE_VTABLE[];
 
-/* Copies a MATRIX (copy32BytesFixed). The match depends on the empty asm after it: GCC 2.95's CSE forgets every value
- * at a volatile asm with no operands (as in gte_loadRotTransSplit), so the game works out the address of dst again
- * after each copy. */
-#define copyMatrixWords(dst, src) \
-    { \
-        copy32BytesFixed(dst, src); \
-        __asm__ volatile("" : :); \
-    }
-
 /* Sets the translation of a matrix, as matrixSetTranslation. */
 static inline void st00_setMatrixTranslation(long *t, s32 x, s32 y, s32 z) {
     t[0] = x;
@@ -387,12 +378,12 @@ void StageMachine_startRound(StageMachine *this) {
     this->meshScene = Fight_getMeshScene(&this->base);
     func_800D47C8(this);
     st00_createGroupDrawer(this);
-    copyMatrixWords(&m.m, meshSceneGetLocalMatrix(this->meshScene, 0xC));
+    copy32BytesFixedBarrier(&m.m, meshSceneGetLocalMatrix(this->meshScene, 0xC));
     this->panels[0].vx = -0x780;
     this->panels[0].pad = 0;
     this->panels[0].vy = m.m.t[1];
     this->panels[0].vz = m.m.t[2];
-    copyMatrixWords(&m.m, meshSceneGetLocalMatrix(this->meshScene, 0xD));
+    copy32BytesFixedBarrier(&m.m, meshSceneGetLocalMatrix(this->meshScene, 0xD));
     this->panels[1].vx = 0x780;
     this->panels[1].pad = 0;
     this->panels[1].vy = m.m.t[1];
@@ -413,7 +404,7 @@ void StageMachine_startRound(StageMachine *this) {
     {
         MATRIX *p = &m.m;
 
-        copyMatrixWords(p, meshSceneGetLocalMatrix(this->meshScene, 4));
+        copy32BytesFixedBarrier(p, meshSceneGetLocalMatrix(this->meshScene, 4));
     }
     this->moverPosition.vx = 0;
     this->moverRest.vx = 0;
@@ -481,12 +472,12 @@ void func_800D468C(StageMachine *this) {
     MATRIX m;
 
     this->unk105C = 0;
-    copyMatrixWords(&m, meshSceneGetLocalMatrix(this->meshScene, 0x19));
+    copy32BytesFixedBarrier(&m, meshSceneGetLocalMatrix(this->meshScene, 0x19));
     this->unkD88 = -0x100;
     st00_setMatrixTranslation(m.t, m.t[0], m.t[1], -0x100);
     st00_setNodeMatrix(this, &m, 0x19);
     meshSceneHideNode(this->meshScene, 0x19);
-    copyMatrixWords(&m, meshSceneGetLocalMatrix(this->meshScene, 0x1A));
+    copy32BytesFixedBarrier(&m, meshSceneGetLocalMatrix(this->meshScene, 0x1A));
     this->unkD8C = -0x100;
     st00_setMatrixTranslation(m.t, m.t[0], m.t[1], -0x100);
     st00_setNodeMatrix(this, &m, 0x1A);
@@ -497,22 +488,22 @@ void func_800D468C(StageMachine *this) {
 void func_800D47C8(StageMachine *this) {
     MATRIX m;
 
-    copyMatrixWords(&m, meshSceneGetLocalMatrix(this->meshScene, 0));
+    copy32BytesFixedBarrier(&m, meshSceneGetLocalMatrix(this->meshScene, 0));
     matrixSetRotationZ(&m, 0);
     meshSceneSetLocalMatrix(this->meshScene, &m, 0);
-    copyMatrixWords(&m, meshSceneGetLocalMatrix(this->meshScene, 1));
+    copy32BytesFixedBarrier(&m, meshSceneGetLocalMatrix(this->meshScene, 1));
     matrixSetRotationZ(&m, 0);
     meshSceneSetLocalMatrix(this->meshScene, &m, 1);
-    copyMatrixWords(&m, meshSceneGetLocalMatrix(this->meshScene, 8));
+    copy32BytesFixedBarrier(&m, meshSceneGetLocalMatrix(this->meshScene, 8));
     matrixSetRotationZ(&m, 0);
     meshSceneSetLocalMatrix(this->meshScene, &m, 8);
-    copyMatrixWords(&m, meshSceneGetLocalMatrix(this->meshScene, 9));
+    copy32BytesFixedBarrier(&m, meshSceneGetLocalMatrix(this->meshScene, 9));
     matrixSetRotationZ(&m, 0);
     meshSceneSetLocalMatrix(this->meshScene, &m, 9);
-    copyMatrixWords(&m, meshSceneGetLocalMatrix(this->meshScene, 10));
+    copy32BytesFixedBarrier(&m, meshSceneGetLocalMatrix(this->meshScene, 10));
     matrixSetRotationZ(&m, 0);
     meshSceneSetLocalMatrix(this->meshScene, &m, 10);
-    copyMatrixWords(&m, meshSceneGetLocalMatrix(this->meshScene, 11));
+    copy32BytesFixedBarrier(&m, meshSceneGetLocalMatrix(this->meshScene, 11));
     matrixSetRotationZ(&m, 0);
     meshSceneSetLocalMatrix(this->meshScene, &m, 11);
 }
@@ -744,30 +735,30 @@ void func_800D5154(StageMachine *this) {
     }
     this->unkEB4.vx += (ST00_RELEASE_POINTS[this->unk1030][0] - this->unkEB4.vx) >> 4;
     this->unkEB4.vy += (ST00_RELEASE_POINTS[this->unk1030][1] - this->unkEB4.vy) >> 4;
-    copyMatrixWords(&m, meshSceneGetLocalMatrix(this->meshScene, 14));
+    copy32BytesFixedBarrier(&m, meshSceneGetLocalMatrix(this->meshScene, 14));
     m.t[0] = this->unkEB4.vx;
     m.t[1] = this->unkEB4.vy;
     m.t[2] = this->unkEB4.vz;
     st00_setNodeMatrix(this, &m, 14);
-    copyMatrixWords(&m, meshSceneGetLocalMatrix(this->meshScene, 15));
+    copy32BytesFixedBarrier(&m, meshSceneGetLocalMatrix(this->meshScene, 15));
     matrixRotateY(&m, this->frames >> 4);
     meshSceneSetLocalMatrix(this->meshScene, &m, 15);
-    copyMatrixWords(&m, meshSceneGetLocalMatrix(this->meshScene, 5));
+    copy32BytesFixedBarrier(&m, meshSceneGetLocalMatrix(this->meshScene, 5));
     matrixRotateY(&m, half >> 4);
     meshSceneSetLocalMatrix(this->meshScene, &m, 5);
-    copyMatrixWords(&m, meshSceneGetLocalMatrix(this->meshScene, 6));
+    copy32BytesFixedBarrier(&m, meshSceneGetLocalMatrix(this->meshScene, 6));
     matrixRotateY(&m, -(half >> 4));
     meshSceneSetLocalMatrix(this->meshScene, &m, 6);
-    copyMatrixWords(&m, meshSceneGetLocalMatrix(this->meshScene, 16));
+    copy32BytesFixedBarrier(&m, meshSceneGetLocalMatrix(this->meshScene, 16));
     matrixSetRotationZ(&m, this->unkEB0);
     meshSceneSetLocalMatrix(this->meshScene, &m, 16);
-    copyMatrixWords(&m, meshSceneGetLocalMatrix(this->meshScene, 17));
+    copy32BytesFixedBarrier(&m, meshSceneGetLocalMatrix(this->meshScene, 17));
     matrixSetRotationZ(&m, -this->unkEB0);
     meshSceneSetLocalMatrix(this->meshScene, &m, 17);
-    copyMatrixWords(&m, meshSceneGetLocalMatrix(this->meshScene, 18));
+    copy32BytesFixedBarrier(&m, meshSceneGetLocalMatrix(this->meshScene, 18));
     matrixSetRotationX(&m, this->unkEB0);
     meshSceneSetLocalMatrix(this->meshScene, &m, 18);
-    copyMatrixWords(&m, meshSceneGetLocalMatrix(this->meshScene, 19));
+    copy32BytesFixedBarrier(&m, meshSceneGetLocalMatrix(this->meshScene, 19));
     matrixSetRotationX(&m, -this->unkEB0);
     meshSceneSetLocalMatrix(this->meshScene, &m, 19);
 }
@@ -885,10 +876,10 @@ void func_800D5A68(StageMachine *this) {
     case 2:
         break;
     case 1:
-        copyMatrixWords(&m, meshSceneGetLocalMatrix(this->meshScene, 0));
+        copy32BytesFixedBarrier(&m, meshSceneGetLocalMatrix(this->meshScene, 0));
         matrixSetRotationZ(&m, this->unkD6C);
         meshSceneSetLocalMatrix(this->meshScene, &m, 0);
-        copyMatrixWords(&m, meshSceneGetLocalMatrix(this->meshScene, 1));
+        copy32BytesFixedBarrier(&m, meshSceneGetLocalMatrix(this->meshScene, 1));
         matrixSetRotationZ(&m, -this->unkD6C);
         meshSceneSetLocalMatrix(this->meshScene, &m, 1);
         this->unkD6C += 0xC;
@@ -899,10 +890,10 @@ void func_800D5A68(StageMachine *this) {
         }
         break;
     case 3:
-        copyMatrixWords(&m, meshSceneGetLocalMatrix(this->meshScene, 0));
+        copy32BytesFixedBarrier(&m, meshSceneGetLocalMatrix(this->meshScene, 0));
         matrixSetRotationZ(&m, this->unkD6C);
         meshSceneSetLocalMatrix(this->meshScene, &m, 0);
-        copyMatrixWords(&m, meshSceneGetLocalMatrix(this->meshScene, 1));
+        copy32BytesFixedBarrier(&m, meshSceneGetLocalMatrix(this->meshScene, 1));
         matrixSetRotationZ(&m, -this->unkD6C);
         meshSceneSetLocalMatrix(this->meshScene, &m, 1);
         this->unkD6C -= 8;
@@ -956,7 +947,7 @@ void func_800D5E30(StageMachine *this) {
         this->unk1054 = 0;
         break;
     case 1:
-        copyMatrixWords(&m, meshSceneGetLocalMatrix(this->meshScene, 4));
+        copy32BytesFixedBarrier(&m, meshSceneGetLocalMatrix(this->meshScene, 4));
         m.t[0] = this->moverPosition.vx;
         st00_setNodeMatrix(this, &m, 4);
         if (this->unkED0 == 0) {
@@ -1025,7 +1016,7 @@ void func_800D5E30(StageMachine *this) {
         copy32BytesLocal(&m, meshSceneGetLocalMatrix(this->meshScene, 2));
         matrixSetRotationZ(&m, this->unk1054);
         meshSceneSetLocalMatrix(this->meshScene, &m, 2);
-        copyMatrixWords(&m, meshSceneGetLocalMatrix(this->meshScene, 3));
+        copy32BytesFixedBarrier(&m, meshSceneGetLocalMatrix(this->meshScene, 3));
         matrixSetRotationZ(&m, -this->unk1054);
         meshSceneSetLocalMatrix(this->meshScene, &m, 3);
         this->unk1054 += 0x10;
@@ -1042,7 +1033,7 @@ void func_800D5E30(StageMachine *this) {
         copy32BytesLocal(&m, meshSceneGetLocalMatrix(this->meshScene, 2));
         matrixSetRotationZ(&m, this->unk1054);
         meshSceneSetLocalMatrix(this->meshScene, &m, 2);
-        copyMatrixWords(&m, meshSceneGetLocalMatrix(this->meshScene, 3));
+        copy32BytesFixedBarrier(&m, meshSceneGetLocalMatrix(this->meshScene, 3));
         matrixSetRotationZ(&m, -this->unk1054);
         meshSceneSetLocalMatrix(this->meshScene, &m, 3);
         this->unk1054 -= 0x10;
@@ -1055,7 +1046,7 @@ void func_800D5E30(StageMachine *this) {
         s32 y;
         s32 z;
 
-        copyMatrixWords(&m, meshSceneGetLocalMatrix(this->meshScene, 4));
+        copy32BytesFixedBarrier(&m, meshSceneGetLocalMatrix(this->meshScene, 4));
         m.t[0] = this->moverPosition.vx;
         st00_setNodeMatrix(this, &m, 4);
         x = this->moverPosition.vx;
@@ -1149,16 +1140,16 @@ void func_800D6534(StageMachine *this) {
         /* fallthrough */
     case 3:
         if ((u16)this->unk1048 != 0) {
-            copyMatrixWords(&m.m, meshSceneGetLocalMatrix(this->meshScene, 8));
+            copy32BytesFixedBarrier(&m.m, meshSceneGetLocalMatrix(this->meshScene, 8));
             matrixSetRotationZ(&m.m, this->unk1058);
             meshSceneSetLocalMatrix(this->meshScene, &m.m, 8);
-            copyMatrixWords(&m.m, meshSceneGetLocalMatrix(this->meshScene, 9));
+            copy32BytesFixedBarrier(&m.m, meshSceneGetLocalMatrix(this->meshScene, 9));
             matrixSetRotationZ(&m.m, this->unk1058);
             meshSceneSetLocalMatrix(this->meshScene, &m.m, 9);
-            copyMatrixWords(&m.m, meshSceneGetLocalMatrix(this->meshScene, 10));
+            copy32BytesFixedBarrier(&m.m, meshSceneGetLocalMatrix(this->meshScene, 10));
             matrixSetRotationZ(&m.m, -this->unk1058);
             meshSceneSetLocalMatrix(this->meshScene, &m.m, 10);
-            copyMatrixWords(&m.m, meshSceneGetLocalMatrix(this->meshScene, 11));
+            copy32BytesFixedBarrier(&m.m, meshSceneGetLocalMatrix(this->meshScene, 11));
             matrixSetRotationZ(&m.m, -this->unk1058);
             meshSceneSetLocalMatrix(this->meshScene, &m.m, 11);
             if (this->unk1058 < 0x1FF) {
@@ -1175,16 +1166,16 @@ void func_800D6534(StageMachine *this) {
         st00_pickDirectionOrder(this);
         break;
     case 4:
-        copyMatrixWords(&m.m, meshSceneGetLocalMatrix(this->meshScene, 8));
+        copy32BytesFixedBarrier(&m.m, meshSceneGetLocalMatrix(this->meshScene, 8));
         matrixSetRotationZ(&m.m, this->unk1058);
         meshSceneSetLocalMatrix(this->meshScene, &m.m, 8);
-        copyMatrixWords(&m.m, meshSceneGetLocalMatrix(this->meshScene, 9));
+        copy32BytesFixedBarrier(&m.m, meshSceneGetLocalMatrix(this->meshScene, 9));
         matrixSetRotationZ(&m.m, this->unk1058);
         meshSceneSetLocalMatrix(this->meshScene, &m.m, 9);
-        copyMatrixWords(&m.m, meshSceneGetLocalMatrix(this->meshScene, 10));
+        copy32BytesFixedBarrier(&m.m, meshSceneGetLocalMatrix(this->meshScene, 10));
         matrixSetRotationZ(&m.m, -this->unk1058);
         meshSceneSetLocalMatrix(this->meshScene, &m.m, 10);
-        copyMatrixWords(&m.m, meshSceneGetLocalMatrix(this->meshScene, 11));
+        copy32BytesFixedBarrier(&m.m, meshSceneGetLocalMatrix(this->meshScene, 11));
         matrixSetRotationZ(&m.m, -this->unk1058);
         meshSceneSetLocalMatrix(this->meshScene, &m.m, 11);
         if (this->unk1058 != 0) {
@@ -1233,7 +1224,7 @@ void func_800D6534(StageMachine *this) {
                     s32 inside = 0;
 
                     world = &m.m;
-                    copyMatrixWords(world, meshSceneGetWorldMatrix(this->meshScene, ST00_PUSH_NODES[i]));
+                    copy32BytesFixedBarrier(world, meshSceneGetWorldMatrix(this->meshScene, ST00_PUSH_NODES[i]));
                     matrixInvertRigid(toLocal, &m.m);
                     matrixTransformVec(toLocal, &local, &positions[side]);
                     if (i < 2) {
@@ -1299,13 +1290,13 @@ void func_800D6D74(StageMachine *this) {
         }
         break;
     }
-    copyMatrixWords(&m, meshSceneGetLocalMatrix(this->meshScene, 0xC));
+    copy32BytesFixedBarrier(&m, meshSceneGetLocalMatrix(this->meshScene, 0xC));
     m.t[0] = this->panels[0].vx - this->unkD74;
     st00_setNodeMatrix(this, &m, 0xC);
     limits[0].vx = m.t[0];
     limits[0].vy = m.t[1];
     limits[0].vz = m.t[2];
-    copyMatrixWords(&m, meshSceneGetLocalMatrix(this->meshScene, 0xD));
+    copy32BytesFixedBarrier(&m, meshSceneGetLocalMatrix(this->meshScene, 0xD));
     m.t[0] = this->panels[1].vx + this->unkD74;
     st00_setNodeMatrix(this, &m, 0xD);
     limits[1].vx = m.t[0];
@@ -1540,7 +1531,6 @@ void func_800D76FC(StageMachine *this) {
         }
     }
 }
-
 
 /* Constructs a St00GroupDrawer for the Fight whose entity group will hold it, and the stage's MeshScene
  * (st00_createGroupDrawer, which also passes 0x1C, unused). */
@@ -1872,7 +1862,6 @@ void St00GlowQuad_draw(St00GlowQuad *this, Camera *arg) {
         PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift + 1);
     }
 }
-
 
 /* What a falling object leaves where it lands hard (func_800D70E4 makes it): four quads around points near the
  * landing spot, which grow until they vanish. */
@@ -2404,7 +2393,6 @@ void St00SlidingSprites_destroy(Entity *this, s32 flags) {
     }
 }
 
-
 /* St00SlidingSprites's tick: every 16 frames two more sprites move; each speeds up, outwards, its brightness
  * falling with the distance to +-0xA80, and starts again from +-0x880 past it. */
 void St00SlidingSprites_tick(St00SlidingSprites *this, s32 arg) {
@@ -2580,7 +2568,6 @@ typedef struct St00FallingObjectHitbox {
 } St00FallingObjectHitbox;
 
 extern const EntityVtableData ST00_FALLING_OBJECT_HITBOX_VTABLE;
-
 
 /* Constructs the hit sphere of falling object index at its position (radius 0x80, disabled) and adds it to the
  * owner's stage shapes; its hit's knockback is the velocity scaled and lifted as HolydramonSpecial1Hitbox_init does

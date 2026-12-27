@@ -11,6 +11,7 @@
 #include "engine/gfx/prim/build_line_g2.h"
 #include "engine/gfx/prim_buffer.h"
 #include "engine/gfx/scene_graph.h"
+#include "engine/math/block_copy.h"
 #include "engine/math/matrix.h"
 #include "engine/math/sin_cos.h"
 #include "gte.h"
@@ -1002,20 +1003,6 @@ typedef struct PatamonSpecial2Effect {
     /* 0x11C */ s32 vramY;
 } PatamonSpecial2Effect;
 
-/* copy32BytesFixedLow with dst and src given the other way round: GCC then puts the world in $a3 and the local in
- * $a2, the registers this function's copy uses. */
-#define copyWorldBlock(dst, src) \
-    ({ \
-        __asm__ volatile( \
-            "lw $a1, 0(%1); lw $a0, 4(%1); lw $v1, 8(%1); lw $v0, 12(%1); " \
-            "sw $a1, 0(%0); sw $a0, 4(%0); sw $v1, 8(%0); sw $v0, 12(%0); " \
-            "lw $a1, 16(%1); lw $a0, 20(%1); lw $v1, 24(%1); lw $v0, 28(%1); " \
-            "sw $a1, 16(%0); sw $a0, 20(%0); sw $v1, 24(%0); sw $v0, 28(%0)" \
-            : \
-            : "r"(dst), "r"(src) \
-            : "$2", "$3", "$4", "$5", "memory"); \
-    })
-
 /* The world matrix of a scene object, transformGetWorld's body as the game inlines it: the parent's world times the
  * local one, or the local one at the root. The object is read through its own pointer so the transform's address is
  * worked out early, which keeps the game's block layout. */
@@ -1030,7 +1017,7 @@ static inline MATRIX *sceneObjectGetWorld(SceneObject *object) {
     } else {
         parent = object->transform.parent;
         if (parent == NULL || parent == transform) {
-            copyWorldBlock(&object->transform.world, &object->transform.local);
+            copy32BytesFixedLowDstFirst(&object->transform.world, &object->transform.local);
             world = &object->transform.world;
         } else {
             object->transform.valid = 1;

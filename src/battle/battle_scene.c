@@ -1765,10 +1765,14 @@ void Fight_updateCamera(Fight *this) {
         max.vx = pos.vx + halfWidth;
         min.vy = pos.vy - halfHeight;
         max.vy = pos.vy + halfHeight;
-        min.vx = min.vx < this->boundLeft ? this->boundLeft : min.vx > this->boundRight - 0x280 ? this->boundRight - 0x280 : min.vx;
-        min.vy = min.vy < this->boundTop ? this->boundTop : min.vy > this->boundBottom - 0x200 ? this->boundBottom - 0x200 : min.vy;
-        max.vx = max.vx < this->boundLeft + 0x280 ? this->boundLeft + 0x280 : max.vx > this->boundRight ? this->boundRight : max.vx;
-        max.vy = max.vy < this->boundTop + 0x200 ? this->boundTop + 0x200 : max.vy > this->boundBottom ? this->boundBottom : max.vy;
+        min.vx = min.vx < this->boundLeft ? this->boundLeft
+                : min.vx > this->boundRight - 0x280 ? this->boundRight - 0x280 : min.vx;
+        min.vy = min.vy < this->boundTop ? this->boundTop
+                : min.vy > this->boundBottom - 0x200 ? this->boundBottom - 0x200 : min.vy;
+        max.vx = max.vx < this->boundLeft + 0x280 ? this->boundLeft + 0x280
+                : max.vx > this->boundRight ? this->boundRight : max.vx;
+        max.vy = max.vy < this->boundTop + 0x200 ? this->boundTop + 0x200
+                : max.vy > this->boundBottom ? this->boundBottom : max.vy;
         halfHeight = (max.vy - min.vy) / 2;
         halfWidth = (max.vx - min.vx) / 2;
         halfWidth = halfWidth < halfHeight * 4 / 3 ? halfWidth : halfHeight * 4 / 3;

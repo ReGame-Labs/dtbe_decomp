@@ -18,30 +18,6 @@
 #include "engine/system/memory.h"
 #include "engine/sound/sound_control.h"
 
-/* copy32BytesFixed into a local: the empty asm keeps GCC's CSE from reusing the address. */
-#define copyMatrixWords(dst, src) \
-    { \
-        copy32BytesFixed(dst, src); \
-        __asm__ volatile("" : :); \
-    }
-
-/* copy32BytesLocal into a local, the destination's pointer declared before the source's: the declaration order
- * gives BonusThrower_draw the game's saved registers. */
-#define copyMatrixLocal(dst, src) \
-    ({ \
-        long w0_, w1_, w2_, w3_; \
-        long *dst_ = (long *)(dst); \
-        long *src_ = (long *)(src); \
-        __asm__ volatile("lw %0, 0(%4); lw %1, 4(%4); lw %2, 8(%4); lw %3, 12(%4)" \
-                         : "=&r"(w0_), "=&r"(w1_), "=&r"(w2_), "=&r"(w3_) \
-                         : "r"(src_)); \
-        __asm__ volatile("sw %0, 0(%5); sw %1, 4(%5); sw %2, 8(%5); sw %3, 12(%5); " \
-                         "lw %0, 16(%4); lw %1, 20(%4); lw %2, 24(%4); lw %3, 28(%4); " \
-                         "sw %0, 16(%5); sw %1, 20(%5); sw %2, 24(%5); sw %3, 28(%5)" \
-                         : \
-                         : "r"(w0_), "r"(w1_), "r"(w2_), "r"(w3_), "r"(src_), "r"(dst_)); \
-    })
-
 /* The stage's computer player (StageJewelHunt_createController), derived from Controller. */
 typedef struct JewelHuntController {
     /* 0x00 */ Controller base;
@@ -524,7 +500,6 @@ void st09_createThrowers(Fight *this) {
     }
 }
 
-
 /* vector_ops.c's vecClear, inlined: the match depends on clearing through a pointer. */
 static inline VECTOR *clearVector(VECTOR *v) {
     v->vx = 0;
@@ -931,7 +906,7 @@ void BonusThrower_draw(BonusThrower *this, Camera *camera) {
     PolyFT4Shape shape;
     u32 shade;
 
-    copyMatrixLocal(&m.m, &camera->view->rotation);
+    copy32BytesLocalDstFirst(&m.m, &camera->view->rotation);
     matrixScale(&m.m, this->scale, this->scale, this->scale);
     setTranslation(m.m.t, &this->position);
     setModelMatrix(&m.m);
@@ -1009,7 +984,6 @@ void St09Rings_destroy(Entity *this, s32 flags) {
         entityOperatorDelete(this);
     }
 }
-
 
 /* St09Rings's tick: every 4 frames two more rings move; each speeds up, its brightness falling
  * with the distance from its start, and starts again from there at the end of its way. */
@@ -1215,7 +1189,7 @@ St09Jewel *St09Jewel_init(St09Jewel *this, StageJewelHunt *stage, MeshScene *sce
     {
         MatrixWords m;
 
-        copyMatrixWords(&m.m, St09Jewel_getLocalMatrix(this));
+        copy32BytesFixedBarrier(&m.m, St09Jewel_getLocalMatrix(this));
         m.words[5] = 0;
         m.words[6] = 0;
         m.words[7] = 0;
@@ -1304,7 +1278,7 @@ void St09Jewel_tick(St09Jewel *this) {
         u16 angle;
         u16 scale;
 
-        copyMatrixWords(&m.m, St09Jewel_getLocalMatrix(this));
+        copy32BytesFixedBarrier(&m.m, St09Jewel_getLocalMatrix(this));
         m.words[5] = 0;
         m.words[6] = 0;
         m.words[7] = 0;

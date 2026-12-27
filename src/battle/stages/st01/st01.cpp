@@ -9,7 +9,6 @@
 #include "battle/stage_objects.h"
 #include "psyq.h"
 #include "abs.h"
-#include "gte.h"
 #include "engine/gfx/camera.h"
 #include "engine/gfx/ordering_table.h"
 #include "engine/gfx/mesh_scene.h"
@@ -23,6 +22,7 @@
 #include "engine/task/entity.h"
 #include "engine/system/memory.h"
 #include "engine/math/block_copy.h"
+#include "gte.h"
 
 EXTERN_C_BEGIN
 

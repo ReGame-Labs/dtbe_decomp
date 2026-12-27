@@ -1204,10 +1204,6 @@ void SaintGargomonSpecial3BarrageHitbox_tick(SaintGargomonSpecial3BarrageHitbox 
     }
 }
 
-/* PolyFT4Shape's uv words as their u and v bytes: game_classes.h types them u16, and the game stores the bytes
- * (RESULT.md). */
-#define UV_BYTES(uv) ((u8 *)&(uv))
-
 /* matrixSetTranslationVec (engine/math/matrix_ops.c), which game.bin inlines. */
 static inline MATRIX *matrixSetTranslationVecInline(MATRIX *m, VECTOR *v) {
     s32 x = v->vx;

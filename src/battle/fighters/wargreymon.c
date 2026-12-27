@@ -1603,8 +1603,6 @@ void WarGreymonSpecial3Hitbox_explode(WarGreymonSpecial3Hitbox *this, s32 fighte
     soundControlPlaySound(&SOUND_CONTROL, 0x10A, 0);
 }
 
-#define UV_BYTES(uv) ((u8 *)&(uv))
-
 static inline void setTranslation(long *t, Vec3 *v) {
     s32 x = v->vx;
     s32 y = v->vy;

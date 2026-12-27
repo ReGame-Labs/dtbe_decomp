@@ -2,6 +2,7 @@
 
 #include "common.h"
 #include "battle/game_classes.h"
+#include "battle/stage_objects.h"
 #include "engine/pad/pad.h"
 #include <abs.h>
 
@@ -114,29 +115,6 @@ static inline void setRay(Vec3 *start, Vec3 *end, s32 x, s32 bottom, s32 top, s3
     end->vy = top;
     start->vy = bottom;
 }
-
-/* The spawner's item list (game_0i.c). The computer reads kind as a signed byte. */
-typedef struct ItemSlot {
-    /* 0x0 */ u8 flags;
-    /* 0x1 */ u8 kind;
-    /* 0x2 */ s16 x;
-    /* 0x4 */ s16 y;
-    /* 0x6 */ s16 z;
-} ItemSlot;
-
-typedef struct ItemSlots {
-    /* 0x00 */ s32 count;
-    /* 0x04 */ ItemSlot slots[16];
-} ItemSlots;
-
-#define ITEM_SLOT_HIDDEN 2
-
-ItemSlots *getItemSlots(void);
-
-typedef struct St01FallingView {
-    /* 0x000 */ u8 unk0[0xF7C];
-    /* 0xF7C */ s16 fallingCount;
-} St01FallingView;
 
 s32 Fighter_isInvulnerable(Fighter *this);
 
