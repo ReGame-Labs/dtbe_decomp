@@ -269,6 +269,9 @@ s32 planeGetDistance(Plane *this, VECTOR *point) {
             this->normal[2] * point->vz + this->distance) >> 12;
 }
 
+/* cameraClipLine's print of a pass's two outcodes */
+const char D_80010594[16] = "%d:%04lx %04lx\n";
+
 /* Clips the line from start to end to the sides of the view frustum. Returns
  * whether it is outside them. */
 s32 cameraClipLine(Camera *this, SVECTOR *start, SVECTOR *end) {
@@ -299,7 +302,7 @@ s32 cameraClipLine(Camera *this, SVECTOR *start, SVECTOR *end) {
     }
     if (i > SIDE_PLANE_COUNT) {
         for (j = 0; j < i; j++) {
-            printf("%d:%04lx %04lx\n", j, CLIP_OUTCODES[j].start, CLIP_OUTCODES[j].end);
+            printf(D_80010594, j, CLIP_OUTCODES[j].start, CLIP_OUTCODES[j].end);
         }
     }
     return 0;

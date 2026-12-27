@@ -2,7 +2,8 @@
  * executable's loading screen. */
 
 #include "common.h"
-#include "battle/game_classes.h"
+/* Not battle/game_classes.h: it declares FIGHT_LOADING_SCREEN_VTABLE as a LoadingScreenVtable (the entries alone,
+ * as game_main.c points at them), and this file defines it with its end entry. */
 #include "engine/game/game_state.h"
 #include "engine/game/loading_screen.h"
 #include "engine/gfx/prim/alloc_sprt.h"
@@ -10,6 +11,7 @@
 #include "stdio.h"
 
 extern u_long *D_8005F844; /* an ordering table: FightLoadingScreen_draw draws in the slot before it */
+extern const LoadingScreenVtableData FIGHT_LOADING_SCREEN_VTABLE;
 
 const char PATH_BONUS_LOADING_FORMAT[] = "system/bonus%02d.tim";
 const char PATH_LOADING_FORMAT[] = "system/load%02d.tim";
@@ -92,8 +94,16 @@ void FightLoadingScreen_draw(FightLoadingScreen *this) {
 /* Constructs the fight's loading screen on the executable's. */
 LoadingScreen *FightLoadingScreen_init(LoadingScreen *this) {
     loadingScreenInit(this);
-    this->vtable = &FIGHT_LOADING_SCREEN_VTABLE;
+    this->vtable = &FIGHT_LOADING_SCREEN_VTABLE.entries;
     return this;
 }
 
-INCLUDE_RODATA_ALIGN8("game/nonmatchings/battle_loading", FIGHT_LOADING_SCREEN_VTABLE);
+/* the virtual table of FightLoadingScreen */
+const LoadingScreenVtableData FIGHT_LOADING_SCREEN_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, FightLoadingScreen_load),
+        VTABLE_ENTRY(0, FightLoadingScreen_draw),
+    },
+    VTABLE_END,
+};

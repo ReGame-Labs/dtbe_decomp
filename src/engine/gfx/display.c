@@ -213,7 +213,12 @@ void displaySetTvSize(Display *this, s32 width, s32 height) {
     this->disp[1].screen.h = height;
 }
 
-INCLUDE_RODATA("main/nonmatchings/gfx/display", VRAM_CLEAR_RECTS);
+/* The two 512 by 512 halves of VRAM, side by side, which displayStart clears to black. In .rodata by attribute:
+ * display.h declares it without const, as ClearImage2 takes it. */
+RECT VRAM_CLEAR_RECTS[2] __attribute__((section(".rodata"))) = {
+    { 0, 0, 512, 512 },
+    { 512, 0, 512, 512 },
+};
 
 /* Shows env from both buffers, or each buffer its own environment when env is
  * NULL. */

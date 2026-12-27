@@ -29,6 +29,18 @@ typedef struct St06LevelEntry {
     /* 0x4 */ s32 level;
 } St06LevelEntry;
 
+/* The virtual table of the entities in StageBoss.levels: an entity's, then the slot that takes the level. */
+typedef struct St06LevelVtable {
+    /* 0x00 */ EntityVtable entity;
+    /* 0x20 */ VtableEntry setLevel; /* (Entity *, s32 level) */
+} St06LevelVtable;
+
+/* an St06LevelVtable as defined in C: then the zero entry g++ ends a virtual table with */
+typedef struct St06LevelVtableData {
+    /* 0x00 */ St06LevelVtable entries;
+    /* 0x28 */ VtableEntry end;
+} St06LevelVtableData;
+
 /* Arena 6's stage, "Boss" in STAGE_NAMES (StageBoss_init, virtual table STAGE_BOSS_VTABLE): a Fight whose arena
  * moves along x with the fighters on it (StageBoss_tick); it keeps four scenery entities by handle with a level. */
 typedef struct StageBoss {
@@ -54,7 +66,7 @@ typedef struct Unk800D5164 {
     /* 0x24 */ s32 unk24;
 } Unk800D5164;
 
-extern EntityVtable D_800D3A4C;
+extern const EntityVtableData D_800D3A4C;
 
 /* The entity class func_800D5040 constructs (virtual table D_800D3A74). */
 typedef struct Unk800D5040 {
@@ -65,7 +77,7 @@ typedef struct Unk800D5040 {
     /* 0x24 */ s32 unk24;
 } Unk800D5040;
 
-extern EntityVtable D_800D3A74;
+extern const St06LevelVtableData D_800D3A74;
 
 /* The entity class func_800D557C constructs (virtual table D_800D3A24): a sprite at the stage's scroll that comes
  * nearer, grows and spins (func_800D55D4) and adds a func_800D57C4 effect every 16 frames. */
@@ -78,7 +90,7 @@ typedef struct Unk800D557C {
     /* 0x30 */ s32 frames;
 } Unk800D557C;
 
-extern EntityVtable D_800D3A24;
+extern const EntityVtableData D_800D3A24;
 
 /* The base of the stage's level entities (St06LevelEntity_init, virtual table ST06_LEVEL_ENTITY_VTABLE, an
  * St06LevelVtable): no tick or draw of its own; St06Rings and the class of D_800D3A74 take its setLevel. No code of
@@ -88,7 +100,7 @@ typedef struct St06LevelEntity {
     /* 0x18 */ s32 level;
 } St06LevelEntity;
 
-extern EntityVtable ST06_LEVEL_ENTITY_VTABLE;
+extern const St06LevelVtableData ST06_LEVEL_ENTITY_VTABLE;
 
 /* The stage's background (St06Background_init, virtual table ST06_BACKGROUND_VTABLE; StageBoss_startRound clears the
  * Fight's own and keeps this one as levels[0]): drawn into the camera's first-drawn slot, in the first round as the
@@ -106,7 +118,7 @@ typedef struct St06Background {
 void St06Background_drawFirstRound(St06Background *this, s32 arg);
 void St06Background_drawLaterRound(St06Background *this, s32 arg);
 
-extern VtableEntry STAGE_BOSS_VTABLE[];
+extern const VtableEntry STAGE_BOSS_VTABLE[];
 
 /* An arena collision line as the stage defines it: its ends. */
 typedef struct St06LineEnds {
@@ -114,11 +126,10 @@ typedef struct St06LineEnds {
     /* 0x4 */ DVECTOR to;
 } St06LineEnds;
 
-extern St06LineEnds ST06_TERRAIN_LINE_ENDS[1];
+/* The ends of the arena's collision line: the floor, from x -0x7000 to 0x7000. */
+const St06LineEnds ST06_TERRAIN_LINE_ENDS[1] = { { { -0x7000, 0 }, { 0x7000, 0 } } };
 /* The arena's collision line, built by StageBoss_init. */
 TerrainLine ST06_TERRAIN_LINES[1] = { { 0 } };
-
-INCLUDE_RODATA("st06/nonmatchings/st06", ST06_TERRAIN_LINE_ENDS);
 
 /* Constructs the stage: Fight, with virtual table STAGE_BOSS_VTABLE, and its one collision line (the floor, from
  * x -0x7000 to 0x7000), built from ST06_TERRAIN_LINE_ENDS and linked into COLLISION_LINKS. */
@@ -155,8 +166,14 @@ void StageBoss_destroy(StageBoss *this, s32 flags) {
     Fight_destroy(&this->base, flags);
 }
 
-/* the spawn points of the stage's item spawner (createItemSpawner), in its .rodata */
-extern ItemSpawnPoint ST06_ITEM_SPAWN_POINTS[];
+/* The spawn points of the stage's item spawner (createItemSpawner): only the list's end, padded to a word at the end
+ * of the stage's .rodata. */
+typedef struct St06ItemSpawnPoints {
+    /* 0x0 */ ItemSpawnPoint points[1];
+    /* 0xA */ s16 pad;
+} St06ItemSpawnPoints;
+
+extern const St06ItemSpawnPoints ST06_ITEM_SPAWN_POINTS;
 
 /* The stage's sounds when its first round starts. */
 #define ST06_SOUND_START 0x6A
@@ -209,7 +226,7 @@ void StageBoss_startRound(StageBoss *this) {
     for (i = 0; i < 4; i++) {
         st06_applyLevel(&this->levels[i]);
     }
-    createItemSpawner(&this->base, ST06_ITEM_SPAWN_POINTS, 3);
+    createItemSpawner(&this->base, ST06_ITEM_SPAWN_POINTS.points, 3);
 }
 
 /* Rings (St06Rings_init, virtual table ST06_RINGS_VTABLE; StageBoss_createNodeEntity keeps it as levels[2]): 18 rings
@@ -368,12 +385,6 @@ void StageBoss_drawWorld(StageBoss *this) {
     }
 }
 
-/* The virtual table of the entities in StageBoss.levels: an entity's, then the slot that takes the level. */
-typedef struct St06LevelVtable {
-    /* 0x00 */ EntityVtable entity;
-    /* 0x20 */ VtableEntry setLevel; /* (Entity *, s32 level) */
-} St06LevelVtable;
-
 /* Clamps *level to 0..0xFF. The match depends on the pointer (the caller reads the level again) and on the
  * value read again inside the first branch. */
 static inline void clampLevel(s32 *level) {
@@ -414,14 +425,14 @@ void st06_setLevel(StageBoss *this, s32 index, s32 level) {
     st06_applyLevel(entry);
 }
 
-extern EntityVtable ST06_BACKGROUND_VTABLE;
+extern const St06LevelVtableData ST06_BACKGROUND_VTABLE;
 
 /* Constructs the background for round (StageBoss's rounds so far), the rest cleared. */
 St06Background *St06Background_init(St06Background *this, s32 round) {
     entityInit(&this->entity, 0);
     /* The match depends on clearing 0x18 before installing the virtual table. */
     this->level = 0;
-    this->entity.vtable = &ST06_BACKGROUND_VTABLE;
+    this->entity.vtable = &ST06_BACKGROUND_VTABLE.entries.entity;
     this->hue = 0;
     this->saturation = 0;
     this->value = 0;
@@ -466,7 +477,8 @@ void St06Background_setLevel(St06Background *this, s32 level) {
     }
 }
 
-INCLUDE_RODATA("st06/nonmatchings/st06", ST06_FROZEN_FRAME_RECT);
+/* The frozen frame at x 0x200, from its second line (StageBoss_drawWorld copies the shown buffer there). */
+const RECT ST06_FROZEN_FRAME_RECT = { 0x200, 1, 0x140, 0xEF };
 
 /* St06Background's draw: St06Background_drawFirstRound in the first round, St06Background_drawLaterRound after it. */
 void St06Background_draw(St06Background *this, s32 arg) {
@@ -476,9 +488,6 @@ void St06Background_draw(St06Background *this, s32 arg) {
         St06Background_drawLaterRound(this, arg);
     }
 }
-
-/* The frozen frame at x 0x200, from its second line (StageBoss_drawWorld copies the shown buffer there). */
-extern const RECT ST06_FROZEN_FRAME_RECT;
 
 /* St06Background's draw in the first round: while it has a level, copies the frozen frame one line up into the buffer
  * being drawn, then subtracts its color from the whole screen. */
@@ -515,13 +524,19 @@ void St06Background_drawFirstRound(St06Background *this, s32 arg) {
     }
 }
 
-INCLUDE_RODATA("st06/nonmatchings/st06", D_800D3848);
-INCLUDE_RODATA("st06/nonmatchings/st06", D_800D385C);
+/* the tpage words (in the u1 word's upper half) of the two POLY_FT4 each of the five strips is drawn with */
+const u32 D_800D3848[5] = { 0x01080000, 0x01090000, 0x010A0000, 0x010B0000, 0x010C0000 };
 
-/* the uv, clut and tpage words of the two POLY_FT4 each of the five strips is drawn with, and the corners of the
- * quads in the space of the frozen frame */
-extern u32 D_800D3848[5];
-extern VECTOR D_800D385C[0x12];
+/* The corners of those quads in the space of the frozen frame: three rows of six. In .rodata by attribute:
+ * matrixTransformVecs takes them as VECTOR *. */
+VECTOR D_800D385C[0x12] __attribute__((section(".rodata"))) = {
+    { -0xA0, -0x50, 0 }, { -0x60, -0x50, 0 }, { -0x20, -0x50, 0 },
+    {  0x20, -0x50, 0 }, {  0x60, -0x50, 0 }, {  0xA0, -0x50, 0 },
+    { -0xA0,  0x28, 0 }, { -0x60,  0x28, 0 }, { -0x20,  0x28, 0 },
+    {  0x20,  0x28, 0 }, {  0x60,  0x28, 0 }, {  0xA0,  0x28, 0 },
+    { -0xA0,  0xA0, 0 }, { -0x60,  0xA0, 0 }, { -0x20,  0xA0, 0 },
+    {  0x20,  0xA0, 0 }, {  0x60,  0xA0, 0 }, {  0xA0,  0xA0, 0 },
+};
 
 /* St06Background's draw after the first round: while it has a level, ten quads of the frozen frame's texture, two per
  * strip, in the camera's first-drawn slot, under the round's colour. The match depends on the forms: the frame
@@ -560,8 +575,8 @@ void St06Background_drawLaterRound(St06Background *this, s32 arg) {
     convertHsvToRgb(&rgb, this->hue, this->saturation, this->value);
     v = vecs;
     for (i = 0; i < 5; i++) {
-        u32 *d = D_800D3848;
-        u32 *uv = &d[i];
+        const u32 *d = D_800D3848;
+        const u32 *uv = &d[i];
         VECTOR *p = &v[i + 13];
 
         u = 0x40;
@@ -603,7 +618,7 @@ void St06Background_drawLaterRound(St06Background *this, s32 arg) {
     }
 }
 
-extern EntityVtable ST06_RINGS_VTABLE;
+extern const St06LevelVtableData ST06_RINGS_VTABLE;
 
 /* Constructs an St06Rings entity: 18 rings of 12 points each, x from -0x2000 by 0x3C3 and z from -0x5D1 by 0x5D1. */
 St06Rings *St06Rings_init(St06Rings *this) {
@@ -615,7 +630,7 @@ St06Rings *St06Rings_init(St06Rings *this) {
     x = -0x2000;
     i = 0;
     rowBase = (u32)this->points[0];
-    this->entity.vtable = &ST06_RINGS_VTABLE;
+    this->entity.vtable = &ST06_RINGS_VTABLE.entries.entity;
     this->level = 0;
     this->scrollX = 0;
     this->hsv.hue = 0;
@@ -769,15 +784,13 @@ typedef struct St06Spinner {
     /* 0x34 */ s32 scale;    /* of the three axes (St06SpinGroup_setLevel) */
 } St06Spinner;
 
-extern EntityVtable ST06_SPIN_GROUP_VTABLE;
-extern EntityVtable ST06_SPINNER_VTABLE;
-
-/* the nodes of the four meshes St06SpinGroup_init spins: 0 to 3 */
-extern s32 ST06_SPIN_NODES[4];
+extern const St06LevelVtableData ST06_SPIN_GROUP_VTABLE;
+extern const EntityVtableData ST06_SPINNER_VTABLE;
 
 St06Spinner *St06Spinner_init(St06Spinner *this, Mesh *mesh);
 
-INCLUDE_RODATA("st06/nonmatchings/st06", ST06_SPIN_NODES);
+/* the nodes of the four meshes St06SpinGroup_init spins: 0 to 3 */
+const s32 ST06_SPIN_NODES[4] = { 0, 1, 2, 3 };
 
 /* Constructs an St06SpinGroup: an St06Spinner for each of the four meshes of
  * ST06_SPIN_NODES in scene, each put into the stage's entity group. */
@@ -786,7 +799,7 @@ St06SpinGroup *St06SpinGroup_init(St06SpinGroup *this, Fight *stage, MeshScene *
 
     entityInit(&this->entity, 0);
     this->level = 0;
-    this->entity.vtable = &ST06_SPIN_GROUP_VTABLE;
+    this->entity.vtable = &ST06_SPIN_GROUP_VTABLE.entries.entity;
     for (i = 0; i < 4; i++) {
         Mesh *mesh = meshSceneGetMesh(scene, ST06_SPIN_NODES[i]);
         St06Spinner *child = St06Spinner_init(entityOperatorNew(sizeof(St06Spinner)), mesh);
@@ -815,7 +828,7 @@ St06Spinner *St06Spinner_init(St06Spinner *this, Mesh *mesh) {
     s32 x, y, z;
 
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST06_SPINNER_VTABLE;
+    this->entity.vtable = &ST06_SPINNER_VTABLE.entries;
     this->mesh = mesh;
     x = mersenneTwisterGenerate(&RANDOM);
     y = mersenneTwisterGenerate(&RANDOM);
@@ -872,7 +885,7 @@ void St06Spinner_tick(St06Spinner *this, StageBoss *stage) {
 /* Constructs an entity of the class of virtual table D_800D3A74, 0x24 set to 0x100. */
 Unk800D5040 *func_800D5040(Unk800D5040 *this) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_800D3A74;
+    this->entity.vtable = &D_800D3A74.entries.entity;
     this->level = 0;
     this->unk1C = 0;
     this->unk20 = 0;
@@ -908,7 +921,7 @@ void func_800D515C(void) {
  * makes them, passing 0 and 1 in turn as arg. */
 Unk800D5164 *func_800D5164(Unk800D5164 *this, s32 arg) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_800D3A4C;
+    this->entity.vtable = &D_800D3A4C.entries;
     this->unk18 = 0;
     this->unk1C = 0x10;
     this->unk20 = arg;
@@ -932,11 +945,15 @@ void func_800D51BC(Unk800D5164 *this) {
     }
 }
 
-extern u32 D_800D398C[4];
-extern VECTOR D_800D399C[6];
+/* the uv words (with clut and tpage) of func_800D5254's quads: u0 to u3 */
+const u32 D_800D398C[4] = { 0x3DF410E0, 0x000D10FF, 0x000017E0, 0x000017FF };
 
-INCLUDE_RODATA("st06/nonmatchings/st06", D_800D398C);
-INCLUDE_RODATA("st06/nonmatchings/st06", D_800D399C);
+/* The corners of those quads: two rows of three. In .rodata by attribute: matrixTransformVecs takes them as
+ * VECTOR *. */
+VECTOR D_800D399C[6] __attribute__((section(".rodata"))) = {
+    { -0x7F2, -0x100, 0 }, { 0, -0x100, 0 }, { 0x7F2, -0x100, 0 },
+    { -0x7F2,  0x100, 0 }, { 0,  0x100, 0 }, { 0x7F2,  0x100, 0 },
+};
 
 /* The match depends on these empty asm statements: they give the ring UVs and
  * the low byte of the color a pair of registers live across the UV loads, so
@@ -962,7 +979,7 @@ void func_800D5254(Unk800D5164 *this, s32 arg) {
     s32 sign;
     s32 shade;
     s32 i;
-    u32 *uvs;
+    const u32 *uvs;
     POLY_FT4 *packet;
     MATRIX *matrix;
     u32 uv0;
@@ -1055,7 +1072,7 @@ void func_800D5254(Unk800D5164 *this, s32 arg) {
 /* Constructs the sprite at (0, -0x200, 0x4000), unscaled and unturned. */
 Unk800D557C *func_800D557C(Unk800D557C *this) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &D_800D3A24;
+    this->entity.vtable = &D_800D3A24.entries;
     this->position.vx = 0;
     this->position.vy = -0x200;
     this->position.vz = 0x4000;
@@ -1122,13 +1139,13 @@ void func_800D5690(Unk800D557C *this, Camera *camera) {
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, ot, zShift);
 }
 
-extern EntityVtable D_800D39FC;
+extern const EntityVtableData D_800D39FC;
 
 /* Constructs the entity of virtual table D_800D39FC, derived from Flare_init's at the zero vector, with
  * a life of 0x60 to 0x7F frames at random. */
 Flare *func_800D57C4(Flare *this, s32 size, s32 color) {
     Flare_init(this, (Vec3 *)&ZERO_VECTOR, size, color);
-    this->entity.vtable = &D_800D39FC;
+    this->entity.vtable = &D_800D39FC.entries;
     this->life = (mersenneTwisterGenerate(&RANDOM) & 0x1F) + 0x60;
     return this;
 }
@@ -1171,7 +1188,7 @@ void St06SpinGroup_draw(void) {
 /* Constructs an St06LevelEntity, level 0. */
 St06LevelEntity *St06LevelEntity_init(St06LevelEntity *this) {
     entityInit(&this->entity, 0);
-    this->entity.vtable = &ST06_LEVEL_ENTITY_VTABLE;
+    this->entity.vtable = &ST06_LEVEL_ENTITY_VTABLE.entries.entity;
     this->level = 0;
     return this;
 }
@@ -1247,14 +1264,127 @@ void func_800D5B14(Entity *this, s32 flags) {
 }
 
 /* the virtual tables and the data after them, in the object's order */
-INCLUDE_RODATA("st06/nonmatchings/st06", D_800D39FC);
-INCLUDE_RODATA("st06/nonmatchings/st06", D_800D3A24);
-INCLUDE_RODATA("st06/nonmatchings/st06", D_800D3A4C);
-INCLUDE_RODATA("st06/nonmatchings/st06", D_800D3A74);
-INCLUDE_RODATA("st06/nonmatchings/st06", ST06_SPINNER_VTABLE);
-INCLUDE_RODATA("st06/nonmatchings/st06", ST06_SPIN_GROUP_VTABLE);
-INCLUDE_RODATA("st06/nonmatchings/st06", ST06_RINGS_VTABLE);
-INCLUDE_RODATA("st06/nonmatchings/st06", ST06_BACKGROUND_VTABLE);
-INCLUDE_RODATA("st06/nonmatchings/st06", ST06_LEVEL_ENTITY_VTABLE);
-INCLUDE_RODATA("st06/nonmatchings/st06", STAGE_BOSS_VTABLE);
-INCLUDE_RODATA("st06/nonmatchings/st06", ST06_ITEM_SPAWN_POINTS);
+const EntityVtableData D_800D39FC VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, func_800D5824),
+        VTABLE_ENTRY(0, Flare_draw),
+        VTABLE_ENTRY(0, func_800D5B14),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData D_800D3A24 VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, func_800D55D4),
+        VTABLE_ENTRY(0, func_800D5690),
+        VTABLE_ENTRY(0, func_800D5ACC),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData D_800D3A4C VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, func_800D51BC),
+        VTABLE_ENTRY(0, func_800D5254),
+        VTABLE_ENTRY(0, func_800D5A84),
+    },
+    VTABLE_END,
+};
+
+const St06LevelVtableData D_800D3A74 VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, func_800D508C),
+            VTABLE_ENTRY(0, func_800D515C),
+            VTABLE_ENTRY(0, func_800D5A3C),
+        },
+        VTABLE_ENTRY(0, St06LevelEntity_setLevel),
+    },
+    VTABLE_END,
+};
+
+const EntityVtableData ST06_SPINNER_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, St06Spinner_tick),
+        VTABLE_ENTRY(0, entityDraw),
+        VTABLE_ENTRY(0, St06Spinner_destroy),
+    },
+    VTABLE_END,
+};
+
+const St06LevelVtableData ST06_SPIN_GROUP_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, St06SpinGroup_tick),
+            VTABLE_ENTRY(0, St06SpinGroup_draw),
+            VTABLE_ENTRY(0, St06SpinGroup_destroy),
+        },
+        VTABLE_ENTRY(0, St06SpinGroup_setLevel),
+    },
+    VTABLE_END,
+};
+
+const St06LevelVtableData ST06_RINGS_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, St06Rings_tick),
+            VTABLE_ENTRY(0, St06Rings_draw),
+            VTABLE_ENTRY(0, St06Rings_destroy),
+        },
+        VTABLE_ENTRY(0, St06LevelEntity_setLevel),
+    },
+    VTABLE_END,
+};
+
+const St06LevelVtableData ST06_BACKGROUND_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, St06Background_tick),
+            VTABLE_ENTRY(0, St06Background_draw),
+            VTABLE_ENTRY(0, St06Background_destroy),
+        },
+        VTABLE_ENTRY(0, St06Background_setLevel),
+    },
+    VTABLE_END,
+};
+
+const St06LevelVtableData ST06_LEVEL_ENTITY_VTABLE VTABLE_ALIGN = {
+    {
+        {
+            VTABLE_START(0),
+            VTABLE_ENTRY(0, St06SpinGroup_tick),
+            VTABLE_ENTRY(0, St06SpinGroup_draw),
+            VTABLE_ENTRY(0, St06LevelEntity_destroy),
+        },
+        VTABLE_ENTRY(0, St06LevelEntity_setLevel),
+    },
+    VTABLE_END,
+};
+
+const VtableEntry STAGE_BOSS_VTABLE[] VTABLE_ALIGN = {
+    VTABLE_START(0),
+    VTABLE_ENTRY(0, StageBoss_startRound),
+    VTABLE_ENTRY(0, StageBoss_tick),
+    VTABLE_ENTRY(0, Fight_createController),
+    VTABLE_ENTRY(0, StageBoss_tickScenery),
+    VTABLE_ENTRY(0, Fight_lightFighter),
+    VTABLE_ENTRY(0, Fight_endRound),
+    VTABLE_ENTRY(0, Fight_prepareNextRound),
+    VTABLE_ENTRY(0, StageBoss_drawWorld),
+    VTABLE_ENTRY(0, Fight_drawPauseMenu),
+    VTABLE_ENTRY(0, StageBoss_createNodeEntity),
+    VTABLE_ENTRY(0, Fight_isFallen),
+    VTABLE_ENTRY(0, Fight_updateCamera),
+    VTABLE_ENTRY(0, StageBoss_destroy),
+    VTABLE_END,
+};
+
+const St06ItemSpawnPoints ST06_ITEM_SPAWN_POINTS = { { { -1 } } };
