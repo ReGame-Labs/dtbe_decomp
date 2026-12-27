@@ -1,5 +1,9 @@
 // movie.bin's own names (config/jp/movie.yaml)
 
+// moviePlayerSync starts at MOVIE_SYNC_TRIES (0x800000). The first --tries
+// gives 0x7FFFFF, so keep the countdown's lui and addiu as immediates.
+MOVIE_SYNC_FIRST_TRY = 0x7FFFFF; // ignore:True
+
 // the movie scene (src/movie/movie.cpp)
 _vt.9MovieTask = 0x800643F4; // size:0x28
 _vt.11MoviePlayer = 0x8006441C; // size:0x28
