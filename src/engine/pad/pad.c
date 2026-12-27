@@ -200,6 +200,10 @@ static inline s32 padAxis(u8 value, u8 deadZone) {
     return axis;
 }
 
+/* The empty initializer puts splat's label in .rodata before padRead.
+ * GCC emits the nine jump table entries for the switch itself. */
+const u32 jtbl_80018940[0] = {};
+
 /*
  * Reads a pad: its analog sticks, and its buttons with the left stick as the
  * d-pad, then what was pressed and released. Its jump table covers the pad
