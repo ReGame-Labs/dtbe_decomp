@@ -9,7 +9,11 @@
 
 /* die's message when the main heap is out of memory, which OUT_OF_MEMORY_FORMAT points
  * at */
-const char STR_NOT_ENOUGH_MEMORY[] = "Not enough memory. %dBytes.\n";
+const char STR_NOT_ENOUGH_MEMORY[32] = "Not enough memory. %dBytes.\n";
+/* the log of the main heap's size and addresses (mainHeapInit) */
+const char D_80019194[32] = "Heap: %d KBytes (%08X-%08X)\n";
+/* die's heading: the build and the address it was called from */
+const char STR_DIE_CALLED_AT[36] = "%s\n\ndie function called at $%08X\n\n";
 
 /* Sets up the heap DEBUG_HEAP in size bytes at base. */
 void debugHeapInit(void *base, s32 size) {
@@ -39,7 +43,7 @@ void debugHeapFree(void *ptr) {
 /* Sets up the main heap in size bytes at base and logs it. */
 void mainHeapInit(void *base, u32 size) {
     heapInit(&MAIN_HEAP, base, size);
-    printf("Heap: %d KBytes (%08X-%08X)\n", size >> 10, (u32)base, (u32)base + size);
+    printf(D_80019194, size >> 10, (u32)base, (u32)base + size);
 }
 
 /* Allocates from the main heap, the best fit; dies when it is full. */
@@ -135,7 +139,7 @@ void die(const char *format, ...) {
     ResetGraph(0);
     ClearImage2(&DIE_DISPENV.disp, 0, 0, 0x80);
     PutDispEnv(&DIE_DISPENV);
-    screenPrint("%s\n\ndie function called at $%08X\n\n", BUILD_NAME, caller);
+    screenPrint(STR_DIE_CALLED_AT, BUILD_NAME, caller);
     VA_START(args, format);
     screenVprint(format, args);
     SetDispMask(1);

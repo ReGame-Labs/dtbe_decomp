@@ -10,6 +10,7 @@
 #include "engine/sound/sound_control.h"
 #include "engine/system/handle_table.h"
 #include "engine/system/memory.h"
+#include "engine/system/ram_heap.h"
 #include "engine/system/thread.h"
 #include "engine/task/task.h"
 #include "libetc.h"
@@ -83,9 +84,27 @@ Task *createSaveTask(void) {
     return memoryCardTaskInit(operatorNew(0x58), MEMORY_CARD_SAVE);
 }
 
+/* the name of the sequencer's task */
+char D_80010108[24] __attribute__((section(".rodata"))) = "Application Sequencer";
+/* the path of a scene's overlay on the disc */
+char OVERLAY_PATH_FORMAT[16] __attribute__((section(".rodata"))) = "/bin/%s.bin";
+
+/* The virtual table of AppSequencer. The header declares APP_SEQUENCER_VTABLE
+ * with Task's entries only, so the definition, which also has the zero entry
+ * g++ ends a table with, takes that symbol by an asm label. */
+const TaskVtableData APP_SEQUENCER_VTABLE_DATA __asm__("APP_SEQUENCER_VTABLE") VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        { 0, 0, appSequencerDestroy },
+        { 0, 0, appSequencerUpdate },
+        { 0, 0, appSequencerSurvives },
+    },
+    VTABLE_END,
+};
+
 /* Builds the sequencer. With randomFights, it only runs random fights. */
 AppSequencer *appSequencerInit(AppSequencer *this, s32 randomFights) {
-    taskInit(&this->task, APP_SEQUENCER_PRIORITY, "Application Sequencer");
+    taskInit(&this->task, APP_SEQUENCER_PRIORITY, D_80010108);
     this->task.vtable = &APP_SEQUENCER_VTABLE;
     threadInit(&this->thread, runAppSequencerThread, APP_SEQUENCER_STACK_SIZE, this, 0);
     this->scene = 0;
@@ -103,17 +122,14 @@ void runAppSequencerThread(s32 unused, AppSequencer *this) {
     appSequencerRunScenes(this);
 }
 
-INCLUDE_RODATA("main/nonmatchings/game/sequencer", OVERLAY_PATH_FORMAT);
-
-INCLUDE_RODATA("main/nonmatchings/game/sequencer", APP_SEQUENCER_VTABLE);
-
-/* whether the game just started: the save is only loaded then */
-static s32 JUST_BOOTED = 1;
+/* whether the game just started: the save is only loaded then. Its 1 is the
+ * linker symbol D_1, which gives it its relocation. */
+static s32 JUST_BOOTED = (s32)D_1;
 
 /* the overlays of the title, the movie and the game scenes */
-char TITLE_OVERLAY[] = "title";
-char MOVIE_OVERLAY[] = "movie";
-char GAME_OVERLAY[] = "game";
+char TITLE_OVERLAY[8] = "title";
+char MOVIE_OVERLAY[8] = "movie";
+char GAME_OVERLAY[8] = "game";
 
 /* The sequencer's thread: runs the scenes, state after state, for good. The
  * loop is a goto: as a for (;;), the check of the state that matches no case

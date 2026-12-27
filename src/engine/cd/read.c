@@ -10,6 +10,28 @@
 #include "strings.h"
 #include "psyq.h"
 
+/* the name of a request for sectors, its argument the sector number */
+const char D_8001944C[20] = " Sector No.%08x ";
+/* the log of the start of a read */
+const char D_80019460[32] = "CDFS: Read(%d) %p %08x \"%s\" ..";
+/* the log of a request's errors (cdfsRequestFindInline) */
+char STR_CDFS_FILE_NOT_FOUND[28] __attribute__((section(".rodata"))) = "CDFS: File not found \"%s\"\n";
+char STR_CDFS_OFFSET_SIZE_OVER[32] __attribute__((section(".rodata"))) = "CDFS: Offset size over \"%s\"\n";
+/* the log of a drive error (reportCdfsError) */
+const char D_800194BC[40] = "CDFS: Error detected! cd/read.c :%d:\n";
+/* the log of the drive ready again (retryCdfsRequest) */
+const char D_800194E4[28] = "\nCDFS: DslReady detected\n";
+
+/* The two strings below are small data: declared without their sizes first, so
+ * that this file addresses them absolutely, as the original does. */
+
+/* the version suffix of a file's ISO 9660 name */
+extern char D_800643B4[];
+char D_800643B4[4] = ";1";
+/* the log of the end of a read */
+extern char D_800643B8[];
+char D_800643B8[8] = "done\n";
+
 /* The first node of a list. Read through this, a list of CDFS is
  * addressed as its own symbol, as the game does. */
 static inline LinkNode *linkListHead(LinkList *this) {
@@ -51,7 +73,7 @@ s32 findIsoFile(CdfsFile *file, char *name) {
     path[0] = '\\';
     copyUpperCase(path + 1, name);
     copyBackslashPath(path, path);
-    strcat(path, ";1");
+    strcat(path, D_800643B4);
     CDFS.hook();
     disableCdfs();
     do {
@@ -393,7 +415,7 @@ void finishCdfsRequest(void) {
     CDFS.flags &= ~CDFS_STARTING;
     linkListRemove(&CDFS.requests.used, &request->link);
     if (!(request->flags & CDFS_REQ_NO_SEEK)) {
-        LOG_PRINT("done\n");
+        LOG_PRINT(D_800643B8);
     }
     if (CDFS.requests.used.count != 0 && !(CDFS.flags & CDFS_STARTING) &&
         (CDFS.flags & CDFS_READY) == CDFS_READY) {
@@ -573,7 +595,7 @@ void loadSectors(void *buffer, DslLOC *loc, u32 offset, u32 size) {
     request->size = size;
     request->flags = CDFS_REQ_SECTOR | CDFS_REQ_FOUND;
     request->loc = *loc;
-    sprintf(request->name, " Sector No.%08x ", DsPosToInt(loc));
+    sprintf(request->name, D_8001944C, DsPosToInt(loc));
     nodePoolPushBack(&CDFS.requests, &request->link);
     cdfsRequestStart(request);
 }
@@ -603,7 +625,7 @@ void startNextCdfsRequest(void) {
 
 /* Starts the data read of the request. */
 void cdfsRequestStartRead(CdfsRequest *this) {
-    LOG_PRINT("CDFS: Read(%d) %p %08x \"%s\" ..", CDFS_READ.mode, this->buffer, this->size,
+    LOG_PRINT(D_80019460, CDFS_READ.mode, this->buffer, this->size,
                this->name);
     DsPacket(CDFS_MODE, &this->loc, CdlReadN, receiveCdfsReadComplete, -1);
     CDFS_READ.sectorIndex = 0;
@@ -728,13 +750,9 @@ void receiveCdfsLastSector(void) {
     CDFS.flags &= ~CDFS_READING;
 }
 
-INCLUDE_RODATA("main/nonmatchings/cd/read", STR_CDFS_FILE_NOT_FOUND);
-
-INCLUDE_RODATA("main/nonmatchings/cd/read", STR_CDFS_OFFSET_SIZE_OVER);
-
 /* Logs a drive error, at line in the game's cd/read.c, and stops. */
 void reportCdfsError(s32 line) {
-    LOG_PRINT("CDFS: Error detected! cd/read.c :%d:\n", line);
+    LOG_PRINT(D_800194BC, line);
     DsEndReadySystem();
     CDFS.flags |= CDFS_ERROR;
 }
@@ -742,7 +760,7 @@ void reportCdfsError(s32 line) {
 /* After an error: restarts the current request once the drive is ready. */
 void retryCdfsRequest(void) {
     if (DsSystemStatus() == 1) {
-        LOG_PRINT("\nCDFS: DslReady detected\n");
+        LOG_PRINT(D_800194E4);
         CDFS.flags &= ~CDFS_ERROR;
         cdfsRequestStart(CDFS.current);
     }

@@ -9,6 +9,7 @@
 #include "engine/lib/list.h"
 #include "engine/math/block_copy.h"
 #include "engine/system/memory.h"
+#include "engine/system/ram_heap.h"
 #include "psyq.h"
 #include "vtable.h"
 
@@ -614,10 +615,11 @@ void meshPartDestroy(MeshPart *this, s32 flags) {
     sceneObjectDestroy(&this->mesh.object, flags);
 }
 
-/* the 12 edges of a mesh's bounding box, as pairs of corner indices */
+/* the 12 edges of a mesh's bounding box, as pairs of corner indices. The 1s
+ * are the linker symbol D_1, which gives them its relocations. */
 const s32 MESH_BOUNDS_EDGES[12][2] = {
-    { 0, 1 }, { 1, 2 }, { 2, 3 }, { 3, 0 },
-    { 0, 4 }, { 1, 5 }, { 2, 6 }, { 3, 7 },
+    { 0, (s32)D_1 }, { (s32)D_1, 2 }, { 2, 3 }, { 3, 0 },
+    { 0, 4 }, { (s32)D_1, 5 }, { 2, 6 }, { 3, 7 },
     { 4, 5 }, { 5, 6 }, { 6, 7 }, { 7, 4 },
 };
 

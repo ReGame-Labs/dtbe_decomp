@@ -7,6 +7,7 @@
 #include "engine/math/shuffle.h"
 #include "engine/pad/button_map.h"
 #include "engine/pad/pad.h"
+#include "engine/system/ram_heap.h"
 #include "libetc.h"
 #include "memory.h"
 #include "strings.h"
@@ -691,9 +692,10 @@ void joinStateUpdate(JoinState *joinState) {
     joinState->wasJoined = joinState->joined;
 }
 
-/* by character: the character it evolves to, itself for those that do not */
+/* by character: the character it evolves to, itself for those that do not.
+ * The 1s are the linker symbol D_1, which gives them its relocations. */
 extern const s32 CHARACTER_EVOLUTIONS[CHARACTER_COUNT] = {
-    21, 1, 9, 1, 4, 5, 6, 8,
+    21, (s32)D_1, 9, (s32)D_1, 4, 5, 6, 8,
     8, 9, 10, 15, 13, 13, 14, 15,
     16, 4, 14, 5, 16, 21, 22, 23,
 };

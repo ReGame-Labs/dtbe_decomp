@@ -14,6 +14,8 @@
 #include "engine/math/random.h"
 #include "engine/pad/pad.h"
 #include "engine/sound/sound_control.h"
+#include "engine/sound/sound_effect.h"
+#include "engine/system/globals.h"
 #include "engine/system/handle_table.h"
 #include "engine/system/memory.h"
 #include "engine/system/ram_heap.h"
@@ -33,15 +35,36 @@
 #define SCRATCHPAD ((u8 *)0x1F800000)
 #define SCRATCHPAD_SIZE 0x400
 
+/* The static constructors and destructors g++ wrote for game/character and
+ * gfx/mesh_scene. It names them _GLOBAL_.I and _GLOBAL_.D, then the file's
+ * first function: no C identifiers, so asm labels name them. */
+void initCharacterGlobals(void) __asm__("_GLOBAL_.I.fileRefInit");
+void destroyCharacterGlobals(void) __asm__("_GLOBAL_.D.fileRefInit");
+void initMeshSceneGlobals(void) __asm__("_GLOBAL_.I.meshSceneInit");
+void destroyMeshSceneGlobals(void) __asm__("_GLOBAL_.D.meshSceneInit");
+
 /* The static constructors and destructors of the files, in link order, that
  * __main and crt0 run: psylink's tables, ahead of the files' .rodata. They are
  * here as the first .rodata the executable has (system/globals and
  * system/break_stub have none). */
-INCLUDE_RODATA("main/nonmatchings/system/main", STATIC_CONSTRUCTORS);
+void (*const STATIC_CONSTRUCTORS[5])(void) = {
+    initGlobals, initMainGlobals, initCharacterGlobals, initMeshSceneGlobals, initSoundEffectHandles,
+};
 
-INCLUDE_RODATA("main/nonmatchings/system/main", STATIC_DESTRUCTORS);
+void (*const STATIC_DESTRUCTORS[5])(void) = {
+    destroyGlobals, destroyMainGlobals, destroyCharacterGlobals, destroyMeshSceneGlobals, destroySoundEffectHandles,
+};
 
-INCLUDE_RODATA("main/nonmatchings/system/main", BUILD_NAME);
+/* the build the game was made from, which die shows */
+#if VERSION_JP
+char BUILD_NAME[16] __attribute__((section(".rodata"))) = "build0110291339";
+#else
+char BUILD_NAME[16] __attribute__((section(".rodata"))) = "build0112161615";
+#endif
+
+/* the TIMs main loads: the font's, then the system's */
+char STR_ASCII_TIM[12] __attribute__((section(".rodata"))) = "/ascii.tim";
+char STR_SYSTEM_TIM[20] __attribute__((section(".rodata"))) = "/system/system.tim";
 
 /* SetConf takes the incoming $fp. GCC copies with move (addu) and
  * __builtin_frame_address(0) would also make main save $fp. */
@@ -70,10 +93,10 @@ void main(void) {
     schedulerInsertTask(&SCHEDULER, (Task *)&SOUND_CONTROL);
     schedulerInsertTask(&SCHEDULER, &FADE_CONTROL.task);
 
-    tims = loadFile("/ascii.tim");
+    tims = loadFile(STR_ASCII_TIM);
     uploadTim(tims);
     mainHeapFree(tims);
-    tims = loadFile("/system/system.tim");
+    tims = loadFile(STR_SYSTEM_TIM);
     uploadTims(tims);
     mainHeapFree(tims);
 

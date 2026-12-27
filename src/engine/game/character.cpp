@@ -46,6 +46,18 @@ FileRef *fileRefSetOwned(FileRef *fileRef, void *file) {
 /* the loaded characters */
 List LOADED_CHARAS;
 
+/* The extensions of a character's files. They are small data: declared without
+ * their sizes first, so that this file addresses them absolutely, as the
+ * original does. */
+extern char D_8006435C[];
+char D_8006435C[8] = ".tim";
+extern char D_80064364[];
+char D_80064364[8] = ".mop";
+extern char D_8006436C[];
+char D_8006436C[8] = ".loop";
+extern char D_80064374[];
+char D_80064374[5] = ".tmd";
+
 /* Builds a character with no file loaded, untinted, and adds it to the
  * loaded characters. */
 Chara *charaInit(Chara *chara, s32 id) {
@@ -114,7 +126,7 @@ void charaLoad(Chara *chara) {
     FileRef tims;
     Chara *other;
 
-    fileRefInit(&tims, charaLoadFile(chara, ".tim"));
+    fileRefInit(&tims, charaLoadFile(chara, D_8006435C));
     charaLoadTims(chara, (u32 *)tims.file);
     fileRefDestroy(&tims, DESTROY_BASES);
     other = charaFindSameId(chara);
@@ -122,10 +134,10 @@ void charaLoad(Chara *chara) {
         fileRefSetBorrowed(&chara->mop, &other->mop);
         fileRefSetBorrowed(&chara->loop, &other->loop);
     } else {
-        fileRefSetOwned(&chara->mop, charaLoadRawFile(chara, ".mop"));
-        fileRefSetOwned(&chara->loop, charaLoadFile(chara, ".loop"));
+        fileRefSetOwned(&chara->mop, charaLoadRawFile(chara, D_80064364));
+        fileRefSetOwned(&chara->loop, charaLoadFile(chara, D_8006436C));
     }
-    fileRefSetOwned(&chara->tmd, charaLoadFile(chara, ".tmd"));
+    fileRefSetOwned(&chara->tmd, charaLoadFile(chara, D_80064374));
     tmdHeaderRelocate((TmdHeader *)chara->tmd.file);
     if (chara->lowerHalf) {
         tmdHeaderMoveTexturesDown((TmdHeader *)chara->tmd.file);
@@ -305,4 +317,7 @@ void tintTim(TIM_IMAGE *tim, HsvColor *tint) {
     scratchStackLeave();
 }
 
-INCLUDE_RODATA("main/nonmatchings/game/character", CHARA_PATH_FORMAT);
+/* a character's file: /chara/<id><extension>. Defined after fileRefInit: g++
+ * names this file's static initializers after its first public symbol, and
+ * system/main lists them by that name. */
+char CHARA_PATH_FORMAT[16] __attribute__((section(".rodata"))) = "/chara/%02d%s";
