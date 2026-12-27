@@ -31,7 +31,7 @@
 EXTERN_C_BEGIN
 /* in .rodata: the yes/no window's choices, messages and a file name pattern */
 extern const char STR_YES[];
-extern const char STR_NO[];
+extern const char STR_NO[8];
 extern const char STR_LOAD_PROMPT[];
 extern const char STR_CARD_REMOVED[];
 extern const char STR_ANY_FILE[];
@@ -67,20 +67,21 @@ static const u32 SAVE_ICON_TIM[] = {
     0xAAAAAAAA, 0x99AAAAAA, 0xAAB1AB1B, 0x99BAAAAA, 0xAABC1101, 0x99BAAAAA, 0xAAAA1000, 0x999BBAAA,
 };
 
-/* the messages of the card's load and save */
+/* The load and save messages. STR_CARD_FORMATTED ends the section and
+ * includes the final byte of padding in both releases. */
 #if VERSION_JP
 static const char STR_CARD_NOT_INSERTED_2[] = "メモリーカードが、\nさしこまれていません。";
 static const char STR_SAVE_DATA_NOT_FOUND[] =
     "『デジモンテイマーズ　　　　　\nバトルエボリューション』の\nデータがみつかりませんでした。";
 static const char STR_CARD_NOT_FORMATTED[] = "メモリーカードが、\nしょきかされていません。";
 static const char STR_CARD_ALREADY_FORMATTED[] = "このメモリーカードは、\nしょきかずみです。";
-static const char STR_CARD_FORMATTED[] = "しょきかしました。";
+static const char STR_CARD_FORMATTED[20] = "しょきかしました。";
 #else
 static const char STR_CARD_NOT_INSERTED_2[] = "MEMORY CARD is not inserted.";
 static const char STR_SAVE_DATA_NOT_FOUND[] = "\"DIGIMON RUMBLE ARENA\"\ndata not found.";
 static const char STR_CARD_NOT_FORMATTED[] = "MEMORY CARD is not formatted.";
 static const char STR_CARD_ALREADY_FORMATTED[] = "MEMORY CARD is already formatted.";
-static const char STR_CARD_FORMATTED[] = "Formatted.";
+static const char STR_CARD_FORMATTED[12] = "Formatted.";
 #endif
 
 /* The save file, as buildSaveFile makes it: a 0x80-byte header, the icon's three 0x80-byte frames, then the
@@ -311,12 +312,13 @@ void YesNoWindow_tick(YesNoWindow *question) {
     }
 }
 
+/* The choices shown under a yes/no question. */
 #if VERSION_JP
 extern const char STR_YES[] = "はい";
-extern const char STR_NO[] = "いいえ";
+extern const char STR_NO[8] = "いいえ";
 #else
 extern const char STR_YES[] = "ＹＥＳ";
-extern const char STR_NO[] = "ＮＯ";
+extern const char STR_NO[8] = "ＮＯ";
 #endif
 
 /* The yes/no window's draw: once open, its two choices (the one picked bright) under the text. */
@@ -355,9 +357,12 @@ ResetLock::~ResetLock() {
     *flag = 0;
 }
 
+/* The memory card task's name in the scheduler. */
+extern const char D_80065314[8] = "no name";
+
 /* Constructs the memory card task for mode: starts the card and installs its callback, checks the
  * ranking's records (the table's constructor resets broken ones), and makes its thread and two windows. */
-MemoryCardTask::MemoryCardTask(s32 mode) : Task(0, "no name") {
+MemoryCardTask::MemoryCardTask(s32 mode) : Task(0, (char *)D_80065314) {
     RankingTable records;
     YesNoWindow *question;
 
@@ -771,10 +776,11 @@ s32 MemoryCardTask::writeSave() {
     return result;
 }
 
+/* Shown if the card disappears or is replaced during an operation. */
 #if VERSION_JP
-extern const char STR_CARD_REMOVED[] = "メモリーカードが、\nぬかれました。";
+extern const char STR_CARD_REMOVED[36] = "メモリーカードが、\nぬかれました。";
 #else
-extern const char STR_CARD_REMOVED[] = "MEMORY CARD has been removed.";
+extern const char STR_CARD_REMOVED[32] = "MEMORY CARD has been removed.";
 #endif
 
 /* Shows a card result (McErr*) in the message window: McErrNone shows nothing and returns 0; no card or a
