@@ -1,6 +1,7 @@
 #include "common.h"
 #include "engine/lib/inflate.h"
 #include "engine/system/break_stub.h"
+#include "engine/system/ram_heap.h"
 #include "memory.h"
 
 /* adler32's sum of 16 bytes, unrolled */
@@ -120,6 +121,17 @@ s32 inflateInit2_(ZStream *z, s32 w, const u8 *version, s32 streamSize) {
     }
 #define NEXTBYTE (z->availIn--, z->totalIn++, *z->nextIn++)
 
+/* The stream header specifies a method other than deflate. */
+const char D_800199AC[28] = "unknown compression method";
+/* The stream needs a larger window than the one allocated. */
+const char D_800199C8[20] = "invalid window size";
+/* The two header bytes fail the divisibility check. */
+const char D_800199DC[24] = "incorrect header check";
+/* The caller resumed without providing the requested dictionary. */
+const char D_800199F4[16] = "need dictionary";
+/* The output checksum differs from the stream trailer. */
+const char D_80019A04[24] = "incorrect data check";
+
 /* inflate: decompresses as much as the input and output allow; f is
  * Z_FINISH when all the input is there and the output has room for it all. */
 s32 inflate(ZStream *z, s32 f) {
@@ -137,13 +149,13 @@ s32 inflate(ZStream *z, s32 f) {
             NEEDBYTE
             if (((z->state->sub.method = NEXTBYTE) & 0xF) != Z_DEFLATED) {
                 z->state->mode = INFLATE_BAD;
-                z->msg = "unknown compression method";
+                z->msg = D_800199AC;
                 z->state->sub.marker = SYNC_IMPOSSIBLE;
                 break;
             }
             if ((z->state->sub.method >> 4) + 8 > z->state->wbits) {
                 z->state->mode = INFLATE_BAD;
-                z->msg = "invalid window size";
+                z->msg = D_800199C8;
                 z->state->sub.marker = SYNC_IMPOSSIBLE;
                 break;
             }
@@ -154,7 +166,7 @@ s32 inflate(ZStream *z, s32 f) {
             /* the method and flag bytes, as a 16-bit number, are a multiple of 31 */
             if (((z->state->sub.method << 8) + b) % 31) {
                 z->state->mode = INFLATE_BAD;
-                z->msg = "incorrect header check";
+                z->msg = D_800199DC;
                 z->state->sub.marker = SYNC_IMPOSSIBLE;
                 break;
             }
@@ -183,7 +195,7 @@ s32 inflate(ZStream *z, s32 f) {
             return Z_NEED_DICT;
         case INFLATE_DICT0:
             z->state->mode = INFLATE_BAD;
-            z->msg = "need dictionary";
+            z->msg = D_800199F4;
             z->state->sub.marker = 0; /* inflateSync can try */
             return Z_STREAM_ERROR;
         case INFLATE_BLOCKS:
@@ -223,7 +235,7 @@ s32 inflate(ZStream *z, s32 f) {
             z->state->sub.check.need += (u32)NEXTBYTE;
             if (z->state->sub.check.was != z->state->sub.check.need) {
                 z->state->mode = INFLATE_BAD;
-                z->msg = "incorrect data check";
+                z->msg = D_80019A04;
                 z->state->sub.marker = SYNC_IMPOSSIBLE;
                 break;
             }
@@ -392,11 +404,12 @@ InflateBlocksState *inflate_blocks_new(ZStream *z, CheckFunc c, u32 w) {
     return s;
 }
 
-/* the order of the bit lengths of the code lengths */
-const u32 border[] = {
+/* Order of the code-length alphabet in a dynamic block header.
+ * The disassembly uses a relocation to D_1 for each 1 in these tables. */
+const u32 border[19] = {
     0x10, 0x11, 0x12, 0x0, 0x8, 0x7, 0x9, 0x6,
     0xA, 0x5, 0xB, 0x4, 0xC, 0x3, 0xD, 0x2,
-    0xE, 0x1, 0xF,
+    0xE, (u32)D_1, 0xF,
 };
 
 /*
@@ -503,6 +516,15 @@ const u32 border[] = {
         LOADOUT \
     }
 
+/* The block type is reserved. */
+const char D_80019AA0[20] = "invalid block type";
+/* The stored length and its complement disagree. */
+const char D_80019AB4[32] = "invalid stored block lengths";
+/* A dynamic block declares more codes than deflate allows. */
+const char D_80019AD4[36] = "too many length or distance symbols";
+/* A repeated code length has no predecessor or overruns the table. */
+const char D_80019AF8[28] = "invalid bit length repeat";
+
 /* inflate_blocks: decodes blocks, their headers and their trees, as far as
  * the input and the room in the window allow. */
 s32 inflate_blocks(InflateBlocksState *s, ZStream *z, s32 r) {
@@ -551,7 +573,7 @@ s32 inflate_blocks(InflateBlocksState *s, ZStream *z, s32 r) {
             case 3: /* illegal */
                 DUMPBITS(3)
                 s->mode = BLOCKS_BAD;
-                z->msg = "invalid block type";
+                z->msg = D_80019AA0;
                 r = Z_DATA_ERROR;
                 LEAVE
             }
@@ -561,7 +583,7 @@ s32 inflate_blocks(InflateBlocksState *s, ZStream *z, s32 r) {
             /* the length, then its complement */
             if ((((~b) >> 16) & 0xFFFF) != (b & 0xFFFF)) {
                 s->mode = BLOCKS_BAD;
-                z->msg = "invalid stored block lengths";
+                z->msg = D_80019AB4;
                 r = Z_DATA_ERROR;
                 LEAVE
             }
@@ -597,7 +619,7 @@ s32 inflate_blocks(InflateBlocksState *s, ZStream *z, s32 r) {
             s->sub.trees.table = t = (u32)b & 0x3FFF;
             if ((t & 0x1F) > 29 || ((t >> 5) & 0x1F) > 29) {
                 s->mode = BLOCKS_BAD;
-                z->msg = "too many length or distance symbols";
+                z->msg = D_80019AD4;
                 r = Z_DATA_ERROR;
                 LEAVE
             }
@@ -659,7 +681,7 @@ s32 inflate_blocks(InflateBlocksState *s, ZStream *z, s32 r) {
                     if (i + j > 258 + (t & 0x1F) + ((t >> 5) & 0x1F) || (c == 16 && i < 1)) {
                         ZFREE(z, s->sub.trees.blens);
                         s->mode = BLOCKS_BAD;
-                        z->msg = "invalid bit length repeat";
+                        z->msg = D_80019AF8;
                         r = Z_DATA_ERROR;
                         LEAVE
                     }
@@ -758,6 +780,11 @@ s32 inflate_blocks_sync_point(InflateBlocksState *s) {
     return s->mode == BLOCKS_LENS;
 }
 
+/* inflate_codes' error for an invalid literal or match length. */
+const char D_80019B3C[28] = "invalid literal/length code";
+/* inflate_codes' distance error, including padding before the jump table. */
+const char D_80019B58[28] = "invalid distance code";
+
 /* inflate_codes: decodes the literals, lengths and distances of a block, as
  * far as the input and the room in the window allow. */
 s32 inflate_codes(InflateBlocksState *s, ZStream *z, s32 r) {
@@ -817,7 +844,7 @@ s32 inflate_codes(InflateBlocksState *s, ZStream *z, s32 r) {
                 break;
             }
             c->mode = CODES_BADCODE;
-            z->msg = "invalid literal/length code";
+            z->msg = D_80019B3C;
             r = Z_DATA_ERROR;
             LEAVE
         case CODES_LENEXT:
@@ -846,7 +873,7 @@ s32 inflate_codes(InflateBlocksState *s, ZStream *z, s32 r) {
                 break;
             }
             c->mode = CODES_BADCODE;
-            z->msg = "invalid distance code";
+            z->msg = D_80019B58;
             r = Z_DATA_ERROR;
             LEAVE
         case CODES_DISTEXT:
@@ -919,11 +946,11 @@ void inflate_codes_free(InflateCodesState *c, ZStream *z) {
 }
 
 /*
- * inflate_fast's messages, the same as inflate_codes' but its own copies: the
- * two were separate files, and in one file the compiler would share them.
+ * inflate_fast and inflate_codes were separate files, so each has its own
+ * copy of the two messages. The compiler would pool bare string literals.
  */
-const char STR_INVALID_DISTANCE_CODE[] = "invalid distance code";
-const char STR_INVALID_LITERAL_LENGTH_CODE[] = "invalid literal/length code";
+const char STR_INVALID_DISTANCE_CODE[24] = "invalid distance code";
+const char STR_INVALID_LITERAL_LENGTH_CODE[28] = "invalid literal/length code";
 
 /* inflate_fast's bit input, which needs no check, and its giving back of the
  * whole bytes left in the bit buffer */
@@ -1048,7 +1075,7 @@ s32 inflate_fast(u32 bl, u32 bd, InflateHuft *tl, InflateHuft *td, InflateBlocks
 }
 
 /* inftrees.c's copyright notice, which zlib keeps in the binary */
-const char inflate_copyright[] = " inflate 1.1.3 Copyright 1995-1998 Mark Adler ";
+const char inflate_copyright[48] = " inflate 1.1.3 Copyright 1995-1998 Mark Adler ";
 
 /* the longest code, in bits */
 #define BMAX 15
@@ -1234,39 +1261,53 @@ s32 huft_build(u32 *b, u32 n, u32 s, const u32 *d, const u32 *e, InflateHuft **t
     return y != 0 && g != 1 ? Z_BUF_ERROR : Z_OK;
 }
 
-/* the bases and extra bits of the length codes 257..285 */
-const u32 cplens[] = {
+/* Base lengths for codes 257..285, followed by the two reserved codes. */
+const u32 cplens[31] = {
     0x3, 0x4, 0x5, 0x6, 0x7, 0x8, 0x9, 0xA,
     0xB, 0xD, 0xF, 0x11, 0x13, 0x17, 0x1B, 0x1F,
     0x23, 0x2B, 0x33, 0x3B, 0x43, 0x53, 0x63, 0x73,
     0x83, 0xA3, 0xC3, 0xE3, 0x102, 0x0, 0x0,
 };
 
-const u32 cplext[] = {
+/* Extra bits per length code. For codes 286 and 287, adding HUFT_EXTRA
+ * and HUFT_LEAF to 0x70 gives HUFT_INVALID | HUFT_LEAF. */
+const u32 cplext[31] = {
     0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
-    0x1, 0x1, 0x1, 0x1, 0x2, 0x2, 0x2, 0x2,
+    (u32)D_1, (u32)D_1, (u32)D_1, (u32)D_1, 0x2, 0x2, 0x2, 0x2,
     0x3, 0x3, 0x3, 0x3, 0x4, 0x4, 0x4, 0x4,
     0x5, 0x5, 0x5, 0x5, 0x0, 0x70, 0x70,
 };
 
-/* the bases and extra bits of the distance codes 0..29 */
-const u32 cpdist[] = {
-    0x1, 0x2, 0x3, 0x4, 0x5, 0x7, 0x9, 0xD,
+/* Base distances for codes 0..29. */
+const u32 cpdist[30] = {
+    (u32)D_1, 0x2, 0x3, 0x4, 0x5, 0x7, 0x9, 0xD,
     0x11, 0x19, 0x21, 0x31, 0x41, 0x61, 0x81, 0xC1,
     0x101, 0x181, 0x201, 0x301, 0x401, 0x601, 0x801, 0xC01,
     0x1001, 0x1801, 0x2001, 0x3001, 0x4001, 0x6001,
 };
 
-const u32 cpdext[] = {
-    0x0, 0x0, 0x0, 0x0, 0x1, 0x1, 0x2, 0x2,
+/* Extra bits to read after each distance code. */
+const u32 cpdext[30] = {
+    0x0, 0x0, 0x0, 0x0, (u32)D_1, (u32)D_1, 0x2, 0x2,
     0x3, 0x3, 0x4, 0x4, 0x5, 0x5, 0x6, 0x6,
     0x7, 0x7, 0x8, 0x8, 0x9, 0x9, 0xA, 0xA,
     0xB, 0xB, 0xC, 0xC, 0xD, 0xD,
 };
 
-const char STR_OVERSUBSCRIBED_BIT_LENGTHS_TREE[] = "oversubscribed dynamic bit lengths tree";
+/* Errors building the code-length tree, before decoding the other two trees. */
+const char STR_OVERSUBSCRIBED_BIT_LENGTHS_TREE[40] = "oversubscribed dynamic bit lengths tree";
+const char STR_INCOMPLETE_BIT_LENGTHS_TREE[36] = "incomplete dynamic bit lengths tree";
 
-const char STR_INCOMPLETE_BIT_LENGTHS_TREE[] = "incomplete dynamic bit lengths tree";
+/* The literal/length codes exceed the available bit patterns. */
+const char D_80019E34[36] = "oversubscribed literal/length tree";
+/* The literal/length codes leave gaps in the tree. */
+const char D_80019E58[32] = "incomplete literal/length tree";
+/* The distance codes exceed the available bit patterns. */
+const char D_80019E78[32] = "oversubscribed distance tree";
+/* The distance codes leave gaps in the tree. */
+const char D_80019E98[28] = "incomplete distance tree";
+/* Match lengths are present without any distance codes. */
+const char D_80019EB4[36] = "empty distance tree with lengths";
 
 /* inflate_trees_dynamic: builds the literal/length and distance decoding
  * tables of a dynamic block from the nl + nd code lengths in c. */
@@ -1282,9 +1323,9 @@ s32 inflate_trees_dynamic(u32 nl, u32 nd, u32 *c, u32 *bl, u32 *bd, InflateHuft 
     r = huft_build(c, nl, 257, cplens, cplext, tl, bl, hp, &hn, v);
     if (r != Z_OK || *bl == 0) {
         if (r == Z_DATA_ERROR) {
-            z->msg = "oversubscribed literal/length tree";
+            z->msg = D_80019E34;
         } else if (r != Z_MEM_ERROR) {
-            z->msg = "incomplete literal/length tree";
+            z->msg = D_80019E58;
             r = Z_DATA_ERROR;
         }
         ZFREE(z, v);
@@ -1293,12 +1334,12 @@ s32 inflate_trees_dynamic(u32 nl, u32 nd, u32 *c, u32 *bl, u32 *bd, InflateHuft 
     r = huft_build(c + nl, nd, 0, cpdist, cpdext, td, bd, hp, &hn, v);
     if (r != Z_OK || (*bd == 0 && nl > 257)) {
         if (r == Z_DATA_ERROR) {
-            z->msg = "oversubscribed distance tree";
+            z->msg = D_80019E78;
         } else if (r == Z_BUF_ERROR) {
-            z->msg = "incomplete distance tree";
+            z->msg = D_80019E98;
             r = Z_DATA_ERROR;
         } else if (r != Z_MEM_ERROR) {
-            z->msg = "empty distance tree with lengths";
+            z->msg = D_80019EB4;
             r = Z_DATA_ERROR;
         }
         ZFREE(z, v);
@@ -1395,13 +1436,27 @@ s32 inflate_flush(InflateBlocksState *s, ZStream *z, s32 r) {
     return r;
 }
 
-/* the message of the error codes without one (z_errmsg) */
-const char STR_EMPTY[] = "";
+/* Empty entry for Z_OK and the fallback slot in z_errmsg. */
+const char STR_EMPTY[4] = "";
+
+/* The version string has a different address in each release. */
+#if VERSION_JP
+#define ZLIB_VERSION_STRING D_800643D8
+#else
+#define ZLIB_VERSION_STRING D_800643B4
+#endif
+
+/* Keep the size unknown here so zlibVersion loads the full address.
+ * Seeing the six-byte definition first makes GCC use $gp. */
+extern const char ZLIB_VERSION_STRING[];
 
 /* zlibVersion: the version of zlib. */
 const char *zlibVersion(void) {
-    return ZLIB_VERSION;
+    return ZLIB_VERSION_STRING;
 }
+
+/* The library version returned to callers. */
+const char ZLIB_VERSION_STRING[6] = ZLIB_VERSION;
 
 /* zError: the message of an error code. */
 const char *zError(s32 err) {
@@ -1425,11 +1480,11 @@ void zcfree(void *opaque, void *ptr) {
  * table, z_errmsg, is still in the .data assembly, which only knows their
  * addresses.
  */
-const char STR_INCOMPATIBLE_VERSION[] = "incompatible version";
-const char STR_BUFFER_ERROR[] = "buffer error";
-const char STR_INSUFFICIENT_MEMORY[] = "insufficient memory";
-const char STR_DATA_ERROR[] = "data error";
-const char STR_STREAM_ERROR[] = "stream error";
-const char STR_FILE_ERROR[] = "file error";
-const char STR_STREAM_END[] = "stream end";
-const char STR_NEED_DICTIONARY[] = "need dictionary";
+const char STR_INCOMPATIBLE_VERSION[24] = "incompatible version";
+const char STR_BUFFER_ERROR[16] = "buffer error";
+const char STR_INSUFFICIENT_MEMORY[20] = "insufficient memory";
+const char STR_DATA_ERROR[12] = "data error";
+const char STR_STREAM_ERROR[16] = "stream error";
+const char STR_FILE_ERROR[12] = "file error";
+const char STR_STREAM_END[12] = "stream end";
+const char STR_NEED_DICTIONARY[16] = "need dictionary";

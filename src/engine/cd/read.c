@@ -23,14 +23,27 @@ const char D_800194BC[40] = "CDFS: Error detected! cd/read.c :%d:\n";
 const char D_800194E4[28] = "\nCDFS: DslReady detected\n";
 
 /* The two strings below are small data: declared without their sizes first, so
- * that this file addresses them absolutely, as the original does. */
-
+ * that this file addresses them absolutely, as the original does. Each release
+ * gives them its own names. */
+#if VERSION_JP
 /* the version suffix of a file's ISO 9660 name */
 extern char D_800643B4[];
 char D_800643B4[4] = ";1";
 /* the log of the end of a read */
 extern char D_800643B8[];
 char D_800643B8[8] = "done\n";
+#define ISO_VERSION_SUFFIX D_800643B4
+#define READ_DONE_LOG D_800643B8
+#else
+/* the version suffix of a file's ISO 9660 name */
+extern char D_80064390[];
+char D_80064390[4] = ";1";
+/* the log of the end of a read */
+extern char D_80064394[];
+char D_80064394[8] = "done\n";
+#define ISO_VERSION_SUFFIX D_80064390
+#define READ_DONE_LOG D_80064394
+#endif
 
 /* The first node of a list. Read through this, a list of CDFS is
  * addressed as its own symbol, as the game does. */
@@ -73,7 +86,7 @@ s32 findIsoFile(CdfsFile *file, char *name) {
     path[0] = '\\';
     copyUpperCase(path + 1, name);
     copyBackslashPath(path, path);
-    strcat(path, D_800643B4);
+    strcat(path, ISO_VERSION_SUFFIX);
     CDFS.hook();
     disableCdfs();
     do {
@@ -415,7 +428,7 @@ void finishCdfsRequest(void) {
     CDFS.flags &= ~CDFS_STARTING;
     linkListRemove(&CDFS.requests.used, &request->link);
     if (!(request->flags & CDFS_REQ_NO_SEEK)) {
-        LOG_PRINT(D_800643B8);
+        LOG_PRINT(READ_DONE_LOG);
     }
     if (CDFS.requests.used.count != 0 && !(CDFS.flags & CDFS_STARTING) &&
         (CDFS.flags & CDFS_READY) == CDFS_READY) {
