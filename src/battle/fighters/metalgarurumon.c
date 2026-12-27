@@ -158,13 +158,19 @@ void MetalGarurumon_airAttack(Fighter *this, s32 frame) {
     }
 }
 
-/* three tables of 4 entries for MetalGarurumon_spawnAirAttackTrails's entities */
-extern TrailPoint D_80069D3C[3][4];
+/* three tables of 4 entries for MetalGarurumon_spawnAirAttackTrails's entities, then two words that no code reads
+ * (the first equals the attack bits MetalGarurumon_airAttack adds) */
+typedef struct MetalGarurumonAirTrails {
+    TrailPoint tables[3][4];
+    u32 unk120[2];
+} MetalGarurumonAirTrails;
+
+extern const MetalGarurumonAirTrails D_80069D3C;
 
 /* Spawns the air attacks' three trails (Trail_init), one per table of D_80069D3C. */
 void MetalGarurumon_spawnAirAttackTrails(Fighter *this) {
-    TrailPoint (*table)[4] = D_80069D3C;
-    TrailPoint (*end)[4] = &D_80069D3C[3];
+    const TrailPoint (*table)[4] = D_80069D3C.tables;
+    const TrailPoint (*end)[4] = &D_80069D3C.tables[3];
 
     /* The match depends on a do/while walking a pointer to an end kept in a local (an index is counted
      * down, a for loop keeps its first test, and an end computed in the test gets another register) */
@@ -179,8 +185,32 @@ void MetalGarurumon_spawnAirAttackTrails(Fighter *this) {
     } while (table != end);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", D_80069D2C);
-INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", D_80069D3C);
+/* the offset from node 5 where MetalGarurumon_carryOpponent puts the opponent */
+const VECTOR D_80069D2C = { 0, 5, 0x58, 0 };
+/* the air attacks' trail points, by trail: a model node, its offset and its color */
+const MetalGarurumonAirTrails D_80069D3C = {
+    {
+        {
+            { 0x13, { 0, 0, -0xA, 0 }, { 0, 0, 0, 0 } },
+            { 0x13, { -0x56, -0x4A, -3, 0 }, { 0xA8, 0xB0, 0x50, 0 } },
+            { 0x13, { -0x97, -0x83, -3, 0 }, { 0xD4, 0xD8, 0xA8, 0 } },
+            { 0x13, { -0xB3, -0x9B, -8, 0 }, { 0, 0, 0, 0 } },
+        },
+        {
+            { 0x12, { 0, 0, -0xA, 0 }, { 0, 0, 0, 0 } },
+            { 0x12, { 0x56, -0x4A, -3, 0 }, { 0xA8, 0xB0, 0x50, 0 } },
+            { 0x12, { 0x97, -0x83, -3, 0 }, { 0xD4, 0xD8, 0xA8, 0 } },
+            { 0x12, { 0xB3, -0x9B, -8, 0 }, { 0, 0, 0, 0 } },
+        },
+        {
+            { 0x10, { 0, 0xB, 0, 0 }, { 0, 0, 0, 0 } },
+            { 0x10, { 0, 6, -0x31, 0 }, { 0xA8, 0xB0, 0x50, 0 } },
+            { 0x10, { 0, 0x18, -0xA4, 0 }, { 0xD4, 0xD8, 0xA8, 0 } },
+            { 0x10, { 0, -4, -0xDD, 0 }, { 0, 0, 0, 0 } },
+        },
+    },
+    { 0xD0000, 0 },
+};
 
 void MetalGarurumon_carryOpponent(Fighter *this);
 void MetalGarurumon_detachOpponent(MetalGarurumon *this);
@@ -235,9 +265,6 @@ void MetalGarurumon_throw(MetalGarurumon *this, s32 frame) {
         MetalGarurumon_reattachOpponent(this);
     }
 }
-
-/* the offset from node 5 where MetalGarurumon_carryOpponent puts the opponent */
-extern VECTOR D_80069D2C;
 
 /* Puts the opponent at node 5 (offset D_80069D2C), raised by its height (Fighter_getParams), and clears its force,
  * velocity and z rotation. */
@@ -449,14 +476,12 @@ void MetalGarurumon_airSpecial2(Fighter *this, s32 frame) {
     }
 }
 
-/* the offset from node 0 where MetalGarurumon_spawnSpecial2Projectile fires the projectile */
-extern VECTOR METALGARURUMON_SPECIAL2_PROJECTILE_OFFSET;
-
 MetalGarurumonSpecial2Projectile *MetalGarurumonSpecial2Projectile_init(MetalGarurumonSpecial2Projectile *this,
                                                                         Fighter *fighter, Vec3 *position,
                                                                         Vec3 *velocity);
 
-INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", METALGARURUMON_SPECIAL2_PROJECTILE_OFFSET);
+/* the offset from node 0 where MetalGarurumon_spawnSpecial2Projectile fires the projectile */
+const VECTOR METALGARURUMON_SPECIAL2_PROJECTILE_OFFSET = { 0, 0, 0x48, 0 };
 
 /* Fires the special move 2's projectile from node 0 (offset METALGARURUMON_SPECIAL2_PROJECTILE_OFFSET), 24 a frame
  * forward, then calls Fighter_setSpecial2Cooldown(60) and plays its sound. */
@@ -514,8 +539,6 @@ void MetalGarurumon_special3(Fighter *this, s32 frame) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", METALGARURUMON_SPECIAL3_LAUNCHES);
-
 typedef struct MetalGarurumonSpecial3Launch {
     /* 0x00 */ VECTOR offset;
     /* 0x10 */ s32 dir;
@@ -524,7 +547,26 @@ typedef struct MetalGarurumonSpecial3Launch {
     /* 0x1C */ s32 node;
 } MetalGarurumonSpecial3Launch;
 
-extern MetalGarurumonSpecial3Launch METALGARURUMON_SPECIAL3_LAUNCHES[15];
+/* the special move 3's launches: the offset from node `node` it starts at, the turns of its velocity (rotZ, then rotY)
+ * and the sign of its x speed against the facing (dir); 14 homing missiles, then the final projectile, which takes only
+ * the position */
+const MetalGarurumonSpecial3Launch METALGARURUMON_SPECIAL3_LAUNCHES[15] = {
+    { { 0, 0x20, 0x20, 0 }, 1, 0, -0x2AA, 0xF },
+    { { 0, 0x40, 0x20, 0 }, 1, 0, -0x1C7, 0xF },
+    { { 0, 0x20, 0x20, 0 }, 1, 0, -0xE3, 0xE },
+    { { 0, 0x40, 0x20, 0 }, 1, 0, 0, 0xE },
+    { { 0, 0x30, -0x40, 0 }, -1, -0x200, -0x2AA, 0xD },
+    { { 0, 0x60, -0x40, 0 }, -1, 0, -0xE3, 0xD },
+    { { 0, 0x30, -0x40, 0 }, -1, 0x200, -0x1C7, 0xC },
+    { { 0, 0x60, -0x40, 0 }, -1, 0, 0, 0xC },
+    { { -0x40, 0, 0, 0 }, 1, -0x200, -0x71, 9 },
+    { { -0x20, 0, 0, 0 }, 1, -0x155, 0, 9 },
+    { { 0, 0, 0, 0 }, 1, -0xAA, 0x71, 9 },
+    { { 0, 0, 0, 0 }, 1, 0xAA, 0x71, 8 },
+    { { 0x20, 0, 0, 0 }, 1, 0x155, 0, 8 },
+    { { 0x40, 0, 0, 0 }, 1, 0x2AA, -0x71, 8 },
+    { { 0, -0x69, 0x76, 0 }, 1, 0, 0, 0 },
+};
 struct MetalGarurumonSpecial3Hitbox *MetalGarurumonSpecial3Hitbox_init(struct MetalGarurumonSpecial3Hitbox *this,
                                                                        Fighter *fighter, Vec3 *position, Vec3 *velocity,
                                                                        s32 arg4);
@@ -540,7 +582,7 @@ void MetalGarurumon_spawnSpecial3Hitboxes(Fighter *this) {
     MatrixWords m;
     s32 facing;
     s32 i;
-    MetalGarurumonSpecial3Launch *launches;
+    const MetalGarurumonSpecial3Launch *launches;
     Entity *child;
     s32 rotY;
     VECTOR *vp;
@@ -1512,8 +1554,6 @@ void MetalGarurumonSpecial3Hitbox_addTrailPoint(MetalGarurumonSpecial3Hitbox *th
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", METALGARURUMON_SPECIAL3_HITBOX_QUAD);
-
 /* The four corners of a quad, as MetalGarurumonSpecial3Hitbox_drawHead copies them whole. */
 typedef struct QuadCorners {
     GridVertex corners[4];
@@ -1522,7 +1562,9 @@ typedef struct QuadCorners {
 /* MetalGarurumonSpecial3Hitbox_drawHead's quad in model space (read-only data): 0x80 long ahead of the position and
  * 0x40 high. The match depends on the const: an unchanging read is free of the shape's stores in sched1, so the
  * copy's first load goes before them. */
-extern const QuadCorners METALGARURUMON_SPECIAL3_HITBOX_QUAD;
+const QuadCorners METALGARURUMON_SPECIAL3_HITBOX_QUAD = {
+    { { 0, -0x20, 0, 0 }, { 0x80, -0x20, 0, 0 }, { 0, 0x20, 0, 0 }, { 0x80, 0x20, 0, 0 } },
+};
 
 static inline void setTranslationMG(long *t, Vec3 *v) {
     s32 x = v->vx;
@@ -1805,9 +1847,21 @@ void MetalGarurumonSpecial3Effect_tick(MetalGarurumonSpecial3Effect *this) {
     this->ticks++;
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", D_8006A0F0);
-
-extern const SVECTOR D_8006A0F0[2][4];
+/* the corners of the special move 3's effect's two quads, one on each side of model part 5 */
+const SVECTOR D_8006A0F0[2][4] = {
+    {
+        { 0x20, -0x1B, 0x17, 0 },
+        { 0x20, -0x10, 0x5B, 0 },
+        { 0x20, -0x3A, 0x1D, 0 },
+        { 0x20, -0x2F, 0x61, 0 },
+    },
+    {
+        { -0x20, -0x1B, 0x17, 0 },
+        { -0x20, -0x10, 0x5B, 0 },
+        { -0x20, -0x3A, 0x1D, 0 },
+        { -0x20, -0x2F, 0x61, 0 },
+    },
+};
 
 /* Draws the special move 3's effect: two 32-wide, 16-high cells of the texture page at (0x200, 0x100), at model
  * part 5, colored (brightness, brightness / 2, 0). */
@@ -2127,7 +2181,17 @@ const EntityVtableData METALGARURUMON_SPECIAL2_PROJECTILE_VTABLE VTABLE_ALIGN = 
     },
     VTABLE_END,
 };
-INCLUDE_RODATA("game/nonmatchings/fighters/metalgarurumon", METALGARURUMON_SPECIAL1_START_EFFECT_VTABLE);
+
+/* the virtual table of the special move 1's start effect */
+const EntityVtableData METALGARURUMON_SPECIAL1_START_EFFECT_VTABLE VTABLE_ALIGN = {
+    {
+        VTABLE_START(0),
+        VTABLE_ENTRY(0, MetalGarurumonSpecial1StartEffect_tick),
+        VTABLE_ENTRY(0, MetalGarurumonSpecial1StartEffect_draw),
+        VTABLE_ENTRY(0, MetalGarurumonSpecial1StartEffect_destroy),
+    },
+    VTABLE_END,
+};
 const EntityVtableData METALGARURUMON_SPECIAL1_EFFECT_VTABLE VTABLE_ALIGN = {
     {
         VTABLE_START(0),

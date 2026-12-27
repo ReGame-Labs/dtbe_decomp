@@ -513,13 +513,14 @@ s32 StageTurn_isFallen(StageTurn *this, Vec3 *position) {
     return position->vy > 0x1200;
 }
 
-extern const VECTOR D_800D3A2C;
-extern const VECTOR D_800D3A3C;
-INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3A2C);
-INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3A3C);
+/* The eye position the camera swings toward. */
+const VECTOR D_800D3A2C = { 0, 0x240, -0x202B, 0 };
+
+/* The look-at target the camera swings toward. */
+const VECTOR D_800D3A3C = { 0, 0x240, 0, 0 };
 
 /* The stage's override of Fight_updateCamera: unless the continue screen is shown, in the camera's state 0 eases the
- * eye back towards the camera's own (0x16 a frame), in its state 3 the swing's (0x44 a frame) from D_800D3A2C and
+ * eye back towards the camera's own (0x16 a frame), in its state 3 the swing's (0x44 a frame) toward D_800D3A2C and
  * D_800D3A3C, in the others the camera's; then shakes the target by up to twice shakeFrames and hands the eye and
  * the target to the look-at. */
 void StageTurn_updateCamera(StageTurn *this) {
@@ -1169,10 +1170,47 @@ void St02Box_draw(St02Box *this, Camera *camera) {
     this->mesh->object.hidden = (this->lit == 0);
 }
 
-extern const SVECTOR ST02_BOX_OUTLINE_POINTS[32];
-extern const s32 ST02_BOX_OUTLINE_EDGES[18][4];
-INCLUDE_RODATA("st02/nonmatchings/st02", ST02_BOX_OUTLINE_POINTS);
-INCLUDE_RODATA("st02/nonmatchings/st02", ST02_BOX_OUTLINE_EDGES);
+/* The points of the waiting box's beveled outline. */
+const SVECTOR ST02_BOX_OUTLINE_POINTS[32] = {
+    { -0x80, -0x66, -0x66, 0 }, { -0x80, -0x66, 0x66, 0 },
+    { -0x66, -0x80, -0x66, 0 }, { -0x66, -0x80, 0x66, 0 },
+    { 0x66, -0x80, -0x66, 0 }, { 0x66, -0x80, 0x66, 0 },
+    { 0x80, -0x66, -0x66, 0 }, { 0x80, -0x66, 0x66, 0 },
+    { 0x80, 0x66, -0x66, 0 }, { 0x80, 0x66, 0x66, 0 },
+    { 0x66, 0x80, -0x66, 0 }, { 0x66, 0x80, 0x66, 0 },
+    { -0x66, 0x80, -0x66, 0 }, { -0x66, 0x80, 0x66, 0 },
+    { -0x80, 0x66, -0x66, 0 }, { -0x80, 0x66, 0x66, 0 },
+    { -0x66, -0x66, -0x80, 0 }, { -0x66, -0x66, 0x80, 0 },
+    { 0x66, -0x66, -0x80, 0 }, { 0x66, -0x66, 0x80, 0 },
+    { 0x66, 0x66, -0x80, 0 }, { 0x66, 0x66, 0x80, 0 },
+    { -0x66, 0x66, -0x80, 0 }, { -0x66, 0x66, 0x80, 0 },
+    { 0, -0x80, -0x66, 0 }, { 0, -0x66, -0x80, 0 },
+    { 0, 0x66, -0x80, 0 }, { 0, 0x80, -0x66, 0 },
+    { -0x80, 0, -0x66, 0 }, { -0x66, 0, -0x80, 0 },
+    { 0x66, 0, -0x80, 0 }, { 0x80, 0, -0x66, 0 },
+};
+
+/* Four indices into ST02_BOX_OUTLINE_POINTS for each LINE_F4. */
+const s32 ST02_BOX_OUTLINE_EDGES[18][4] = {
+    { 0, 2, 3, 1 },
+    { 2, 4, 5, 3 },
+    { 4, 6, 7, 5 },
+    { 6, 8, 9, 7 },
+    { 8, 10, 11, 9 },
+    { 10, 12, 13, 11 },
+    { 12, 14, 15, 13 },
+    { 14, 0, 1, 15 },
+    { 0, 16, 18, 6 },
+    { 1, 17, 19, 7 },
+    { 14, 22, 20, 8 },
+    { 15, 23, 21, 9 },
+    { 2, 16, 22, 12 },
+    { 3, 17, 23, 13 },
+    { 4, 18, 20, 10 },
+    { 5, 19, 21, 11 },
+    { 24, 25, 26, 27 },
+    { 28, 29, 30, 31 },
+};
 
 /* The shape buildLineF4 and buildPolyF4 project: flags (the low two bits the semi-transparency rate), four corners
  * and a color. */
@@ -1229,6 +1267,12 @@ void St02Box_drawOutline(St02Box *this, Camera *camera) {
 
 extern const EntityVtableData ST02_BLOCK_VTABLE;
 
+/* Terminal command for hiding a block by node number. */
+const char D_800D3C6C[16] = "block -c%02d";
+
+/* Terminal command for restoring a block by node number. */
+const char D_800D3C7C[16] = "block -r%02d";
+
 /* Constructs a St02Block for node of scene, with bit 0 of shape, and writes its two texts. */
 St02Block *St02Block_init(St02Block *this, MeshScene *scene, s32 node, s32 shape) {
     entityInit(&this->entity, 0);
@@ -1241,8 +1285,8 @@ St02Block *St02Block_init(St02Block *this, MeshScene *scene, s32 node, s32 shape
     this->brightness = 0x80;
     this->scale = 0x1000;
     this->frames = 0;
-    sprintf(this->hideText, "block -c%02d", node);
-    sprintf(this->showText, "block -r%02d", node);
+    sprintf(this->hideText, D_800D3C6C, node);
+    sprintf(this->showText, D_800D3C7C, node);
     return this;
 }
 
@@ -1313,15 +1357,45 @@ s32 St02Block_isStoodOn(St02Block *this, StageTurn *stage) {
     return 0;
 }
 
-/* the points of the two boxes St02Block_draw draws, and the faces of each: four indices into its points */
-extern const SVECTOR D_800D3C8C[8];
-extern const SVECTOR D_800D3CCC[12];
-extern const s32 D_800D3D2C[5][4];
-extern const s32 D_800D3D7C[8][4];
-INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3C8C);
-INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3CCC);
-INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3D2C);
-INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3D7C);
+/* The corners of St02Block's rectangular shape. */
+const SVECTOR D_800D3C8C[8] = {
+    { -0x140, 0, -0x100, 0 }, { -0x140, 0, 0x180, 0 },
+    { 0x140, 0, -0x100, 0 }, { 0x140, 0, 0x180, 0 },
+    { 0x140, 0x80, -0x100, 0 }, { 0x140, 0x80, 0x180, 0 },
+    { -0x140, 0x80, -0x100, 0 }, { -0x140, 0x80, 0x180, 0 },
+};
+
+/* The corners of St02Block's L shape. */
+const SVECTOR D_800D3CCC[12] = {
+    { -0x100, 0, -0x100, 0 }, { -0x100, 0, 0x180, 0 },
+    { 0, 0, -0x100, 0 }, { 0, 0, 0x180, 0 },
+    { 0, -0x100, -0x100, 0 }, { 0, -0x100, 0x180, 0 },
+    { 0x80, -0x100, -0x100, 0 }, { 0x80, -0x100, 0x180, 0 },
+    { 0x80, 0x80, -0x100, 0 }, { 0x80, 0x80, 0x180, 0 },
+    { -0x100, 0x80, -0x100, 0 }, { -0x100, 0x80, 0x180, 0 },
+};
+
+/* The rectangular block's four sides and front face, indexed into D_800D3C8C. */
+const s32 D_800D3D2C[5][4] = {
+    { 0, 2, 3, 1 },
+    { 2, 4, 5, 3 },
+    { 4, 6, 7, 5 },
+    { 6, 0, 1, 7 },
+    { 0, 2, 6, 4 },
+};
+
+/* The L-shaped block's six sides and two front quads, indexed into D_800D3CCC. */
+const s32 D_800D3D7C[8][4] = {
+    { 0, 2, 3, 1 },
+    { 2, 4, 5, 3 },
+    { 4, 6, 7, 5 },
+    { 6, 8, 9, 7 },
+    { 8, 10, 11, 9 },
+    { 10, 0, 1, 11 },
+    { 0, 2, 10, 8 },
+    { 4, 2, 6, 8 },
+};
+
 /* out = level at brightness (0x80 = 1), at most 0xFF */
 #define SCALE_LEVEL(out, level, brightness)  \
     out = ((brightness) * (level)) >> 7;     \
@@ -1507,12 +1581,20 @@ typedef struct {
 typedef struct {
     u16 a, b;
 } St02SpriteClut;
-extern const SVECTOR D_800D3DFC[4];
-extern const u8 D_800D3E1C[2];
-extern const u16 D_800D3E20[2];
-INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3DFC);
-INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3E1C);
-INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3E20);
+
+/* The spinning sprite's quad before rotation. */
+const SVECTOR D_800D3DFC[4] = {
+    { -0x300, -0x300, 0, 0 },
+    { 0x300, -0x300, 0, 0 },
+    { -0x300, 0x300, 0, 0 },
+    { 0x300, 0x300, 0, 0 },
+};
+
+/* Texture v for the sprite's two looks, followed by two padding bytes. */
+const u8 D_800D3E1C[4] = { 0x70, 0xB0 };
+
+/* The CLUT for each look. */
+const u16 D_800D3E20[2] = { 0x3EF4, 0x3EB4 };
 
 /* Draws the sprite in view: a 0x600 quad (D_800D3DFC) turned by angle at its position, the texture cell of frame and
  * look (buildPolyFT4). */
@@ -1880,8 +1962,8 @@ void St02TurnSign_tick(St02TurnSign *this) {
     }
 }
 
+/* The turn sign and scrolling screen UV tables follow their readers so GCC keeps the unaligned copies. */
 extern const u8 ST02_TURN_SIGN_UVS[4][3];
-INCLUDE_RODATA("st02/nonmatchings/st02", ST02_TURN_SIGN_UVS);
 
 /* Draws the sign on its mesh (z 0x100): a quad of halfWidth by halfHeight, grey at brightness, the texture's u left,
  * u right and v from the turn's row of ST02_TURN_SIGN_UVS (left and right turns mirrored, quarter turns at v 0 and
@@ -1935,6 +2017,14 @@ void St02TurnSign_draw(St02TurnSign *this, Camera *camera) {
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, packet, ot, zShift);
 }
 
+/* Left u, right u and top v for each sign, in ST02_TURN_ANGLES order. */
+const u8 ST02_TURN_SIGN_UVS[4][3] = {
+    { 0xC0, 0xFF, 0 },
+    { 0xFF, 0xC0, 0 },
+    { 0xC0, 0xFF, 0x40 },
+    { 0xFF, 0xC0, 0x40 },
+};
+
 extern const EntityVtableData ST02_SCREEN_VTABLE;
 
 /* Constructs an St02Screen for mesh: unk20[i] = i up to 8, the rest of unk20 -1. */
@@ -1978,8 +2068,8 @@ void St02Screen_draw(St02Screen *this, Camera *camera) {
     }
 }
 
-extern const VECTOR D_800D3E30;
-INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3E30);
+/* The screen's offset from its rotated mesh for both the fixed and scrolling quads. */
+const VECTOR D_800D3E30 = { -0x800, 0x980, -0x180, 0 };
 
 /* Draws the screen's fixed row of eight textured quads (buildPolyFT4), from x i to i + 0x200 and y -8 to 0x210, at the
  * mesh's world matrix turned by angle and moved by D_800D3E30, into the camera's slot 12. */
@@ -2031,10 +2121,9 @@ void func_800D7918(St02Screen *this, Camera *camera, s32 angle) {
     PRIM_BUFFER_FREE = packet;
 }
 
-extern const u8 D_800D3E40[9][2];
+extern const u8 D_800D3E40[10][2];
 s32 st02_clipQuad(SVECTOR *corners, u8 *left, u8 *right);
 
-INCLUDE_RODATA("st02/nonmatchings/st02", D_800D3E40);
 /* Draws the quads of unk20 that scroll with scroll, at angle about z, each clipped to x 0..0x1000 (st02_clipQuad).
  * The match depends on the pointer walk (the first check shares the loop's pointer, which keeps `this` to four uses
  * and the game's saved registers) and the order of the stores: the two left edges, then the two right edges. */
@@ -2101,6 +2190,12 @@ void St02Screen_drawScroll(St02Screen *this, Camera *camera, s32 angle) {
     }
     PRIM_BUFFER_FREE = packet;
 }
+
+/* Texture origins for the screen's nine scrolling tiles, with a final pair of padding bytes. */
+const u8 D_800D3E40[10][2] = {
+    { 0, 0x30 }, { 0x20, 0x30 }, { 0x40, 0x30 }, { 0x60, 0x30 },
+    { 0, 0x50 }, { 0x20, 0x50 }, { 0x40, 0x50 }, { 0x60, 0x50 }, { 0x80, 0x50 },
+};
 
 /* Clips a quad of St02Screen_drawScroll (corners 0 and 2 on the left, 1 and 3 on the right) to x 0..0x1000,
  * moving the texture's left or right u to match; -1 when it is wholly outside. */
@@ -2284,8 +2379,8 @@ void St02MeshDrawer_destroy(Entity *this, s32 flags) {
     }
 }
 
-/* The overlay is one object: its .rodata is the functions' data in their order (included above each function that
- * reads it, the C's strings and jump tables among it), then the virtual tables and the tables read through them */
+/* The overlay is one object. Its .rodata follows the functions in order, including strings and jump tables,
+ * then the virtual tables and the tables read through them. */
 const EntityVtableData ST02_MESH_DRAWER_VTABLE VTABLE_ALIGN = {
     {
         VTABLE_START(0),

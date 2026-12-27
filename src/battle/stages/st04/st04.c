@@ -506,10 +506,34 @@ void func_800D44D4(s32 that) {
     }
 }
 
-/* fake match: the game keeps the four hoisted address pointers (the positions' x and y, the fighter positions'
- * x and y) in stack slots 0x50, 0x54, 0x58 and 0x5C. The five repeated `dx = adx; dy = ady;` copies before the
- * test are dead (the last pair folds into the test); they only change GCSE's expression buckets so those
- * pointers land in the game's slots. */
+/* The two entries in driftHomes correspond to mesh nodes 8 and 9. */
+#define ST04_FIRST_DRIFT_NODE 8
+
+static inline MATRIX *getDriftMatrix(MeshScene *scene, s32 node) {
+    return meshSceneGetLocalMatrix(scene, ST04_FIRST_DRIFT_NODE + node);
+}
+
+static inline void setDriftMatrix(MeshScene *scene, s32 node, MATRIX *local) {
+    meshSceneSetLocalMatrix(scene, local, ST04_FIRST_DRIFT_NODE + node);
+}
+
+/* The st04_tickLiftBack match depends on this helper evaluating the address (base + index + offset)
+ * and all three coordinates before the stores. */
+static inline void setVectorXYZ(VECTOR *v, s32 x, s32 y, s32 z) {
+    v->vx = x;
+    v->vy = y;
+    v->vz = z;
+}
+
+/* Stores the absolute value of value. The match depends on this helper taking a pointer (as setCornerHeight's height):
+ * the instructions it adds before the addresses are folded change the size of GCSE's table, whose order gives the
+ * addresses kept on the stack their slots. */
+static inline void storeAbs(s32 *absolute, s32 value) {
+    *absolute = ABS(value);
+}
+
+/* Moves the two drifting nodes in opposite directions and carries grounded fighters near each one.
+ * The match depends on the inline matrix accessors and storeAbs for the stack slots of the four x and y pointers. */
 void func_800D4700(StageIceberg *this) {
     MATRIX m;
     VECTOR positions[2];
@@ -534,43 +558,22 @@ void func_800D4700(StageIceberg *this) {
         }
         break;
     }
-    copy32BytesLocal(&m, meshSceneGetLocalMatrix(this->meshScene, 8));
-    {
-        MATRIX *local = &m;
-
-        m.t[0] = this->driftHomes[0].vx - this->driftOffset;
-        meshSceneSetLocalMatrix(this->meshScene, local, 8);
-        positions[0].vx = m.t[0];
-        positions[0].vy = m.t[1];
-        positions[0].vz = m.t[2];
-        copy32BytesLocal(local, meshSceneGetLocalMatrix(this->meshScene, 9));
-    }
+    copy32BytesLocal(&m, getDriftMatrix(this->meshScene, 0));
+    m.t[0] = this->driftHomes[0].vx - this->driftOffset;
+    setDriftMatrix(this->meshScene, 0, &m);
+    setVectorXYZ(&positions[0], m.t[0], m.t[1], m.t[2]);
+    copy32BytesLocal(&m, getDriftMatrix(this->meshScene, 1));
     m.t[0] = this->driftHomes[1].vx + this->driftOffset;
-    meshSceneSetLocalMatrix(this->meshScene, &m, 9);
-    positions[1].vx = m.t[0];
-    positions[1].vy = m.t[1];
-    positions[1].vz = m.t[2];
+    setDriftMatrix(this->meshScene, 1, &m);
+    setVectorXYZ(&positions[1], m.t[0], m.t[1], m.t[2]);
     for (node = 0; node < 2; node++) {
         step = -step;
         for (side = 0; side < 2; side++) {
-            s32 dx = positions[node].vx - this->fighterPositions[side].vx;
+            s32 dx;
             s32 dy;
-            s32 adx;
-            s32 ady;
 
-            adx = ABS(dx);
-            dy = positions[node].vy - this->fighterPositions[side].vy;
-            ady = ABS(dy);
-            dx = adx;
-            dy = ady;
-            dx = adx;
-            dy = ady;
-            dx = adx;
-            dy = ady;
-            dx = adx;
-            dy = ady;
-            dx = adx;
-            dy = ady;
+            storeAbs(&dx, positions[node].vx - this->fighterPositions[side].vx);
+            storeAbs(&dy, positions[node].vy - this->fighterPositions[side].vy);
             if (dx < 0x260 && (u32)(dy - 1) < 0xA1 && Fighter_isOnGround(Fight_getFighter(&this->base, side))) {
                 this->fighterPositions[side].vx += step;
                 Fighter_setPosition(Fight_getFighter(&this->base, side), (Vec3 *)&this->fighterPositions[side]);
@@ -580,14 +583,6 @@ void func_800D4700(StageIceberg *this) {
 }
 
 St04SideSquare *St04SideSquare_init(St04SideSquare *this, StageIceberg *stage, u16 side);
-
-/* Sets the three coordinates of a VECTOR. The match depends on this helper being a function: its arguments
- * (the address, then the values) are all evaluated before the stores, the address as base + index + offset. */
-static inline void setVectorXYZ(VECTOR *v, s32 x, s32 y, s32 z) {
-    v->vx = x;
-    v->vy = y;
-    v->vz = z;
-}
 
 /* A stage step, per side: state 0 waits for the fighter's y not to be negative, then runs Fighter_takeHit on it, adds
  * an St04SideSquare for the side and keeps its position in liftBackPositions; state 1 moves that position by twice
@@ -979,13 +974,6 @@ s32 st04_weighDownFall(StageIceberg *this, s32 side) {
 struct St04FallSplash;
 struct St04FallSplash *St04FallSplash_init(struct St04FallSplash *this, StageIceberg *stage, VECTOR position);
 s32 st04_stepFall(StageIceberg *this, s32 side);
-
-/* Stores the absolute value of value. The match depends on this helper taking a pointer (as setCornerHeight's height):
- * the instructions it adds before the addresses are folded change the size of GCSE's table, whose order gives the
- * addresses kept on the stack their slots. */
-static inline void storeAbs(s32 *absolute, s32 value) {
-    *absolute = ABS(value);
-}
 
 /* Steps each side's fall by its state: reset, wear down (st04_weighDownFall), tilt for 0x100 frames, drop until it is
  * below the water (three St04FallSplashes and sound 0x64, as a plunge), then drift outwards for 0x190 frames, its node
@@ -2100,23 +2088,21 @@ typedef struct St04Glow {
                                                * St04Glow_draw keeps each point's address with the 0x20/0x22 offsets */
 } St04Glow; /* size 0x3C8 */
 
-static inline s32 parabola(s32 x, s32 width) {
-    return x * (width - x);
+/* The wave in each row starts at the grid's phase and advances by one eighth of a turn per column. */
+static inline s32 glowVertexY(s32 row, s32 column, s32 yOffset, s32 phase) {
+    return row * 0x28 + (COS_SIN_TABLE[(phase + column * 0x200) & 0xFFF].sin >> 9)
+           + column * (6 - row * 2) - yOffset;
 }
 
 /* Constructs the glow: virtual table, phase and unk1C 0, level 0x80, and the points of its three grids of 3 rows of
  * 13 (g, r, c): x = c * (r * 2 + 0x20 - c) - r * 0x10 + g * 0x32, z 0,
- * y = r * 0x28 + (COS_SIN_TABLE[(g * 0x800 + c * 0x200) & 0xFFF].sin >> 9) + c * (6 - r * 2) - g * 0x14. */
-/* fake match: writing 0x10 to vx and reading it back as the row term, reading vy through &vertices..., and the
- * grid * 0x14 and grid * 0x800 temporaries force the loop preheader's scheduling and the row pointer reload; natural
- * forms differ by 7 to 14 instructions. */
+ * y = r * 0x28 + (COS_SIN_TABLE[(g * 0x800 + c * 0x200) & 0xFFF].sin >> 9) + c * (6 - r * 2) - g * 0x14.
+ * The match depends on grouping 0x20 - column in x and passing the grid's y offset before its phase. */
 Entity *St04Glow_init(Entity *entity, StageIceberg *stage) {
     St04Glow *this = (St04Glow *)entity;
     s32 grid;
     s32 row;
     s32 column;
-    s32 angle;
-    s32 yTerm;
 
     entityInit(&this->entity, 0);
     this->entity.vtable = &ST04_GLOW_VTABLE.entries;
@@ -2125,16 +2111,8 @@ Entity *St04Glow_init(Entity *entity, StageIceberg *stage) {
     for (grid = 0; grid < 3; grid++) {
         for (row = 0; row < 3; row++) {
             for (column = 0; column < 13; column++) {
-                this->vertices[grid][row][column].vx = 0x10;
-                this->vertices[grid][row][column].vx = (parabola(column, row * 2 + 0x20)
-                                                        - row * this->vertices[grid][row][column].vx)
-                                                       + grid * 0x32;
-                yTerm = grid * 0x14;
-                angle = grid * 0x800;
-                (*(&this->vertices[grid][row][column])).vy = row * 0x28
-                                                              + (COS_SIN_TABLE[(angle + column * 0x200) & 0xFFF].sin
-                                                                 >> 9)
-                                                              + column * (6 - row * 2) - yTerm;
+                this->vertices[grid][row][column].vx = column * (0x20 - column + row * 2) - row * 0x10 + grid * 0x32;
+                this->vertices[grid][row][column].vy = glowVertexY(row, column, grid * 0x14, grid * 0x800);
                 this->vertices[grid][row][column].vz = 0;
             }
         }

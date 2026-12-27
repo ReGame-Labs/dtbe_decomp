@@ -110,8 +110,8 @@ void func_800D5534(StageNature *stage);
 void st01_cycleClut(StageNature *stage);
 void func_800D4C54(StageNature *stage);
 
-/* The overlay is one object: its .rodata is the functions' data in their order (included above each function that
- * reads it; the two tables first), then the virtual tables (at the end of the file) */
+/* The overlay is one object. Its .rodata follows the functions in order, with these two tables first and the
+ * virtual tables at the end of the file. */
 extern const s32 ST01_HEIGHT_NODES[3] = { 2, 4, 6 };
 extern const s32 ST01_BLINK_NODES[4] = { 14, 15, 12, 13 };
 
@@ -2731,8 +2731,9 @@ void St01CharacterPicture_tick(St01CharacterPicture *object, Fight *stage) {
     object->corners[2].vy = object->corners[3].vy = object->opening / 3 - 0x29B;
 }
 
-extern VECTOR D_800D3A9C; /* the center of the character picture's visible sphere */
-INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3A9C);
+/* The center of the sphere used to test the character picture's visibility. */
+extern const VECTOR D_800D3A9C = { 0xA43, -0x29B, 0x22E, 0x1000 };
+
 /* A picture of St01CharacterPicture: its texture page, its place (u, v) in the page and its CLUT. */
 typedef struct St01Picture {
     /* 0x00 */ VramPoint page;
@@ -2757,7 +2758,7 @@ void St01CharacterPicture_draw(St01CharacterPicture *object, Camera *camera) {
     if (object->picture == -1) {
         return;
     }
-    if (cameraIsSphereVisible(camera, &D_800D3A9C, 0x169) == 0) {
+    if (cameraIsSphereVisible(camera, (VECTOR *)&D_800D3A9C, 0x169) == 0) {
         return;
     }
     index = object->count & 1;
@@ -3167,8 +3168,13 @@ void St01Flyer_tick(St01Flyer *object, s32 arg) {
     object->timer++;
 }
 
-extern SVECTOR D_800D3AAC[4]; /* the corners of the flyer's quad */
-INCLUDE_RODATA("st01/nonmatchings/st01", D_800D3AAC);
+/* The corners of the flyer's quad, relative to its position. */
+extern const SVECTOR D_800D3AAC[4] = {
+    { -0x20, -0x40, 0, 0x1000 },
+    { 0x20, -0x40, 0, 0x1000 },
+    { -0x20, 0, 0, 0x1000 },
+    { 0x20, 0, 0, 0x1000 },
+};
 
 /* Where St01Flyer's two pictures are in video memory. */
 VramPoint ST01_FLYER_PICTURES[2] = { { 0x238, 0x10 }, { 0x238, 0x20 } };

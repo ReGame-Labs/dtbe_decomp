@@ -1442,10 +1442,12 @@ WarGreymonSpecial3Hitbox *WarGreymonSpecial3Hitbox_init(WarGreymonSpecial3Hitbox
     return this;
 }
 
-/* the offsets of the two nodes the special move 3's hitbox is held between */
-INCLUDE_RODATA("game/nonmatchings/fighters/wargreymon", WARGREYMON_SPECIAL3_HOLD_OFFSETS);
-
-extern VECTOR WARGREYMON_SPECIAL3_HOLD_OFFSETS[2];
+/* the offsets of the two nodes the special move 3's hitbox is held between. Read-only data: the match depends on the
+ * object staying non-const (a const one changes WarGreymonSpecial3Hitbox_tick's code), so it is put there by name */
+VECTOR WARGREYMON_SPECIAL3_HOLD_OFFSETS[2] __attribute__((section(".rodata"))) = {
+    { -0x20, 0x80, 0, 0 },
+    { 0x20, 0x80, 0, 0 },
+};
 VECTOR *Fighter_getNodesMidpoint(Fighter *this, VECTOR *out, s32 node0, VECTOR *offset0, s32 node1, VECTOR *offset1);
 
 /* Ticks the special move 3's hitbox, a state machine in unkC4: 0 holds it between the owner's nodes 0x10 and 5 (offsets

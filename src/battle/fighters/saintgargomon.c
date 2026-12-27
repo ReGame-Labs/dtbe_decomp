@@ -281,11 +281,9 @@ SaintGargomonSpecial1Hitbox *SaintGargomonSpecial1Hitbox_init(SaintGargomonSpeci
                                                               Fight *fight, Vec3 *position, Vec3 *velocity,
                                                               Vec3 *target);
 
-extern VECTOR SAINTGARGOMON_SPECIAL1_NODE18_OFFSET;
-extern VECTOR SAINTGARGOMON_SPECIAL1_NODE19_OFFSET;
-
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL1_NODE18_OFFSET);
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL1_NODE19_OFFSET);
+/* the offsets from nodes 18 and 19 where SaintGargomon_spawnSpecial1Hitbox spawns its two hitboxes: none */
+const VECTOR SAINTGARGOMON_SPECIAL1_NODE18_OFFSET = { 0, 0, 0, 0 };
+const VECTOR SAINTGARGOMON_SPECIAL1_NODE19_OFFSET = { 0, 0, 0, 0 };
 
 /* Spawns the special move 1's two hitboxes, both moving 64 forward and velocityY down: from node 18 (moved by
  * SAINTGARGOMON_SPECIAL1_NODE18_OFFSET) toward 0x180 left of the opponent, and from node 19 (moved by
@@ -398,10 +396,8 @@ void SaintGargomon_spawnSpecial3Bullets(SaintGargomon *this, s32 frame) {
     Fighter_addEntity(&this->base, child);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL3_BOMB_OFFSET);
-
 /* the offset from nodes 16 and 15 where SaintGargomon_spawnSpecial3Bombs spawns its hitboxes */
-extern VECTOR SAINTGARGOMON_SPECIAL3_BOMB_OFFSET;
+const VECTOR SAINTGARGOMON_SPECIAL3_BOMB_OFFSET = { 0, 0x26, 0, 0 };
 
 SaintGargomonSpecial3BombHitbox *SaintGargomonSpecial3BombHitbox_init(SaintGargomonSpecial3BombHitbox *this,
                                                                       Fighter *fighter, Vec3 *position,
@@ -444,15 +440,26 @@ void SaintGargomon_spawnSpecial3Bombs(SaintGargomon *this, s32 step) {
     Fighter_addEntity(&this->base, child);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_BARRAGE_MUZZLES);
-
 /* The nine node offsets SaintGargomon_spawnSpecial3Barrage fires from: three by node 16 (mirrored by node 15),
  * six by node 4. */
 typedef struct SaintGargomonMuzzles {
     VECTOR offsets[9];
 } SaintGargomonMuzzles;
 
-extern SaintGargomonMuzzles SAINTGARGOMON_BARRAGE_MUZZLES;
+/* the barrage's muzzles: 0 to 2 by node 16, 3 to 8 by node 4 */
+const SaintGargomonMuzzles SAINTGARGOMON_BARRAGE_MUZZLES = {
+    {
+        { 0x2C, 0x21, 0, 0 },
+        { 0x2C, 0x26, 0, 0 },
+        { 0x2C, 0x2B, 0, 0 },
+        { 0x29, -0x3C, 0, 0 },
+        { 0x24, -0x39, 0, 0 },
+        { 0x1F, -0x37, 0, 0 },
+        { 0x22, -0x39, 0, 0 },
+        { 0x27, -0x37, 0, 0 },
+        { 0x2C, -0x34, 0, 0 },
+    },
+};
 
 SaintGargomonSpecial3BarrageHitbox *SaintGargomonSpecial3BarrageHitbox_init(SaintGargomonSpecial3BarrageHitbox *this,
                                                                             Fighter *owner, VECTOR *pos, VECTOR *vel,
@@ -823,9 +830,13 @@ void SaintGargomonSpecial1Hitbox_move(SaintGargomonSpecial1Hitbox *this) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL1_HITBOX_CORNERS);
-
-extern SVECTOR SAINTGARGOMON_SPECIAL1_HITBOX_CORNERS[4];
+/* the corners of the special move 1's hitbox's picture, 0x100 by 0x100 from the position along x */
+const SVECTOR SAINTGARGOMON_SPECIAL1_HITBOX_CORNERS[4] = {
+    { 0, -0x80, 0, 0 },
+    { 0x100, -0x80, 0, 0 },
+    { 0, 0x80, 0, 0 },
+    { 0x100, 0x80, 0, 0 },
+};
 
 static inline void setTranslationSG(long *t, VECTOR *v) {
     s32 x = v->vx;
@@ -998,8 +1009,6 @@ void SaintGargomonSpecial3BulletHitbox_tick(SaintGargomonSpecial3BulletHitbox *t
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", D_8006B2D4);
-
 /* A texture column and row, as bytes. */
 typedef struct SaintGargomonBulletUv {
     u8 u;
@@ -1011,7 +1020,18 @@ typedef struct SaintGargomonBulletUvs {
     SaintGargomonBulletUv uvs[7 * 2];
 } SaintGargomonBulletUvs;
 
-extern const SaintGargomonBulletUvs D_8006B2D4;
+/* the pictures of the bullet's seven frames */
+const SaintGargomonBulletUvs D_8006B2D4 = {
+    {
+        { 0x00, 0 }, { 0x0F, 0 },
+        { 0x10, 0 }, { 0x1F, 0 },
+        { 0x20, 0 }, { 0x3F, 0 },
+        { 0x40, 0 }, { 0x5B, 0 },
+        { 0x5C, 0 }, { 0x7F, 0 },
+        { 0x80, 0 }, { 0x9F, 0 },
+        { 0xA0, 0 }, { 0xBF, 0 },
+    },
+};
 
 /* Draws the bullet hitbox: the frame's picture (columns D_8006B2D4 right of 0x40, rows 0x80 to 0x8F of the texture page
  * at (0x1C0, vramY)), 0x20 high, from position along facing: 0x20 long for two frames, then 0x40. */
@@ -1574,9 +1594,13 @@ void SaintGargomonSpecial3BombHitbox_tick(SaintGargomonSpecial3BombHitbox *this)
     this->frames++;
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/saintgargomon", SAINTGARGOMON_SPECIAL3_BOMB_CORNERS);
-
-extern SVECTOR SAINTGARGOMON_SPECIAL3_BOMB_CORNERS[4];
+/* the corners of the special move 3's bomb's sprite: 0x60 by 0x30 around the origin */
+const SVECTOR SAINTGARGOMON_SPECIAL3_BOMB_CORNERS[4] = {
+    { -0x30, -0x18, 0, 0 },
+    { 0x30, -0x18, 0, 0 },
+    { -0x30, 0x18, 0, 0 },
+    { 0x30, 0x18, 0, 0 },
+};
 
 static inline void setTranslationSg(long *t, VECTOR *v) {
     s32 x = v->vx;
