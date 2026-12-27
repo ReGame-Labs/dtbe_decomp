@@ -75,26 +75,65 @@ extern const VtableEntry STAGE_VOLCANO_VTABLE[];
 
 void st05_stopSound(StageVolcano *this);
 
-INCLUDE_RODATA("st05/nonmatchings/st05", ST05_TERRAIN_LINE_ENDS);
-INCLUDE_RODATA("st05/nonmatchings/st05", ST05_BACKDROP_CLUT_RECTS);
-INCLUDE_RODATA("st05/nonmatchings/st05", ST05_BACKDROP_IMAGE_RECTS);
-INCLUDE_RODATA("st05/nonmatchings/st05", ST05_BACKDROP_SPRITE_RECTS);
-INCLUDE_RODATA("st05/nonmatchings/st05", ST05_BACKDROP_SPRITE_OFFSETS);
-INCLUDE_RODATA("st05/nonmatchings/st05", ST05_SWAYING_SPRITE_RECTS);
-INCLUDE_RODATA("st05/nonmatchings/st05", ST05_SWAYING_SPRITE_HOMES);
-INCLUDE_RODATA("st05/nonmatchings/st05", ST05_SWAYING_SPRITE_SWAYS);
+/* The endpoints of the arena's left and right collision lines. */
+const DVECTOR ST05_TERRAIN_LINE_ENDS[2][2] = {
+    { { -0xD42, -0xBF9 }, { -0xD42, -0x5C6 } },
+    { { 0xE09, -0x4CA }, { 0xE09, -0xA38 } },
+};
+
+/* The CLUTs of the backdrop and its glow in VRAM. */
+const RECT ST05_BACKDROP_CLUT_RECTS[2] = {
+    { 0, 0x1E1, 0x100, 1 },
+    { 0x200, 0xE1, 0x10, 1 },
+};
+
+/* The images of the backdrop and its glow in VRAM. */
+const RECT ST05_BACKDROP_IMAGE_RECTS[2] = {
+    { 0x240, 0x74, 0xA0, 0x7B },
+    { 0x210, 0x60, 0x1E, 0x40 },
+};
+
+/* Each fixed backdrop sprite's CLUT and image in VRAM. */
+const RECT ST05_BACKDROP_SPRITE_RECTS[5][2] = {
+    { { 0x200, 0xE8, 0x10, 1 }, { 0x200, 0x40, 0xE, 0x20 } },
+    { { 0x200, 0xEA, 0x10, 1 }, { 0x234, 0x20, 8, 0x20 } },
+    { { 0x200, 0xEC, 0x10, 1 }, { 0x20E, 0x40, 8, 0x20 } },
+    { { 0x200, 0xEE, 0x10, 1 }, { 0x21A, 0x40, 8, 0x20 } },
+    { { 0x200, 0xEF, 0x10, 1 }, { 0x22C, 0, 8, 0x20 } },
+};
+
+/* Positions of the fixed sprites relative to the backdrop. */
+const VECTOR ST05_BACKDROP_SPRITE_OFFSETS[5] = {
+    { 8, 0x44, 0, 0 },
+    { 0x27, 0x26, 0, 0 },
+    { 0x6A, 0x4C, 0, 0 },
+    { 0xE8, 0x3E, 0, 0 },
+    { 0x106, 0x20, 0, 0 },
+};
+
+/* Each swaying backdrop sprite's CLUT and image in VRAM. */
+const RECT ST05_SWAYING_SPRITE_RECTS[3][2] = {
+    { { 0x200, 0xE9, 0x10, 1 }, { 0x216, 0x40, 4, 0x20 } },
+    { { 0x200, 0xEB, 0x10, 1 }, { 0x224, 0x30, 4, 0x10 } },
+    { { 0x200, 0xE7, 0x10, 1 }, { 0x228, 0x30, 4, 0x10 } },
+};
+
+/* The positions the three sprites sway about on the backdrop. */
+const VECTOR ST05_SWAYING_SPRITE_HOMES[3] = {
+    { 0x1C, 0x46, 0, 0 },
+    { 0x2F, 0x2E, 0, 0 },
+    { 0x10E, 0x2A, 0, 0 },
+};
+
+/* Sway from home, horizontal for the first sprite and vertical for the rest. */
+const VECTOR ST05_SWAYING_SPRITE_SWAYS[3] = {
+    { 0x14, 0, 0, 0 },
+    { 0, 0xA, 0, 0 },
+    { 0, 0xA, 0, 0 },
+};
 
 /* The arena's two collision lines, built by StageVolcano_init from ST05_TERRAIN_LINE_ENDS. */
 TerrainLine ST05_TERRAIN_LINES[2] = { { 0 } };
-
-extern const DVECTOR ST05_TERRAIN_LINE_ENDS[2][2];
-extern const RECT ST05_BACKDROP_CLUT_RECTS[2];
-extern const RECT ST05_BACKDROP_IMAGE_RECTS[2];
-extern const RECT ST05_BACKDROP_SPRITE_RECTS[5][2];
-extern const VECTOR ST05_BACKDROP_SPRITE_OFFSETS[5];
-extern const RECT ST05_SWAYING_SPRITE_RECTS[3][2];
-extern const VECTOR ST05_SWAYING_SPRITE_HOMES[3];
-extern const VECTOR ST05_SWAYING_SPRITE_SWAYS[3];
 
 static inline void setOffset(St05OffsetSprite *sprite, const VECTOR *src) {
     s32 x = src->vx;
@@ -231,7 +270,17 @@ const RECT ST05_BACKGROUND_CLUT_RECT = { 0, 0x1E0, 0x100, 1 };
 const RECT ST05_BACKGROUND_IMAGE_RECT = { 0x240, 0, 0xA0, 0x74 };
 const VECTOR ST05_LIGHT_DIRECTION = { 0, -0x800, 0x400, 0 };
 const VECTOR ST05_LIGHT_COLOR = { 0x1000, 0x800, 0x400, 0 };
-INCLUDE_RODATA("st05/nonmatchings/st05", ST05_ERUPTION_POINTS);
+
+/* The six ordered pairs of sites for an eruption's two hits. */
+const VECTOR ST05_ERUPTION_POINTS[6][2] = {
+    { { -0x580, 0x100, 0, 0 }, { 0x20, 0x100, 0, 0 } },
+    { { 0x20, 0x100, 0, 0 }, { -0x580, 0x100, 0, 0 } },
+    { { 0x20, 0x100, 0, 0 }, { 0x840, 0x100, 0, 0 } },
+    { { 0x840, 0x100, 0, 0 }, { 0x20, 0x100, 0, 0 } },
+    { { -0x580, 0x100, 0, 0 }, { 0x840, 0x100, 0, 0 } },
+    { { 0x840, 0x100, 0, 0 }, { -0x580, 0x100, 0, 0 } },
+};
+
 /* projected for the scenery's screen height */
 const SVECTOR ST05_SCENERY_POINT = { 0x300, 0x80, 0x1400, 0 };
 
@@ -328,7 +377,6 @@ void StageVolcano_startRound(StageVolcano *this) {
 }
 
 void StageVolcano_tickScenery(StageVolcano *this);
-extern const VECTOR ST05_ERUPTION_POINTS[6][2];
 struct St05EruptionHit *St05EruptionHit_init(struct St05EruptionHit *this, Fight *stage, Vec3 *position);
 struct St05Ember *St05Ember_init(struct St05Ember *this);
 void st05_startSound(StageVolcano *this);
@@ -729,8 +777,6 @@ void st05_drawBackdrop(StageVolcano *this, u_long *ot, s32 y) {
     AddPrim(ot, tile);
 }
 
-INCLUDE_RODATA("st05/nonmatchings/st05", D_800D3A7C);
-
 typedef struct St05BackdropLine {
     /* 0x0 */ s16 x;
     /* 0x2 */ s16 y;
@@ -738,7 +784,13 @@ typedef struct St05BackdropLine {
     /* 0x6 */ s16 step;
 } St05BackdropLine;
 
-extern const St05BackdropLine D_800D3A7C[4];
+/* Two pairs of lines that light up in opposite directions on the backdrop. */
+const St05BackdropLine D_800D3A7C[4] = {
+    { 0x75, 0x59, 6, 1 },
+    { 0x75, 0x5C, 6, -1 },
+    { 0xEF, 0x49, 0x13, 1 },
+    { 0xEF, 0x4A, 0x13, -1 },
+};
 
 static inline const St05BackdropLine *getLine(const St05BackdropLine *lines, s32 i) {
     return lines + i;
@@ -1531,7 +1583,18 @@ void St05Shard_tick(St05Shard *this) {
     }
 }
 
-INCLUDE_RODATA("st05/nonmatchings/st05", D_800D3B0C);
+/* The two debris pictures on the texture page, padded to a word boundary. */
+const struct {
+    /* 0x0 */ struct {
+        /* 0x0 */ u8 u;
+        /* 0x1 */ u8 v;
+        /* 0x2 */ u8 extent; /* side length less one */
+    } pictures[2];
+    /* 0x6 */ u8 pad[2];
+} D_800D3B0C = {
+    { { 0x80, 0x30, 0xF }, { 0x80, 0, 0x2F } },
+    { 0, 0 },
+};
 
 /* St05Shard's draw: turned about z by angle at position, a triangle with its top edge (x -0x40..0x40) at height and
  * its bottom point a quarter of the way up, black at the top and grey by brightness at the bottom, additive, with the
@@ -1596,15 +1659,14 @@ typedef struct St05Debris {
     /* 0x24 */ u8 unk24[4];
     /* 0x28 */ Vec3 velocity;
     /* 0x34 */ u8 unk34[4];
-    /* 0x38 */ s32 kind; /* 0 or 1 at random: the row of D_800D3B0C */
-    /* 0x3C */ s16 size; /* four times the row's third byte, at least 0x80 */
+    /* 0x38 */ s32 kind; /* 0 or 1 at random, selecting a picture in D_800D3B0C */
+    /* 0x3C */ s16 size; /* four times the picture's extent, at least 0x80 */
     /* 0x3E */ u8 pad3E[2];
     /* 0x40 */ s32 angle; /* random at first; matrixSetRotationZ's in the draw */
     /* 0x44 */ s32 unk44;
 } St05Debris;
 
 extern const EntityVtableData ST05_DEBRIS_VTABLE;
-extern const u8 D_800D3B0C[2][3]; /* each kind's picture: its u, v and size less one */
 
 /* Constructs an St05Debris at position with velocity (each read whole before it is stored, as vecCopy does), a random
  * kind and its size, and a random angle. */
@@ -1633,7 +1695,7 @@ St05Debris *St05Debris_init(St05Debris *this, Vec3 *position, Vec3 *velocity) {
         this->velocity.vz = z;
     }
     kind = mersenneTwisterGenerate(&RANDOM) & 1;
-    size = D_800D3B0C[kind][2] * 4;
+    size = D_800D3B0C.pictures[kind].extent * 4;
     this->kind = kind;
     if (size < 0x80) {
         size = 0x80;
@@ -1667,9 +1729,8 @@ void St05Debris_tick(St05Debris *this) {
     }
 }
 
-INCLUDE_RODATA("st05/nonmatchings/st05", D_800D3B14);
-
-extern const u16 D_800D3B14[2]; /* each kind's CLUT */
+/* The two debris CLUTs, padded to the first virtual table. */
+const u16 D_800D3B14[4] = { 0x3CA0, 0x3C60, 0, 0 };
 
 /* St05Debris's draw: SQUARE_CORNERS turned about z by angle and scaled by size at position, with the kind's picture of
  * the 4-bit page at x 512 and its CLUT. The match depends on both tables being const: the scheduler then moves their
@@ -1710,9 +1771,9 @@ void St05Debris_draw(St05Debris *this, Camera *camera) {
     shape.color = 0x8080FF;
     shape.tpage = getTPage(0, 1, 512, 0);
     kind = this->kind;
-    u = D_800D3B0C[kind][0];
-    v = D_800D3B0C[kind][1];
-    extent = D_800D3B0C[kind][2];
+    u = D_800D3B0C.pictures[kind].u;
+    v = D_800D3B0C.pictures[kind].v;
+    extent = D_800D3B0C.pictures[kind].extent;
     UV_BYTES(shape.uv0)[0] = UV_BYTES(shape.uv2)[0] = u;
     UV_BYTES(shape.uv1)[0] = UV_BYTES(shape.uv3)[0] = u + extent;
     UV_BYTES(shape.uv0)[1] = UV_BYTES(shape.uv1)[1] = v;

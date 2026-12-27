@@ -14,8 +14,6 @@
 #include "engine/math/vector.h"
 
 Entity *ImperialdramonSpecial1Effect_init(Entity *this, Fighter *fighter, VECTOR *pos, Fight *fight);
-extern VECTOR D_800690E0;
-extern TrailPoint D_800690F0[];
 extern const EntityVtableData IMPERIALDRAMON_SPECIAL3_SPIRAL_VTABLE;
 extern const VtableEntry IMPERIALDRAMON_SPECIAL3_HITBOX_HIT_VTABLE[];
 extern const EntityVtableData IMPERIALDRAMON_SPECIAL3_HITBOX_VTABLE;
@@ -59,7 +57,6 @@ Entity *ImperialdramonSpecial1Hitbox_init(void *this, Fighter *fighter, Vec3 *po
 Entity *ImperialdramonSpecial3Effect_init(void *this, Fighter *fighter, Vec3 *position, Vec3 *velocity, Fight *fight);
 struct ImperialdramonSpecial3Spiral *ImperialdramonSpecial3Spiral_init(struct ImperialdramonSpecial3Spiral *this,
                                                                        Fighter *fighter, Vec3 *position, Fight *obj);
-extern VECTOR D_800690D0;
 
 /* Builds Imperialdramon: a Fighter with its own vtable and its hold state from 0x4A6 cleared. */
 Imperialdramon *Imperialdramon_init(Imperialdramon *this) {
@@ -681,7 +678,8 @@ void Imperialdramon_spawnThrowSpark(Fighter *this) {
     Fighter_addEntity(this, child);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", D_800690D0);
+/* The special move 1's hitbox's offset from the fighter's node 12. */
+const VECTOR D_800690D0 = { 0x46, 0xAA, 0x14, 0x1000 };
 
 /* Spawns the special move 1's hitbox at an offset from the fighter's node 12, 64 a frame forward. */
 void Imperialdramon_spawnSpecial1Hitbox(Fighter *this) {
@@ -701,7 +699,8 @@ void Imperialdramon_spawnSpecial1Hitbox(Fighter *this) {
     Fighter_addEntity(this, child);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", D_800690E0);
+/* The special move 1's effect's offset from the fighter's node 12. */
+const VECTOR D_800690E0 = { 0x46, 0xAA, 0x14, 0x1000 };
 
 /* Spawns the special move 1's effect at the fighter's node 12 moved by D_800690E0, with air (1 in the air) in the
  * vector's pad. */
@@ -744,7 +743,12 @@ void Imperialdramon_spawnSpecial2Hitbox(Fighter *this) {
     Fighter_addEntity(this, child);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", D_800690F0);
+/* The points (Trail_init's table) of the special move 2's trail, on the fighter's node 1. */
+const TrailPoint D_800690F0[3] = {
+    { 1, { 0, 0, 0, 0 }, { 0x00, 0x00, 0x00, 0x00 } },
+    { 1, { 0, 0x80, 0, 0 }, { 0xFF, 0xFF, 0xFF, 0x00 } },
+    { 1, { 0, 0x100, 0, 0 }, { 0x08, 0x08, 0x20, 0x00 } },
+};
 
 /* Spawns the special move 2's trail (Trail_init with the table D_800690F0). */
 void Imperialdramon_spawnSpecial2Trail(Fighter *this) {
@@ -774,12 +778,12 @@ void Imperialdramon_spawnSpecial3Effect(Fighter *this) {
     Fighter_addEntity(this, child);
 }
 
-extern VECTOR D_80069138;
 struct ImperialdramonSpecial3Hitbox *ImperialdramonSpecial3Hitbox_init(struct ImperialdramonSpecial3Hitbox *this,
                                                                        Fighter *fighter, Vec3 *position,
                                                                        Vec3 *velocity, Vec3 *knockback);
 
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", D_80069138);
+/* The special move 3's hitbox's offset from the fighter's node 1. */
+const VECTOR D_80069138 = { 0, 0xAA, -0x40, 0x1000 };
 
 /* Spawns the special move 3's hitbox at the fighter's node 1 moved by D_80069138 and 256 forward, 256 a frame forward.
  */
@@ -1303,10 +1307,8 @@ void ImperialdramonSpecial1Effect_destroy(Entity *this, s32 flags) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", D_80069148);
-
 /* The offset of the effect's centre from the fighter's node 12 (0x46, 0xAA, 0x14, pad 0x1000) */
-extern VECTOR D_80069148;
+const VECTOR D_80069148 = { 0x46, 0xAA, 0x14, 0x1000 };
 
 void ImperialdramonSpecial1Effect_movePoints(ImperialdramonSpecial1Effect *this);
 
@@ -1637,9 +1639,14 @@ void ImperialdramonSpecial2Hitbox_hit(ImperialdramonSpecial2Hitbox *this, void *
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", D_80069158);
-
-extern SVECTOR D_80069158[4];
+/* The corners of the quad ImperialdramonSpecial2Hitbox_draw draws: 0x100 square, from the origin toward +x and -y
+ * before the draw scales, turns and moves it. */
+const SVECTOR D_80069158[4] = {
+    { 0, -0x100, 0, 0x1000 },
+    { 0x100, -0x100, 0, 0x1000 },
+    { 0, 0, 0, 0x1000 },
+    { 0x100, 0, 0, 0x1000 },
+};
 
 void ImperialdramonSpecial2Hitbox_draw(ImperialdramonSpecial2Hitbox *this, Camera *arg) {
     Camera *camera = arg;
@@ -1697,8 +1704,6 @@ void ImperialdramonSpecial2Hitbox_draw(ImperialdramonSpecial2Hitbox *this, Camer
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", D_80069178);
-
 /* The special move 3's effect (0x920 bytes): 64 particles drawn to a point of the character, with a square of four
  * corners. */
 typedef struct ImperialdramonSpecial3Effect {
@@ -1729,7 +1734,7 @@ typedef struct ImperialdramonSpecial3Effect {
 } ImperialdramonSpecial3Effect; /* size 0x920 */
 
 /* Offset from fighter node 1 used by ImperialdramonSpecial3Effect_init. */
-extern VECTOR D_80069178;
+const VECTOR D_80069178 = { 0, 0xAA, -0x40, 0x1000 };
 
 /* Constructs the special move 3 effect for fighter at node 1 + D_80069178: scatters 64 particles, sets the quad's
  * corners (+-0x80, +-0x40, 0) and initializes the 16 trail segments. */
@@ -1818,8 +1823,6 @@ void ImperialdramonSpecial3Effect_destroy(Entity *this, s32 flags) {
     }
 }
 
-extern VECTOR D_80069188;
-
 /* vecAddInPlace (engine/math/vector_ops.c), inlined */
 static inline VECTOR *vecAddInPlaceInline(VECTOR *a, VECTOR *b) {
     s32 x = a->vx;
@@ -1835,7 +1838,8 @@ static inline VECTOR *vecAddInPlaceInline(VECTOR *a, VECTOR *b) {
     return a;
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", D_80069188);
+/* The offset from fighter node 1 of the point ImperialdramonSpecial3Effect_tick follows. */
+const VECTOR D_80069188 = { 0, 0xAA, -0x40, 0x1000 };
 
 /* Follows the character's point 1 moved by D_80069188; moves the particles, and puts one that came within 32 of the
  * point back at random, a quarter of its offset as velocity; eases the brightness. Then by state: after 6 frames makes
@@ -2361,9 +2365,8 @@ void ImperialdramonSpecial3Spiral_tick(ImperialdramonSpecial3Spiral *this) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/imperialdramon", D_800691B0);
-
-extern VECTOR D_800691B0;
+/* The spiral's offset from the fighter's node 1. */
+const VECTOR D_800691B0 = { 0, 0xAA, -0x40, 0x1000 };
 
 /* engine getSin and getCos, inlined. */
 static inline s16 getSinInline(s32 angle) {

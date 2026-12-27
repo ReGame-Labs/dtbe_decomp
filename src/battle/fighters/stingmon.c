@@ -96,14 +96,18 @@ void Stingmon_endMove(Stingmon *this) {
     this->inSpecial3 = 0;
 }
 
-/* Stingmon_dashAttack's local table of four entries, copied whole from its constant (.rodata stays in asm). */
+/* Stingmon_dashAttack's local table of four entries, copied whole from its constant. */
 typedef struct StingmonAttackTrailPoints {
     TrailPoint entries[4];
 } StingmonAttackTrailPoints;
 
-extern StingmonAttackTrailPoints STINGMON_ATTACK_TRAIL_POINTS;
-
-INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_ATTACK_TRAIL_POINTS);
+/* The points (Trail_init's table) of the dash attack's and the up attack's trails. */
+const StingmonAttackTrailPoints STINGMON_ATTACK_TRAIL_POINTS = { {
+    { 0xD, { 0, 0x40, 0, 0 }, { 0x00, 0x00, 0x00, 0x00 } },
+    { 0xD, { 0, 0x56, 0, 0 }, { 0x80, 0xFF, 0x80, 0x00 } },
+    { 0, { 0x14, 0x25, -0xB, 0 }, { 0x80, 0xFF, 0x80, 0x00 } },
+    { 0, { 0x16, 0x3B, -0xB, 0 }, { 0x00, 0x00, 0x00, 0x00 } },
+} };
 
 /* Dash attack: Fighter's, with a trail (a copy of STINGMON_ATTACK_TRAIL_POINTS, 4, 5, 5) at frame 8. */
 void Stingmon_dashAttack(Fighter *this, s32 frame) {
@@ -446,9 +450,8 @@ void StingmonSpecial3Spark_tick(Unk8008E9B4 *this, s32 arg) {
     Fighter_getNodePosition(this->unk54, &this->base.position, 3, &origin);
 }
 
-extern VECTOR STINGMON_SPECIAL1_PROJECTILE_OFFSET;
-
-INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_SPECIAL1_PROJECTILE_OFFSET);
+/* The special move 1's projectile's offset from the fighter's point 20. */
+const VECTOR STINGMON_SPECIAL1_PROJECTILE_OFFSET = { 0, 0x64, 0, 0x1000 };
 
 struct StingmonSpecial1Projectile *StingmonSpecial1Projectile_init(struct StingmonSpecial1Projectile *this,
                                                                    Fighter *fighter, Vec3 *position, Vec3 *velocity);
@@ -533,14 +536,30 @@ void Stingmon_spawnSpecial2Effect(Fighter *this, s32 air) {
 }
 
 /* Stingmon_spawnSpecial3Hitbox's local table: the points of its four trails, two each, copied whole from its
- * constant (.rodata stays in asm). */
+ * constant. */
 typedef struct StingmonSpecial3Trails {
     TrailPoint trails[4][2];
 } StingmonSpecial3Trails;
 
-extern StingmonSpecial3Trails STINGMON_SPECIAL3_TRAILS;
-
-INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_SPECIAL3_TRAILS);
+/* The points of the special move 3's four trails: trail i follows node 7 - i, from the node to an offset from it. */
+const StingmonSpecial3Trails STINGMON_SPECIAL3_TRAILS = { {
+    {
+        { 7, { 0, 0, 0, 0 }, { 0xFF, 0x80, 0xFF, 0x00 } },
+        { 7, { 0x61, 0x86, -0x89, 0 }, { 0x08, 0x08, 0x20, 0x00 } },
+    },
+    {
+        { 6, { 0, 0, 0, 0 }, { 0xFF, 0x80, 0xFF, 0x00 } },
+        { 6, { 0x40, 0x108, -0x25, 0 }, { 0x08, 0x08, 0x20, 0x00 } },
+    },
+    {
+        { 5, { 0, 0, 0, 0 }, { 0xFF, 0x80, 0xFF, 0x00 } },
+        { 5, { -0x61, 0x86, -0x89, 0 }, { 0x08, 0x08, 0x20, 0x00 } },
+    },
+    {
+        { 4, { 0, 0, 0, 0 }, { 0xFF, 0x80, 0xFF, 0x00 } },
+        { 4, { -0x40, 0x108, -0x25, 0 }, { 0x08, 0x08, 0x20, 0x00 } },
+    },
+} };
 
 StingmonSpecial3Hitbox *StingmonSpecial3Hitbox_init(StingmonSpecial3Hitbox *this, Stingmon *fighter, Vec3 *position,
                                                     VECTOR *knockback, Fight *fight);
@@ -904,11 +923,15 @@ void StingmonSpecial2Effect_tick(StingmonSpecial2Effect *this) {
     this->frames++;
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_SPECIAL2_EFFECT_CORNERS);
+/* The corners of the quad StingmonSpecial2Effect_draw draws. */
+const SVECTOR STINGMON_SPECIAL2_EFFECT_CORNERS[4] = {
+    { -0xC0, -0x100, 0, 0x1000 },
+    { 0xC0, -0x100, 0, 0x1000 },
+    { -0xC0, 0x100, 0, 0x1000 },
+    { 0xC0, 0x100, 0, 0x1000 },
+};
 
 #define UV_BYTES(uv) ((u8 *)&(uv))
-
-extern SVECTOR STINGMON_SPECIAL2_EFFECT_CORNERS[4];
 
 void StingmonSpecial2Effect_draw(StingmonSpecial2Effect *this, Camera *camera) {
     MatrixWords m;
@@ -1038,9 +1061,13 @@ void StingmonSpecial2Flash_tick(StingmonSpecial2Flash *this) {
     }
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_SPECIAL2_FLASH_CORNERS);
-
-extern SVECTOR STINGMON_SPECIAL2_FLASH_CORNERS[4];
+/* The corners of the flash's quads: from 0xC0 above its position down to it, 0xC0 to either side. */
+const SVECTOR STINGMON_SPECIAL2_FLASH_CORNERS[4] = {
+    { -0xC0, -0xC0, 0, 0x1000 },
+    { 0xC0, -0xC0, 0, 0x1000 },
+    { -0xC0, 0, 0, 0x1000 },
+    { 0xC0, 0, 0, 0x1000 },
+};
 
 static inline void setTranslation(long *t, Vec3 *v) {
     s32 x = v->vx;
@@ -1200,13 +1227,16 @@ void StingmonSpecial1Projectile_draw(Projectile *this, s32 arg) {
     StingmonSpecial1Projectile_drawStart((StingmonSpecial1Projectile *)this, (Camera *)arg);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_SPECIAL1_PROJECTILE_HEAD_CORNERS);
-
 /* PolyFT4Shape's uv words as their u and v bytes (as in saintgargomon.c): game_classes.h types them u16, and the game
  * stores the bytes. */
 
 /* The corners of the rectangle StingmonSpecial1Projectile_drawHead draws. */
-extern SVECTOR STINGMON_SPECIAL1_PROJECTILE_HEAD_CORNERS[4];
+const SVECTOR STINGMON_SPECIAL1_PROJECTILE_HEAD_CORNERS[4] = {
+    { -0x1200, -0x1200, 0, 0x1000 },
+    { 0x1200, -0x1200, 0, 0x1000 },
+    { -0x1200, 0x1200, 0, 0x1000 },
+    { 0x1200, 0x1200, 0, 0x1000 },
+};
 
 /* Draws the projectile's head: the rectangle STINGMON_SPECIAL1_PROJECTILE_HEAD_CORNERS turned by its angle, scaled
  * by its radius and placed at its position, with the 48 by 48 picture of cell (cell >> 1) & 3 in grey,
@@ -1253,10 +1283,13 @@ void StingmonSpecial1Projectile_drawHead(StingmonSpecial1Projectile *this, Camer
     PRIM_BUFFER_FREE = buildPolyFT4(&shape, PRIM_BUFFER_FREE, camera->ot.slots, camera->zShift);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_SPECIAL1_PROJECTILE_START_CORNERS);
-
 /* The corners of the square StingmonSpecial1Projectile_drawStart draws. */
-extern SVECTOR STINGMON_SPECIAL1_PROJECTILE_START_CORNERS[4];
+const SVECTOR STINGMON_SPECIAL1_PROJECTILE_START_CORNERS[4] = {
+    { -0x400, -0x1000, 0, 0x1000 },
+    { 0x400, -0x1000, 0, 0x1000 },
+    { -0x400, 0x1000, 0, 0x1000 },
+    { 0x400, 0x1000, 0, 0x1000 },
+};
 
 /* Draws the projectile's start: the square STINGMON_SPECIAL1_PROJECTILE_START_CORNERS turned by its angle, scaled by
  * its length and placed where it was fired from, with a 64 by 32 picture in its fade's grey (red at half),
@@ -1565,11 +1598,21 @@ s16 StingmonSpecial3Hitbox_getPointAngle(StingmonSpecial3Hitbox *this, s32 index
     return ratan2(this->points[index].vx - this->center.vx, this->points[index].vy - this->center.vy);
 }
 
-INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", D_8006BA90);
-INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", D_8006BAB0);
+/* The corners of the square StingmonSpecial3Hitbox_draw draws at the hitbox's position. */
+const SVECTOR D_8006BA90[4] = {
+    { -0x80, -0x80, 0, 0x1000 },
+    { 0x80, -0x80, 0, 0x1000 },
+    { -0x80, 0x80, 0, 0x1000 },
+    { 0x80, 0x80, 0, 0x1000 },
+};
 
-extern SVECTOR D_8006BA90[4];
-extern SVECTOR D_8006BAB0[4];
+/* The corners of the square it draws at each of the hitbox's points. */
+const SVECTOR D_8006BAB0[4] = {
+    { -0x20, -0x20, 0, 0x1000 },
+    { 0x20, -0x20, 0, 0x1000 },
+    { -0x20, 0x20, 0, 0x1000 },
+    { 0x20, 0x20, 0, 0x1000 },
+};
 
 void StingmonSpecial3Hitbox_draw(StingmonSpecial3Hitbox *this, Camera *camera) {
     MatrixWords m;
@@ -1874,9 +1917,8 @@ void StingmonAttack3Hitbox_destroy(UnkPartsEntity38 *this, s32 flags) {
     }
 }
 
-extern VECTOR STINGMON_ATTACK3_HITBOX_OFFSET;
-
-INCLUDE_RODATA("game/nonmatchings/fighters/stingmon", STINGMON_ATTACK3_HITBOX_OFFSET);
+/* The attack 3 hitbox's offset from the owner's node 19. */
+const VECTOR STINGMON_ATTACK3_HITBOX_OFFSET = { 0x20, 0x94, 0, 0x1000 };
 
 /* Fades the quad in to 0x80, holds 10 frames, fades it out and deletes itself; follows the owner's node 19 meanwhile.
  */
